@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="sk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
+<title>Ostro Deck</title>
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:#0b0b0c;color:#fff;font:17px/1.3 system-ui,sans-serif;padding:max(24px,env(safe-area-inset-top)) 18px 36px;max-width:640px;margin:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+section{background:#1d1d1f;border-radius:26px;padding:20px;margin-bottom:12px}
+h1{font-size:22px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#kto{color:#a9a9ae;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:1.3em}
+button{border:0;color:inherit;font:inherit;background:#2c2c30;border-radius:20px;min-height:72px}
+button:active{background:#47474d}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.hudba{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:10px;margin-top:18px}
+svg{width:30px;height:30px;fill:currentColor;display:block;margin:auto}
+label{display:flex;justify-content:space-between;color:#a9a9ae;font-size:15px;margin-bottom:12px}
+input{width:100%;height:32px;accent-color:#fff}
+#mikrofon{width:100%;font-weight:600;background:#2f6f53}
+#mikrofon.ticho{background:#c73a40}
+#mikrofon:disabled{background:#2c2c30;color:#a9a9ae}
+#appky{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#appky button{padding:10px 14px;font-weight:600;overflow-wrap:anywhere}
+#appky p{grid-column:1/-1;color:#a9a9ae;font-size:15px}
+#spojenie{background:#c73a40;border-radius:16px;padding:12px 18px;margin-bottom:12px}
+</style>
+<p id="spojenie" role="status" hidden>Počítač neodpovedá. Zapni ho alebo skontroluj Wi‑Fi.</p>
+<section>
+<h1 id="co">Načítavam…</h1><p id="kto"></p>
+<div class="hudba">
+<button data-p="predosla" aria-label="Predošlá"><svg viewBox="0 0 24 24"><path d="M11.6 6.4v11.2L3 12zM21 6.4v11.2L12.4 12z"/></svg></button>
+<button data-p="prehrat" aria-label="Prehrať alebo pozastaviť"><svg viewBox="0 0 24 24"><path id="hra" d="M6.5 4.5v15L19 12z"/></svg></button>
+<button data-p="dalsia" aria-label="Ďalšia"><svg viewBox="0 0 24 24"><path d="M12.4 6.4v11.2L21 12zM3 6.4v11.2L11.6 12z"/></svg></button>
+</div>
+</section>
+<section><label for="hlas">Hlasitosť počítača <span id="kolko"></span></label><input id="hlas" type="range" min="0" max="100"></section>
+<section><button id="mikrofon" data-p="mikrofon">Mikrofón</button></section>
+<section id="appky"></section>
+<script>
+const $ = i => document.getElementById(i), base = location.pathname.replace(/\/$/, '');
+let held = 0, apps, timer;
+// Bez odpovede do 4 s je počítač nedostupný.
+const ask = (p, method) => fetch(base + '/' + p, {method, signal: AbortSignal.timeout(4000)}).then(r => {
+  if (!r.ok) throw 0;
+  return r.text();
+});
+async function load() {
+  clearTimeout(timer);
+  if (document.hidden) return;
+  try {
+    const [vol, title, artist, playing, mic, ...list] = (await ask('stav', 'GET')).split('\t');
+    $('spojenie').hidden = true;
+    $('co').textContent = title || 'Nič nehrá';
+    $('kto').textContent = artist || '';
+    $('hra').setAttribute('d', playing === '1' ? 'M5 4h5v16H5zM14 4h5v16h-5z' : 'M6.5 4.5v15L19 12z');
+    if (Date.now() > held) { $('hlas').value = vol; $('kolko').textContent = vol + ' %'; }
+    const m = $('mikrofon');
+    m.disabled = !mic;
+    m.className = mic === 'ticho' ? 'ticho' : '';
+    m.textContent = {ide: 'Mikrofón je zapnutý', ticho: 'Mikrofón je stlmený', cast: 'Nie je stlmené všetko'}[mic] || 'Mikrofón sa nedá ovládať';
+    if (apps !== list.join('\t')) {
+      apps = list.join('\t');
+      $('appky').replaceChildren(...list.map((n, i) => {
+        const b = document.createElement('button');
+        b.textContent = n; b.dataset.p = 'appka/' + i;
+        return b;
+      }));
+      if (!list.length) {
+        const p = document.createElement('p');
+        p.textContent = 'Appky si pripni špendlíkom v Spúšťači na počítači, potom ich spustíš aj odtiaľto.';
+        $('appky').append(p);
+      }
+    }
+  } catch { $('spojenie').hidden = false; }
+  clearTimeout(timer);
+  timer = setTimeout(load, 1500);
+}
+const send = p => ask(p, 'POST').then(() => setTimeout(load, 250), () => $('spojenie').hidden = false);
+document.addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) send(b.dataset.p); });
+let last = 0;
+$('hlas').addEventListener('input', e => {
+  held = Date.now() + 2000;
+  $('kolko').textContent = e.target.value + ' %';
+  if (Date.now() - last > 120) { last = Date.now(); ask('hlasitost/' + e.target.value, 'POST').catch(() => {}); }
+});
+$('hlas').addEventListener('change', e => send('hlasitost/' + e.target.value));
+document.addEventListener('visibilitychange', load);
+load();
+</script>
+</html>

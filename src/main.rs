@@ -1,0 +1,3155 @@
+#![windows_subsystem = "windows"]
+
+mod agents;
+mod anim;
+mod apps;
+mod card;
+mod clips;
+mod controls;
+mod day;
+mod drawer;
+mod files;
+mod game;
+mod gfx;
+mod glass;
+mod hook;
+mod icons;
+mod install;
+mod json;
+mod lan;
+mod links;
+mod lyrics;
+mod media;
+mod mic;
+mod net;
+mod notes;
+mod obs;
+mod pages;
+mod panels;
+mod phone;
+mod picture;
+mod plan;
+mod qr;
+mod server;
+mod settings;
+mod settings_ui;
+mod taskbar;
+mod theme;
+mod tray;
+mod volume;
+mod wallpaper;
+mod weather;
+mod web;
+mod widgets;
+
+use agents::{Jobs, Tell};
+use anim::{Spring, smooth};
+use apps::Apps;
+use card::{AGENTS, APPS, Action, BELL, CALL, CLIPS, CONTROLS, Lyric, Page, SHELF, Track, Ui, View, WEB, WIDGETS};
+use clips::{Clipboard, Clips};
+use controls::Controls;
+use day::{Alert, Day};
+use files::{Shelf, Thumbs};
+use gfx::*;
+use icons::Seg;
+use lyrics::Lyrics;
+use media::{Cmd, Media, Now};
+use mic::{Call, Mic, Mute};
+use notes::{Inbox, Notes};
+use obs::Obs;
+use panels::Live;
+use plan::{Reminders, Run, Stats};
+use settings::{Edge, Motion, Settings};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use taskbar::Pick;
+use theme::*;
+use wallpaper::Wallpaper;
+use weather::Weather;
+use widgets::{DESK_SCALE, Sys, TILE};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
+use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{BOOL, PCWSTR, Result, w};
+
+const MSG_TRAY: u32 = WM_APP + 1;
+const MSG_BAR: u32 = WM_APP + 2;
+const MSG_GLASS: u32 = WM_APP + 3;
+const MSG_LAYOUT: u32 = WM_APP + 4;
+const MSG_SETTINGS: u32 = WM_APP + 5;
+const MSG_MEDIA: u32 = WM_APP + 6;
+const MSG_LYRICS: u32 = WM_APP + 7;
+const MSG_CLIPS: u32 = WM_APP + 8;
+const MSG_THUMBS: u32 = WM_APP + 9;
+const MSG_DRAG: u32 = WM_APP + 10;
+const MSG_CONTROLS: u32 = WM_APP + 11;
+const MSG_MIC: u32 = WM_APP + 12;
+const MSG_CALL: u32 = WM_APP + 13;
+const MSG_APPS: u32 = WM_APP + 14;
+const MSG_NOTES: u32 = WM_APP + 15;
+const MSG_WEATHER: u32 = WM_APP + 16;
+const MSG_VIDEO: u32 = WM_APP + 17;
+const MSG_WEB: u32 = WM_APP + 18;
+const MSG_PHONE: u32 = WM_APP + 19;
+const MSG_PANEL: u32 = WM_APP + 20;
+
+const T_CLOCK: usize = 1;
+const T_OPEN: usize = 2;
+const T_CLOSE: usize = 3;
+const T_EQ: usize = 4;
+const T_RECOVER: usize = 5;
+const T_COPIED: usize = 6;
+const T_DRAG: usize = 7;
+const T_NOTICE: usize = 8;
+const T_CALL: usize = 9;
+const T_TRIM: usize = 10;
+const T_FOCUS: usize = 11;
+const T_ALERT: usize = 12;
+const T_STATS: usize = 13;
+const T_OBS: usize = 14;
+const T_AGENTS: usize = 15;
+const T_GAME: usize = 16;
+const T_PANEL: usize = 17;
+
+/// Kto práve klikal inam, nesmie omylom potvrdiť otázku, ktorá sa mu pod myšou objavila.
+const THINK: Duration = Duration::from_millis(700);
+
+const OPEN_RADIUS: f32 = 50.0;
+/// Miesto po stranách okna na oblúky, ktorými notch prechádza do okraja.
+const SIDE: f32 = 24.0;
+const FLOAT_GAP: f32 = 8.0;
+/// Najvyššia karta plus rezerva na prekmit pružiny.
+const MAX_H: f32 = 318.0;
+
+thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
+
+struct SettingsWindow {
+    hwnd: HWND,
+    surf: Surface,
+    ui: Ui,
+    sample: Option<Track>,
+    previews: Vec<ID2D1Bitmap1>,
+    section: usize,
+    k: f32,
+    drag: Option<Action>,
+    dirty: bool,
+}
+
+/// Okno jedného widgetu na ploche.
+struct DeskTile {
+    kind: widgets::Kind,
+    hwnd: HWND,
+    surf: Surface,
+    ui: Ui,
+    k: f32,
+    dirty: bool,
+}
+
+impl Drop for DeskTile {
+    fn drop(&mut self) {
+        unsafe { _ = DestroyWindow(self.hwnd) };
+    }
+}
+
+struct App {
+    g: Gfx,
+    /// Kreslí celý ostrov a prepúšťa kliknutia.
+    view: HWND,
+    /// Neviditeľné okno presne pod tvarom ostrova, chytá myš.
+    input: HWND,
+    surf: Surface,
+    settings: Settings,
+    dpi: f32,
+    hz: u32,
+    mon: (HMONITOR, RECT),
+    /// Ľavý horný roh a veľkosť okna na kreslenie.
+    origin: (i32, i32),
+    size: (i32, i32),
+    input_at: (i32, i32),
+
+    open: bool,
+    pinned: bool,
+    w: Spring,
+    h: Spring,
+    r: Spring,
+    /// 0 = pokoj, 1 = otvorená karta.
+    o: Spring,
+    dot: Spring,
+    page_in: Spring,
+    page: Page,
+    ui: Ui,
+
+    demo: bool,
+    media: Option<Media>,
+    now: Option<Now>,
+    track: Option<Track>,
+    lyrics: Option<Lyrics>,
+    /// Ťahaný posuvník na karte a jeho hodnota 0..1.
+    drag: Option<(Action, f32)>,
+    volume_read: Instant,
+
+    clips: Clips,
+    clipboard: Option<Clipboard>,
+    filter: usize,
+    copied: Option<u64>,
+    shelf: Shelf,
+    thumbs: Thumbs,
+    scroll: Spring,
+    /// Nad ostrovom sú ťahané súbory.
+    dropping: bool,
+    /// Stlačený súbor na polici, z ktorého sa pohybom stane ťahanie.
+    press: Option<(Action, (f32, f32))>,
+    drag_out: Vec<PathBuf>,
+
+    /// Hlavná hlasitosť 0..1.
+    level: f32,
+    controls: Option<Controls>,
+    state: controls::State,
+    mic: Option<Mic>,
+    muted: Mute,
+    /// Podarilo sa zabrať skratku Ctrl+Alt+M.
+    hotkey: bool,
+    /// Chvíľu po stlmení ostrov ukazuje mikrofón aj mimo hovoru.
+    notice: bool,
+    call_line: mic::Line,
+    call: Option<Call>,
+    apps: Apps,
+    /// Píše sa do hľadania. Okno, ktoré malo klávesnicu predtým, ju potom dostane späť.
+    typing: Option<HWND>,
+
+    /// Ktorá časť stránky pod zvončekom je vybratá.
+    section: usize,
+    notes: Option<Notes>,
+    inbox: Inbox,
+    reminders: Reminders,
+    /// Rozpísaná pripomienka.
+    draft: String,
+    /// Zobrazený mesiac a vybratý deň v kalendári.
+    month: (i64, i64),
+    picked: i64,
+    run: Option<Run>,
+    /// Dĺžka sústredenia v minútach.
+    focus: u32,
+    stats: Stats,
+    alert: Option<Alert>,
+    /// Stránka, na ktorú sa karta vráti po upozornení.
+    back: Page,
+    /// Minúta, po ktorú už pripomienky zazneli.
+    rung: i64,
+
+    sys: Sys,
+    weather: Weather,
+    /// Rozpísané mesto pre počasie.
+    city: Option<String>,
+    desk: Vec<DeskTile>,
+    /// Sleduje, kedy Windows ukáže plochu.
+    desk_hook: Option<HWINEVENTHOOK>,
+    wallpaper: Option<Wallpaper>,
+    /// Sem príde cesta z okna na výber videa.
+    video: Arc<Mutex<Option<String>>>,
+
+    sites: Vec<web::Site>,
+    /// Rozpísaná adresa stránky.
+    address: String,
+    web: Option<web::Drawer>,
+    /// Kde bol panel naposledy, skratka ho tam znova otvorí.
+    last_page: Option<String>,
+    /// Podarilo sa zabrať skratku Ctrl+Alt+T.
+    web_key: bool,
+    obs: Obs,
+
+    /// Server pre mobil, beží iba kým ho treba.
+    phone: Option<phone::Link>,
+    /// Kľúč, pod ktorým sa práve posiela polica.
+    share: Option<String>,
+    /// Čo naposledy dostal PC Deck.
+    deck_told: String,
+
+    agents: Jobs,
+    links: Vec<links::Status>,
+    /// Otázka agenta na karte a odkedy ju vidno.
+    shown: (u64, Instant),
+
+    strip: Option<game::Strip>,
+    /// Vlastný panel úloh.
+    bar: Option<taskbar::Bar>,
+    glass: Option<glass::Glass>,
+    win: Option<SettingsWindow>,
+    hidden: bool,
+    still: bool,
+    dirty: bool,
+    last: Instant,
+    born: Instant,
+    taskbar_created: u32,
+    shell_hook: u32,
+}
+
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--agent") {
+        hook::serve(&args[1..]);
+        return Ok(());
+    }
+    let arg = |a: &str| std::env::args().any(|x| x == a);
+    if arg("--appky") {
+        apps::serve();
+        return Ok(());
+    }
+    if arg("--video") {
+        wallpaper::pick(std::env::args().next_back().and_then(|a| a.parse().ok()).unwrap_or(0));
+        return Ok(());
+    }
+    if arg("--mobil") {
+        server::serve();
+        return Ok(());
+    }
+    if arg("--brana") {
+        return lan::allow();
+    }
+    if arg("--brana-prec") {
+        return lan::remove();
+    }
+    if arg("--straz") {
+        taskbar::guard();
+        return Ok(());
+    }
+    if arg("--web") {
+        drawer::serve(&std::env::args().skip_while(|a| a != "--web").skip(1).collect::<Vec<_>>());
+        return Ok(());
+    }
+    if arg("--tapeta") {
+        let what = std::env::args_os().skip_while(|a| a != "--tapeta").nth(1).unwrap_or_default();
+        wallpaper::serve(what, arg("--bateria"));
+        return Ok(());
+    }
+    unsafe { _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    if arg("--odinstaluj") {
+        install::uninstall();
+        return Ok(());
+    }
+    if std::env::current_exe().is_ok_and(|e| install::is_installer(&e)) {
+        install::install();
+        return Ok(());
+    }
+    unsafe {
+        let _one = CreateMutexW(None, false, w!("Local\\OstroJedinaInstancia"))?;
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            if let Ok(h) = FindWindowW(w!("OstroView"), None) {
+                let _ = PostMessageW(Some(h), MSG_SETTINGS, WPARAM(0), LPARAM(0));
+            }
+            return Ok(());
+        }
+        // Ťahanie súborov potrebuje OLE, obyčajné COM nestačí.
+        let _ = OleInitialize(None);
+        let fresh = arg("--nainstalovane");
+        if fresh {
+            install::register();
+        }
+        let app = App::new(arg("--ukazka"), arg("--otvorene")).inspect_err(|e| {
+            // Bez okna by sa inak zdalo, že sa po dvojkliku nič nestalo.
+            let text = windows::core::HSTRING::from(format!("Ostro sa nepodarilo spustiť: {e}"));
+            MessageBoxW(None, &text, w!("Ostro"), MB_ICONERROR);
+        })?;
+        let view = app.view;
+        APP.set(Some(app));
+        with(|a| a.start());
+        if fresh || arg("--nastavenia") {
+            let _ = PostMessageW(Some(view), MSG_SETTINGS, WPARAM(0), LPARAM(0));
+        }
+
+        let mut m = MSG::default();
+        loop {
+            // V pokoji vlákno spí v GetMessage, kreslí sa len keď sa niečo hýbe.
+            if with(|a| a.busy()).unwrap_or(false) {
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    if m.message == WM_QUIT {
+                        break;
+                    }
+                    let _ = TranslateMessage(&m);
+                    DispatchMessageW(&m);
+                }
+                if m.message == WM_QUIT {
+                    break;
+                }
+                with(|a| a.frame());
+            } else {
+                if !GetMessageW(&mut m, None, 0, 0).as_bool() {
+                    break;
+                }
+                let _ = TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }
+        if let Some(mut a) = APP.take() {
+            a.tray(NIM_DELETE);
+            a.end_focus();
+            // Nepripnuté obrázky ukončenie neprežijú.
+            a.clips.clear();
+            let mut d = a.appbar();
+            SHAppBarMessage(ABM_REMOVE, &mut d);
+        }
+    }
+    Ok(())
+}
+
+/// Správy, ktoré prídu počas práce s appkou (napr. zo SetWindowPos), sa nechajú Windowsu.
+fn with<T>(f: impl FnOnce(&mut App) -> T) -> Option<T> {
+    APP.with(|a| a.try_borrow_mut().ok()?.as_mut().map(f))
+}
+
+extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == MSG_TRAY && matches!(lp.0 as u32 & 0xffff, WM_RBUTTONUP | WM_CONTEXTMENU) {
+        tray_menu(hwnd);
+        return LRESULT(0);
+    }
+    if msg == MSG_DRAG {
+        // Mimo `with`: ťahanie trvá až do pustenia a appka medzitým musí vybavovať správy.
+        let files = with(|a| a.drag_files()).unwrap_or_default();
+        if let Err(e) = files::drag(hwnd, &files) {
+            eprintln!("ťahanie: {e:?}");
+        }
+        with(|a| a.drag_done());
+        return LRESULT(0);
+    }
+    if msg == WM_NCRBUTTONUP
+        && let Some(kind) = with(|a| a.desk.iter().find(|t| t.hwnd == hwnd).map(|t| t.kind)).flatten()
+    {
+        if popup(hwnd, &[(1, w!("Odstrániť z plochy"))]) == 1 {
+            with(|a| a.act(Action::Pin(kind)));
+        }
+        return LRESULT(0);
+    }
+    if let WM_LBUTTONUP | WM_RBUTTONUP = msg
+        && let Some(menu) = with(|a| a.bar_click(hwnd, mouse(lp), msg == WM_LBUTTONUP)).flatten()
+    {
+        // Mimo `with`: ponuka je otvorená, kým si používateľ nevyberie.
+        let names: Vec<_> = menu.iter().map(|m| windows::core::HSTRING::from(m.1.replace('&', "&&"))).collect();
+        let id = |i: usize| if matches!(menu[i].0, Pick::Line) { 0 } else { i + 1 };
+        let items: Vec<_> = names.iter().enumerate().map(|(i, n)| (id(i), PCWSTR(n.as_ptr()))).collect();
+        let n = if items.is_empty() { 0 } else { popup(hwnd, &items) };
+        if let Some((pick, _)) = menu.into_iter().nth((n as usize).wrapping_sub(1)) {
+            with(|a| a.bar_pick(pick));
+        }
+        return LRESULT(0);
+    }
+    match with(|a| a.message(hwnd, msg, wp, lp)).flatten() {
+        Some(r) => LRESULT(r),
+        None => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    }
+}
+
+fn tray_menu(hwnd: HWND) {
+    match popup(hwnd, &[(1, w!("Nastavenia")), (0, PCWSTR::null()), (2, w!("Ukončiť Ostro"))]) {
+        1 => unsafe { _ = PostMessageW(Some(hwnd), MSG_SETTINGS, WPARAM(0), LPARAM(0)) },
+        2 => unsafe { PostQuitMessage(0) },
+        _ => {}
+    }
+}
+
+/// Ponuka pri kurzore, vráti vybraté číslo. Položka 0 je oddeľovač.
+fn popup(hwnd: HWND, items: &[(usize, PCWSTR)]) -> i32 {
+    unsafe {
+        let Ok(menu) = CreatePopupMenu() else { return 0 };
+        for (id, name) in items {
+            let _ = AppendMenuW(menu, if *id == 0 { MF_SEPARATOR } else { MF_STRING }, *id, *name);
+        }
+        let mut p = POINT::default();
+        let _ = GetCursorPos(&mut p);
+        // Bez tohto by sa menu nezavrelo kliknutím vedľa.
+        let _ = SetForegroundWindow(hwnd);
+        let pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, None, hwnd, None).0;
+        let _ = DestroyMenu(menu);
+        pick
+    }
+}
+
+extern "system" fn foreground(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
+    with(|a| a.desk_order(hwnd));
+}
+
+/// Pracovná plocha monitora, na ktorom je `r`, bez panela úloh.
+fn work_area(r: &RECT) -> RECT {
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { _ = GetMonitorInfoW(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST), &mut mi) };
+    mi.rcWork
+}
+
+/// Ukážky živých tapiet pre nastavenia.
+fn previews(p: &Painter) -> Result<Vec<ID2D1Bitmap1>> {
+    let wic = picture::factory()?;
+    let one = |b: &&[u8]| {
+        let px = picture::from_bytes(&wic, b, |f| picture::cover(&wic, f, 320, 180, picture::MAX_SIDE))?;
+        p.bitmap(320, 180, &px)
+    };
+    wallpaper::PREVIEWS.iter().map(one).collect()
+}
+
+fn app_icon(size: i32) -> HICON {
+    // V .ico sú obrázky zoradené podľa veľkosti, vezme sa prvý dosť veľký.
+    let ico = include_bytes!("../assets/app.ico");
+    let n = ico[4] as usize;
+    let entry = |i: usize| &ico[6 + 16 * i..][..16];
+    let i = (0..n).find(|&i| entry(i)[0] == 0 || entry(i)[0] as i32 >= size).unwrap_or(n - 1);
+    let at = |o: usize| u32::from_le_bytes(entry(i)[o..o + 4].try_into().unwrap()) as usize;
+    unsafe {
+        CreateIconFromResourceEx(&ico[at(12)..at(12) + at(8)], true, 0x00030000, size, size, LR_DEFAULTCOLOR)
+            .unwrap_or_default()
+    }
+}
+
+/// Obrys ostrova. Notch (`edge`) má pri okraji obrazovky oblúky, ktorými z neho plynule vychádza.
+pub fn shape(b: Rect, r: f32, s: f32, edge: Option<Edge>) -> Vec<Seg> {
+    let (w, h) = (b.right - b.left, b.bottom - b.top);
+    let r = r.min(h / 2.0).min(w / 2.0);
+    let Some(edge) = edge else {
+        return icons::parse(&format!("R {} {} {w} {h} {r}", b.left, b.top));
+    };
+    // Počíta sa ako horný notch, bočné sa preklopia.
+    let (w, h) = if edge == Edge::Top { (w, h) } else { (h, w) };
+    let at = |x: f32, y: f32| match edge {
+        Edge::Top => (b.left + x, b.top + y),
+        Edge::Left => (b.left + y, b.top + x),
+        Edge::Right => (b.right - y, b.top + x),
+    };
+    let line = |x, y| {
+        let (x, y) = at(x, y);
+        Seg::Line(x, y)
+    };
+    let curve = |p: [f32; 6]| {
+        let (a, b, c) = (at(p[0], p[1]), at(p[2], p[3]), at(p[4], p[5]));
+        Seg::Curve([a.0, a.1, b.0, b.1, c.0, c.1])
+    };
+    let (kr, ks) = (r * 0.4477, s * 0.4477);
+    let start = at(-s, 0.0);
+    vec![
+        Seg::Move(start.0, start.1),
+        curve([-ks, 0.0, 0.0, ks, 0.0, s]),
+        line(0.0, h - r),
+        curve([0.0, h - kr, kr, h, r, h]),
+        line(w - r, h),
+        curve([w - kr, h, w, h - kr, w, h - r]),
+        line(w, s),
+        curve([w, ks, w + ks, 0.0, w + s, 0.0]),
+        Seg::Close,
+    ]
+}
+
+/// Iba ladiaca verzia: sklo sníma miesto nižšie na obrazovke, takže sa dá odfotiť.
+fn glass_test() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("OSTRO_SKLO_TEST").is_some()
+}
+
+fn mouse(lp: LPARAM) -> (f32, f32) {
+    ((lp.0 & 0xffff) as i16 as f32, (lp.0 >> 16 & 0xffff) as i16 as f32)
+}
+
+/// Presunie okno v poradí okien, miesto na obrazovke ostáva.
+fn sink(hwnd: HWND, after: HWND) {
+    unsafe { _ = SetWindowPos(hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+}
+
+fn desk_tile(g: &Gfx, kind: widgets::Kind, x: i32, y: i32) -> Result<DeskTile> {
+    unsafe {
+        let ex = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP;
+        let inst: HINSTANCE = GetModuleHandleW(None)?.into();
+        // Uložené miesto mohlo byť na monitore, ktorý už nie je pripojený.
+        let m = work_area(&RECT { left: x, top: y, right: x + 1, bottom: y + 1 });
+        let (x, y) = (x.clamp(m.left, m.right - 1), y.clamp(m.top, m.bottom - 1));
+        let hwnd =
+            CreateWindowExW(ex, w!("OstroWidget"), w!("Ostro"), WS_POPUP, x, y, 1, 1, None, None, Some(inst), None)?;
+        let k = GetDpiForWindow(hwnd) as f32 / 96.0 * DESK_SCALE;
+        let (w, h) = ((TILE.0 * k) as i32, (TILE.1 * k) as i32);
+        let surf = Surface::new(g, hwnd, w as u32, h as u32).inspect_err(|_| _ = DestroyWindow(hwnd))?;
+        let (x, y) = (x.min(m.right - w).max(m.left), y.min(m.bottom - h).max(m.top));
+        SetWindowPos(hwnd, Some(HWND_BOTTOM), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW)?;
+        Ok(DeskTile { kind, hwnd, surf, ui: Ui::default(), k, dirty: true })
+    }
+}
+
+impl App {
+    fn new(demo: bool, pinned: bool) -> Result<Self> {
+        unsafe {
+            let inst: HINSTANCE = GetModuleHandleW(None)?.into();
+            let class = |name: PCWSTR, brush: HBRUSH, icon: HICON, style| {
+                RegisterClassExW(&WNDCLASSEXW {
+                    cbSize: size_of::<WNDCLASSEXW>() as u32,
+                    style,
+                    lpfnWndProc: Some(wndproc),
+                    hInstance: inst,
+                    hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+                    hbrBackground: brush,
+                    hIcon: icon,
+                    hIconSm: icon,
+                    lpszClassName: name,
+                    ..Default::default()
+                })
+            };
+            let none = WNDCLASS_STYLES(0);
+            class(w!("OstroView"), HBRUSH::default(), HICON::default(), none);
+            class(w!("OstroInput"), HBRUSH(GetStockObject(BLACK_BRUSH).0), HICON::default(), none);
+            // Dvojklik potrebujú ikony pri hodinách.
+            class(w!("OstroWidget"), HBRUSH::default(), HICON::default(), CS_DBLCLKS);
+            class(w!("OstroSettings"), HBRUSH::default(), app_icon(32), none);
+
+            let top = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED;
+            let make =
+                |ex, class| CreateWindowExW(ex, class, w!("Ostro"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst), None);
+            let view = make(top | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP, w!("OstroView"))?;
+            let input = make(top, w!("OstroInput"))?;
+            SetLayeredWindowAttributes(view, COLORREF(0), 255, LWA_ALPHA)?;
+            // Takmer nulová, ale nie nulová: úplne priehľadné okno by myš nedostalo.
+            SetLayeredWindowAttributes(input, COLORREF(0), 1, LWA_ALPHA)?;
+
+            let g = Gfx::new()?;
+            let surf = Surface::new(&g, view, 8, 8)?;
+            let s = |x| Spring::new(x, 0.38, 0.8);
+            Ok(Self {
+                g,
+                view,
+                input,
+                surf,
+                settings: Settings::load(),
+                dpi: 1.0,
+                hz: 60,
+                mon: Default::default(),
+                origin: (0, 0),
+                size: (0, 0),
+                input_at: (0, 0),
+                open: false,
+                pinned,
+                w: s(1.0),
+                h: s(1.0),
+                r: s(1.0),
+                o: Spring::new(0.0, 0.34, 1.0),
+                dot: Spring::new(card::tab_x(0), 0.3, 0.8),
+                page_in: Spring::new(1.0, 0.26, 1.0),
+                page: Page::Tab(0),
+                ui: Ui::default(),
+                demo,
+                media: None,
+                now: None,
+                track: None,
+                lyrics: None,
+                drag: None,
+                volume_read: Instant::now(),
+                clips: Clips::load(settings::dir().join("schranka")),
+                clipboard: None,
+                filter: 0,
+                copied: None,
+                shelf: Shelf::load(),
+                thumbs: Thumbs::start(view, MSG_THUMBS),
+                scroll: Spring::new(0.0, 0.3, 1.0),
+                dropping: false,
+                press: None,
+                drag_out: Vec::new(),
+                level: 0.0,
+                controls: None,
+                state: Default::default(),
+                mic: None,
+                muted: Mute::Off,
+                hotkey: false,
+                notice: false,
+                call_line: Default::default(),
+                call: None,
+                apps: Apps::new(),
+                typing: None,
+                section: day::NOTES,
+                notes: None,
+                inbox: Inbox::default(),
+                reminders: Reminders::load(),
+                draft: String::new(),
+                month: (1970, 1),
+                picked: 0,
+                run: None,
+                focus: day::LENGTHS[1],
+                stats: Stats::load(),
+                alert: None,
+                back: Page::Tab(0),
+                rung: i64::MIN,
+                sys: Sys::default(),
+                weather: Weather::default(),
+                city: None,
+                desk: Vec::new(),
+                desk_hook: None,
+                wallpaper: None,
+                video: Default::default(),
+                sites: web::load(),
+                address: String::new(),
+                web: None,
+                last_page: None,
+                web_key: false,
+                obs: Obs::default(),
+                phone: None,
+                share: None,
+                deck_told: String::new(),
+                agents: Jobs::default(),
+                links: Vec::new(),
+                shown: (0, Instant::now()),
+                strip: None,
+                bar: None,
+                glass: None,
+                win: None,
+                hidden: false,
+                still: false,
+                dirty: true,
+                last: Instant::now(),
+                born: Instant::now(),
+                taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
+                shell_hook: RegisterWindowMessageW(w!("SHELLHOOK")),
+            })
+        }
+    }
+
+    fn start(&mut self) {
+        self.read_motion();
+        if self.demo {
+            self.load_track();
+        } else {
+            self.media = Some(Media::start(self.view, MSG_MEDIA));
+        }
+        self.listen();
+        self.start_mic();
+        // Nie W: Ctrl+Alt+W na slovenskej klávesnici píše znak |.
+        self.web_key = self.shortcut(2, b'T');
+        self.watch_notes();
+        self.watch_obs();
+        self.read_links();
+        if let Err(e) = files::accept(self.input) {
+            eprintln!("polica nebude prijímať súbory: {e:?}");
+        }
+        self.layout();
+        self.tray(NIM_ADD);
+        unsafe {
+            let mut d = self.appbar();
+            SHAppBarMessage(ABM_NEW, &mut d);
+            let _ = ShowWindow(self.view, SW_SHOWNOACTIVATE);
+            let _ = ShowWindow(self.input, SW_SHOWNOACTIVATE);
+        }
+        self.sync_desk();
+        self.start_wallpaper();
+        self.start_deck();
+        self.sync_bar();
+        self.clock_timer();
+        if self.pinned {
+            self.set_open(true);
+        }
+        self.ring();
+    }
+
+    // --- Panel úloh ---
+
+    fn sync_bar(&mut self) {
+        if !self.settings.taskbar {
+            self.bar = None;
+        } else if self.bar.is_none() {
+            // Bez vlastného panela ostane ten od Windows.
+            match taskbar::Bar::new(&self.g, self.view, MSG_PANEL, &self.mon.1, self.dpi) {
+                Ok(b) => {
+                    b.show(!self.hidden);
+                    self.bar = Some(b);
+                    self.refresh_bar();
+                    // Názvy a pripnuté appky pozná iba ponuka Štart.
+                    self.apps.load(self.view, MSG_APPS);
+                    self.timer(T_TRIM, 4000);
+                }
+                Err(e) => eprintln!("panel úloh: {e:?}"),
+            }
+        }
+    }
+
+    fn refresh_bar(&mut self) {
+        if let Some(b) = &mut self.bar {
+            b.refresh(&self.apps.all);
+        }
+    }
+
+    fn redraw_bar(&mut self) {
+        if let Some(b) = &mut self.bar {
+            b.dirty = true;
+        }
+    }
+
+    fn bar_click(&mut self, hwnd: HWND, m: (f32, f32), left: bool) -> Option<taskbar::Menu> {
+        self.bar.as_ref().filter(|b| b.owns(hwnd)).map(|b| b.click(m, left))
+    }
+
+    fn bar_pick(&mut self, p: Pick) {
+        match p {
+            Pick::Line => {}
+            Pick::Launch(path) => apps::launch(path),
+            Pick::Show(h) => taskbar::raise(h),
+            Pick::Close(wins) => taskbar::close(&wins),
+            Pick::Pin(path) => {
+                if let Some(i) = self.apps.all.iter().position(|a| a.path == path) {
+                    self.act(Action::AppPin(i));
+                }
+            }
+            // Celá cesta: podľa mena by Windows hľadal aj v aktuálnom priečinku, napríklad v Stiahnutých.
+            Pick::Tasks => apps::launch(apps::system_dir().join("taskmgr.exe")),
+            Pick::Settings => self.act(Action::OpenSettings),
+            Pick::Off => self.act(Action::Taskbar),
+        }
+    }
+
+    fn bar_message(&mut self, msg: u32, lp: LPARAM) -> Option<isize> {
+        let b = self.bar.as_mut()?;
+        match msg {
+            WM_MOUSEMOVE => b.hover(Some(mouse(lp))),
+            WM_MOUSELEAVE => b.hover(None),
+            WM_LBUTTONDBLCLK => b.double_click(mouse(lp)),
+            // Windows sem dá platnú štruktúru, kým trvá správa.
+            WM_NOTIFY if b.place_tip(unsafe { &*(lp.0 as *const _) }) => return Some(1),
+            WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as isize),
+            _ => return None,
+        }
+        Some(0)
+    }
+
+    // --- Widgety a živá tapeta ---
+
+    /// Okná widgetov podľa nastavení.
+    fn sync_desk(&mut self) {
+        let pins = &self.settings.widgets;
+        self.desk.retain(|t| pins.iter().any(|p| p.0 == t.kind));
+        for &(kind, x, y) in pins {
+            if self.desk.iter().any(|t| t.kind == kind) {
+                continue;
+            }
+            match desk_tile(&self.g, kind, x, y) {
+                Ok(t) => self.desk.push(t),
+                Err(e) => eprintln!("widget: {e:?}"),
+            }
+        }
+        unsafe {
+            if let (true, Some(h)) = (self.desk.is_empty(), self.desk_hook) {
+                let _ = UnhookWinEvent(h);
+                self.desk_hook = None;
+            } else if !self.desk.is_empty() && self.desk_hook.is_none() {
+                let (e, flags) = (EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+                self.desk_hook = Some(SetWinEventHook(e, e, None, Some(foreground), 0, 0, flags));
+            }
+        }
+        self.watch_stats();
+        self.refresh_weather();
+    }
+
+    /// Widgety sú pod všetkými oknami. „Zobraziť plochu“ (Win+D) však plochu zdvihne nad ne,
+    /// vtedy idú na chvíľu navrch.
+    fn desk_order(&self, front: HWND) {
+        let mut name = [0u16; 32];
+        let n = unsafe { GetClassNameW(front, &mut name) } as usize;
+        let desktop = matches!(String::from_utf16_lossy(&name[..n]).as_str(), "Progman" | "WorkerW");
+        let below = |t: &DeskTile| {
+            let mut h = unsafe { GetWindow(front, GW_HWNDNEXT) };
+            while let Ok(w) = h {
+                if w == t.hwnd {
+                    return true;
+                }
+                h = unsafe { GetWindow(w, GW_HWNDNEXT) };
+            }
+            false
+        };
+        if desktop && !self.desk.iter().any(below) {
+            return;
+        }
+        for t in &self.desk {
+            sink(t.hwnd, if desktop { HWND_TOPMOST } else { HWND_BOTTOM });
+        }
+    }
+
+    fn redraw_desk(&mut self) {
+        self.desk.iter_mut().for_each(|t| t.dirty = true);
+    }
+
+    fn widget_shown(&self, kind: widgets::Kind) -> bool {
+        (self.open && self.page == Page::Tab(WIDGETS)) || self.desk.iter().any(|t| t.kind == kind)
+    }
+
+    /// Procesor a pamäť sa merajú, iba kým je ich kde vidieť.
+    fn watch_stats(&mut self) {
+        if !self.widget_shown(widgets::Kind::System) {
+            self.stop(T_STATS);
+            self.sys = Sys::default();
+            self.sys.read_battery();
+        } else if !self.sys.running() {
+            self.sys.read();
+            self.timer(T_STATS, 2000);
+        }
+    }
+
+    fn refresh_weather(&mut self) {
+        if let Some(p) = &self.settings.place
+            && !self.weather.searching
+            && self.widget_shown(widgets::Kind::Weather)
+        {
+            self.weather.refresh(p, self.view, MSG_WEATHER);
+        }
+    }
+
+    fn find_city(&mut self) {
+        if let Some(c) = self.city.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            self.weather.search(c, self.view, MSG_WEATHER);
+            self.wake();
+        }
+    }
+
+    fn weather_arrived(&mut self) {
+        if let Some(p) = self.weather.collect() {
+            self.settings.place = Some(p);
+            self.city = None;
+            self.stop_typing(true);
+            self.save();
+        }
+        self.redraw_desk();
+        self.wake();
+    }
+
+    /// Pripne widget na plochu alebo ho z nej odoberie.
+    fn toggle_pin(&mut self, kind: widgets::Kind) {
+        let pins = &mut self.settings.widgets;
+        if let Some(i) = pins.iter().position(|p| p.0 == kind) {
+            pins.remove(i);
+        } else {
+            // Stĺpec pri pravom okraji, každý widget v ňom má svoje miesto.
+            let i = widgets::ALL.iter().position(|a| a.0 == kind).unwrap_or(0) as f32;
+            let k = self.dpi * DESK_SCALE;
+            let m = work_area(&self.mon.1);
+            let edge = if self.settings.edge == Edge::Right { 64.0 } else { 24.0 } * self.dpi;
+            let x = m.right - (TILE.0 * k + edge) as i32;
+            pins.push((kind, x, m.top + (24.0 * self.dpi + (TILE.1 * k + 12.0 * self.dpi) * i) as i32));
+        }
+        self.sync_desk();
+    }
+
+    fn start_wallpaper(&mut self) {
+        self.wallpaper = None;
+        let s = &self.settings;
+        if s.wallpaper == 0 || (s.wallpaper == wallpaper::VIDEO && s.video.is_empty()) {
+            return;
+        }
+        match Wallpaper::start(s.wallpaper, &s.video, s.on_battery) {
+            Ok(w) => self.wallpaper = Some(w),
+            Err(e) => eprintln!("živá tapeta: {e}"),
+        }
+    }
+
+    fn video_picked(&mut self) {
+        let Some(path) = self.video.lock().unwrap().take() else { return };
+        self.settings.video = path;
+        self.settings.wallpaper = wallpaper::VIDEO;
+        self.start_wallpaper();
+        self.save();
+        if let Some(w) = &mut self.win {
+            w.dirty = true;
+        }
+    }
+
+    fn desk_message(&mut self, i: usize, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> {
+        let t = &mut self.desk[i];
+        let mut r = RECT::default();
+        unsafe { _ = GetWindowRect(t.hwnd, &mut r) };
+        match msg {
+            WM_NCHITTEST => {
+                let (x, y) = mouse(lp);
+                // Mimo tlačidiel sa celý widget chová ako titulok okna, takže ho Windows sám ťahá.
+                let hit = t.ui.under((x - r.left as f32, y - r.top as f32)).is_some();
+                return Some(if hit { HTCLIENT } else { HTCAPTION } as isize);
+            }
+            WM_LBUTTONUP => {
+                if let Some(a) = t.ui.under(mouse(lp)).map(|h| h.a) {
+                    self.act(a);
+                }
+            }
+            WM_EXITSIZEMOVE => {
+                sink(t.hwnd, HWND_BOTTOM);
+                let kind = t.kind;
+                if let Some(p) = self.settings.widgets.iter_mut().find(|p| p.0 == kind) {
+                    (p.1, p.2) = (r.left, r.top);
+                }
+                self.save();
+            }
+            WM_DPICHANGED => {
+                t.k = (wp.0 & 0xffff) as f32 / 96.0 * DESK_SCALE;
+                let (w, h) = ((TILE.0 * t.k) as i32, (TILE.1 * t.k) as i32);
+                let resized = t.surf.resize(w as u32, h as u32);
+                t.dirty = true;
+                unsafe { _ = SetWindowPos(t.hwnd, None, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) };
+                self.check(resized);
+            }
+            WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as isize),
+            WM_NCLBUTTONDBLCLK => {}
+            _ => return None,
+        }
+        Some(0)
+    }
+
+    fn render_desk(&mut self) -> Result<()> {
+        let data = widgets::Data {
+            now: plan::now(),
+            sys: &self.sys,
+            place: self.settings.place.as_ref(),
+            weather: &self.weather,
+            track: self.track.as_ref(),
+            reminders: &self.reminders,
+            theme: &THEMES[self.settings.theme],
+        };
+        for t in self.desk.iter_mut().filter(|t| t.dirty) {
+            t.dirty = false;
+            t.ui.hits.clear();
+            t.ui.at = (0.0, 0.0, t.k);
+            let p = t.surf.begin(&self.g);
+            p.place(0.0, 0.0, t.k);
+            widgets::window(&p, &mut t.ui, t.kind, &data);
+            t.surf.end(0)?;
+        }
+        Ok(())
+    }
+
+    // --- Pripomienky, notifikácie a sústredenie ---
+
+    fn watch_notes(&mut self) {
+        self.notes = self.settings.notes.then(|| Notes::start(self.view, MSG_NOTES));
+        self.inbox = Inbox::default();
+    }
+
+    /// Volá sa každú minútu. Čo zmeškal vypnutý alebo uspatý počítač, zaznie hneď po zapnutí.
+    fn ring(&mut self) {
+        let now = plan::now();
+        let new = self.reminders.ringing(now).filter(|r| r.due > self.rung).last().map(|r| r.id);
+        self.rung = now;
+        if let Some(id) = new {
+            unsafe { _ = MessageBeep(MB_ICONASTERISK) };
+            self.raise(Alert::Remind(id), 20_000);
+        }
+    }
+
+    /// Zavretý ostrov sa na chvíľu otvorí s upozornením. Kto má kartu otvorenú, toho nevyruší.
+    fn raise(&mut self, a: Alert, ms: u32) {
+        let only_note = self.page == Page::Alert
+            && match self.alert {
+                Some(Alert::Note(_)) => true,
+                Some(Alert::Agent(id)) => self.agents.get(id).is_none_or(|j| j.asks.is_empty()),
+                _ => false,
+            };
+        if self.hidden || (self.open && !only_note) {
+            return self.wake();
+        }
+        if self.page != Page::Alert {
+            self.back = self.page;
+        }
+        (self.page, self.alert) = (Page::Alert, Some(a));
+        self.page_in.snap(1.0);
+        self.set_open(true);
+        self.retarget();
+        self.timer(T_ALERT, ms);
+    }
+
+    fn end_alert(&mut self) {
+        if self.page == Page::Alert {
+            self.page = self.back;
+            self.alert = None;
+        }
+    }
+
+    /// Otvorenie myšou. Kým čaká pripomienka, otvorí sa rovno pri nej.
+    fn open_by_hand(&mut self) {
+        if self.open {
+            return;
+        }
+        self.end_alert();
+        if self.reminders.ringing(plan::now()).next().is_some() {
+            self.section = day::REMIND;
+            self.set_page(Page::Tab(BELL));
+        } else if let Some(id) = self.agents.asking() {
+            self.back = self.page;
+            (self.page, self.alert) = (Page::Alert, Some(Alert::Agent(id)));
+            self.page_in.snap(1.0);
+        } else if self.agents.waits() {
+            self.set_page(Page::Tab(AGENTS));
+        }
+        self.set_open(true);
+    }
+
+    /// Po kliknutí na tlačidlo upozornenia netreba nechávať otvorenú kartu.
+    fn answered(&mut self, r: std::io::Result<()>) {
+        self.stored(r);
+        if self.page == Page::Alert {
+            self.set_open(false);
+        }
+    }
+
+    fn show_day(&mut self, section: usize) {
+        self.section = section;
+        let today = plan::now().div_euclid(plan::DAY);
+        self.picked = today;
+        let (y, m, _) = plan::date(today);
+        self.month = (y, m);
+        if self.page == Page::Tab(BELL) {
+            self.scroll.snap(0.0);
+            self.page_in.snap(0.0);
+            self.page_in.target = 1.0;
+            self.page_shown();
+            self.retarget();
+        } else {
+            self.alert = None;
+            self.set_page(Page::Tab(BELL));
+        }
+    }
+
+    fn add_reminder(&mut self) {
+        let now = plan::now();
+        let d = plan::read(&self.draft, now);
+        if d.at.is_some_and(|t| t > now) {
+            self.draft.clear();
+            let r = self.reminders.add(&d);
+            self.stored(r);
+        }
+    }
+
+    fn start_focus(&mut self, minutes: u32, rest: bool) {
+        self.end_focus();
+        self.run = Some(Run::new(minutes, rest));
+        self.timer(T_FOCUS, 1000);
+        self.answered(Ok(()));
+    }
+
+    /// Aj predčasne ukončené sústredenie sa ráta, v celých minútach.
+    fn end_focus(&mut self) {
+        self.stop(T_FOCUS);
+        if let Some(r) = self.run.take().filter(|r| !r.rest) {
+            let today = plan::now().div_euclid(plan::DAY);
+            let r = self.stats.add(today, (r.done().as_secs() / 60) as u32);
+            self.stored(r);
+        }
+    }
+
+    fn focus_tick(&mut self) {
+        let Some(run) = &self.run else { return self.stop(T_FOCUS) };
+        if run.left().is_zero() {
+            let rest = run.rest;
+            self.end_focus();
+            unsafe { _ = MessageBeep(MB_ICONASTERISK) };
+            self.raise(Alert::Focus(rest), 20_000);
+        } else if !self.open || (self.page == Page::Tab(BELL) && self.section == day::FOCUS) {
+            self.wake();
+        }
+    }
+
+    /// Zavretý ostrov ukazuje niečo iné než hudbu alebo hodiny.
+    fn special(&self) -> bool {
+        let rings = self.reminders.ringing(plan::now()).next().is_some();
+        let busy = self.call.is_some() || self.notice || self.run.is_some() || self.agents.waits();
+        busy || rings || self.obs.seconds().is_some()
+    }
+
+    fn load_track(&mut self) {
+        self.track = None;
+        if self.demo {
+            self.track = card::sample(&self.surf.painter(&self.g)).ok();
+        } else {
+            self.media_changed();
+        }
+    }
+
+    /// Vlákno hudby hlási inú skladbu, pauzu alebo novú polohu.
+    fn media_changed(&mut self) {
+        let new = self.media.as_ref().and_then(|m| m.now()).filter(|n| !n.title.is_empty());
+        let same_art = match (&self.now, &new) {
+            (Some(a), Some(b)) => match (&a.art, &b.art) {
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                (a, b) => a.is_none() && b.is_none(),
+            },
+            _ => false,
+        };
+        let same_song = matches!((&self.track, &new), (Some(t), Some(n)) if t.title == n.title && t.artist == n.artist);
+        match &new {
+            None => self.track = None,
+            Some(n) => {
+                let old = self.track.take();
+                let volume = old.as_ref().map_or_else(|| volume::get().unwrap_or(0.0), |t| t.volume);
+                let art = match old {
+                    Some(t) if same_art => t.art,
+                    _ => n.art.as_ref().and_then(|a| card::images(&self.surf.painter(&self.g), &a.px).ok()),
+                };
+                self.track = Some(Track {
+                    title: n.title.clone(),
+                    artist: n.artist.clone(),
+                    accent: n.art.as_ref().map_or(WHITE, |a| a.accent),
+                    pos: n.position(),
+                    len: n.len,
+                    volume,
+                    playing: n.playing,
+                    seekable: n.seekable,
+                    art,
+                });
+            }
+        }
+        self.now = new;
+        self.redraw_desk();
+        self.tell_deck();
+        if !same_song && self.open && self.page == Page::Tab(0) {
+            self.page_in.snap(0.0);
+            self.page_in.target = 1.0;
+        }
+        self.find_lyrics();
+        self.retarget();
+    }
+
+    fn start_mic(&mut self) {
+        self.mic = Mic::start(self.view, MSG_MIC).inspect_err(|e| eprintln!("mikrofón: {e:?}")).ok();
+        self.muted = self.mic.as_ref().map_or(Mute::Off, |m| m.muted());
+        self.call_line = mic::watch_calls(self.view, MSG_CALL);
+        self.hotkey = self.shortcut(1, b'M');
+    }
+
+    /// Ctrl+Alt+písmeno, ak ho nemá iná appka.
+    fn shortcut(&self, id: i32, key: u8) -> bool {
+        unsafe { RegisterHotKey(Some(self.view), id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, key as u32) }.is_ok()
+    }
+
+    fn watch_obs(&mut self) {
+        let changed = self.obs.poll();
+        let on = self.obs.seconds().is_some();
+        self.timer(T_OBS, if on { 1000 } else { obs::EVERY });
+        if changed || on {
+            self.wake();
+        }
+    }
+
+    // --- Mobil ---
+
+    /// Zapne alebo vypne server podľa toho, či ho niečo potrebuje, a povie mu, čo má ponúkať.
+    fn sync_phone(&mut self) {
+        if self.share.is_none() && self.settings.deck.is_empty() {
+            self.phone = None;
+            return;
+        }
+        if self.phone.is_none() {
+            self.deck_told.clear();
+            self.phone = phone::Link::start(self.view, MSG_PHONE).inspect_err(|e| eprintln!("mobil: {e}")).ok();
+        }
+        let mut files = format!("subory\t{}", self.share.as_deref().unwrap_or_default());
+        if self.share.is_some() {
+            self.shelf.items.iter().for_each(|f| files += &format!("\t{}", f.display()));
+        }
+        if let Some(p) = &mut self.phone {
+            p.tell(&files);
+            p.tell(&format!("deck\t{}", self.settings.deck));
+        }
+        self.tell_deck();
+    }
+
+    fn start_deck(&mut self) {
+        if !self.settings.deck.is_empty() {
+            // Názvy pripnutých appiek pozná iba ponuka Štart.
+            self.apps.load(self.view, MSG_APPS);
+        }
+        self.sync_phone();
+    }
+
+    fn deck_apps(&self) -> impl Iterator<Item = &apps::App> {
+        self.apps.all.iter().filter(|a| a.pinned)
+    }
+
+    /// Skladba, mikrofón a pripnuté appky pre PC Deck. Posiela sa iba zmena.
+    fn tell_deck(&mut self) {
+        if self.settings.deck.is_empty() || self.phone.is_none() {
+            return;
+        }
+        let mic = match self.muted {
+            _ if !self.mic.as_ref().is_some_and(|m| m.available()) => "",
+            Mute::On => "ticho",
+            Mute::Partial => "cast",
+            Mute::Off => "ide",
+        };
+        let (title, artist, playing) =
+            self.track.as_ref().map_or(("", "", false), |t| (t.title.as_str(), t.artist.as_str(), t.playing));
+        let mut parts = vec![title, artist, if playing { "1" } else { "0" }, mic];
+        parts.extend(self.deck_apps().map(|a| a.name.as_str()));
+        let state = parts.iter().map(|s| s.replace(char::is_control, " ")).collect::<Vec<_>>().join("\t");
+        if state != self.deck_told
+            && let Some(p) = &mut self.phone
+        {
+            p.tell(&format!("stav\t{state}"));
+            self.deck_told = state;
+        }
+    }
+
+    /// Server hlási stav siete, koniec posielania, príkaz z PC Decku alebo vlastný koniec.
+    fn phone_changed(&mut self) {
+        let Some(p) = &self.phone else { return };
+        let (net, ended, closed, orders) = {
+            let mut s = p.state.lock().unwrap();
+            (s.net, std::mem::take(&mut s.ended), s.closed, std::mem::take(&mut s.orders))
+        };
+        if closed {
+            self.phone = None;
+        }
+        // Po zmene siete server skončí a začne odznova. Ak nenabehol vôbec, znova sa neskúša.
+        if ended {
+            self.share = None;
+            self.sync_phone();
+        } else if closed && matches!(net, lan::Net::Ready(_)) {
+            self.sync_phone();
+        }
+        for o in orders {
+            match o.as_str() {
+                _ if self.settings.deck.is_empty() => {}
+                "prehrat" => self.command(Cmd::Toggle),
+                "dalsia" => self.command(Cmd::Next),
+                "predosla" => self.command(Cmd::Prev),
+                "mikrofon" => self.toggle_mic(),
+                o => {
+                    let n = o.strip_prefix("appka\t").and_then(|n| n.parse().ok());
+                    if let Some(a) = n.and_then(|n| self.deck_apps().nth(n)) {
+                        apps::launch(a.path.clone());
+                    }
+                }
+            }
+        }
+        if let Some(w) = &mut self.win {
+            w.dirty = true;
+        }
+        self.retarget();
+    }
+
+    fn phone_view(&self, key: &str) -> phone::View {
+        let net = self.phone.as_ref().map_or(lan::Net::Broken, |p| p.state.lock().unwrap().net);
+        phone::View { net, key: key.into() }
+    }
+
+    // --- AI agenti ---
+
+    fn read_links(&mut self) {
+        self.links = (0..links::AGENTS.len()).map(links::status).collect();
+    }
+
+    /// Riadok od pomocného procesu, ktorý spustil agent. Vráti, či má čakať na odpoveď.
+    fn agent_news(&mut self, from: WPARAM, lp: LPARAM) -> Option<isize> {
+        let d = unsafe { (lp.0 as *const COPYDATASTRUCT).as_ref()? };
+        if d.dwData != hook::MAGIC || d.lpData.is_null() || d.cbData > 64 << 10 {
+            return None;
+        }
+        let b = unsafe { std::slice::from_raw_parts(d.lpData as *const u8, d.cbData as usize) };
+        let Some(n) = hook::News::parse(&String::from_utf8_lossy(b)) else { return Some(hook::TAKEN) };
+        // Pod hrou či videom ostrov nevidno, vtedy sa agent opýta sám.
+        let may_ask = self.settings.approve && !self.hidden;
+        let waits = |app: &Self| app.agent_alert().is_some_and(|j| j.state == agents::State::Waits);
+        let waited = waits(self);
+        let tell = self.agents.news(n, from.0 as isize, may_ask, Instant::now());
+        self.watch_agents();
+        match tell {
+            Tell::Ask(id) | Tell::Wait(id) => {
+                unsafe { _ = MessageBeep(MB_ICONASTERISK) };
+                self.raise(Alert::Agent(id), 20_000);
+            }
+            Tell::Finish(id) if !controls::do_not_disturb() => self.raise(Alert::Agent(id), 6000),
+            // Na otázku odpovedali v okne agenta a krátka práca sa už stihla aj skončiť.
+            _ if waited && !waits(self) => self.next_ask(),
+            _ => {}
+        }
+        Some(if matches!(tell, Tell::Ask(_)) { hook::WAIT } else { hook::TAKEN })
+    }
+
+    /// Časovač beží, iba kým niekto pracuje alebo čaká.
+    fn watch_agents(&mut self) {
+        self.agents.tick(Instant::now(), agents::alive);
+        if self.agents.active() {
+            self.timer(T_AGENTS, 1000);
+        } else {
+            self.stop(T_AGENTS);
+        }
+        if self.page == Page::Alert
+            && let Some(Alert::Agent(id)) = self.alert
+            && self.agents.get(id).is_none_or(|j| j.state == agents::State::Works)
+        {
+            // Odpoveď prišla v okne agenta.
+            self.next_ask();
+        } else if self.open && (self.page == Page::Tab(AGENTS) || self.page == Page::Alert) {
+            self.stored(Ok(()));
+        } else if !self.open {
+            self.wake();
+        }
+    }
+
+    /// Ukáže ďalšiu otázku, a ak žiadna nie je, zavrie upozornenie.
+    fn next_ask(&mut self) {
+        if let Some(id) = self.agents.asking() {
+            self.alert = Some(Alert::Agent(id));
+            self.retarget();
+        } else if self.page == Page::Alert {
+            self.set_open(false);
+        }
+    }
+
+    /// Úloha, ktorú práve ukazuje upozornenie.
+    fn agent_alert(&self) -> Option<&agents::Job> {
+        match self.alert {
+            Some(Alert::Agent(id)) if self.page == Page::Alert => self.agents.get(id),
+            _ => None,
+        }
+    }
+
+    // --- Web ---
+
+    fn open_page(&mut self, url: &str) {
+        if let Some(w) = &mut self.web {
+            w.go(url);
+        } else {
+            match web::Drawer::open(url, self.view, MSG_WEB, self.web_place()) {
+                Ok(w) => self.web = Some(w),
+                Err(e) => eprintln!("panel s webom: {e}"),
+            }
+        }
+        // Klávesnicu si vezme panel.
+        self.stop_typing(false);
+        self.set_open(false);
+    }
+
+    fn open_address(&mut self) {
+        if let Some(url) = web::address(&self.address) {
+            self.open_page(&url);
+        }
+    }
+
+    /// Skratka: zavrie panel alebo ho otvorí tam, kde bol naposledy.
+    fn toggle_web(&mut self) {
+        if self.web.take().is_some() {
+            return self.wake();
+        }
+        let first = || self.sites.first().map(|s| s.url.clone());
+        if let Some(url) = self.last_page.clone().or_else(first) {
+            self.open_page(&url);
+        } else if !self.hidden {
+            self.end_alert();
+            self.set_page(Page::Tab(WEB));
+            self.set_open(true);
+            self.start_typing();
+        }
+    }
+
+    /// Panel hlási inú stránku, zmenu pripnutých alebo koniec.
+    fn web_changed(&mut self) {
+        let Some(w) = &self.web else { return };
+        let closed = {
+            let s = w.state.lock().unwrap();
+            self.last_page = Some(s.url.clone());
+            s.closed
+        };
+        if closed {
+            self.web = None;
+        }
+        self.sites = web::load();
+        self.stored(Ok(()));
+    }
+
+    /// Miesto panela: pod zavretým ostrovom, pri bočnom ostrove vedľa neho.
+    fn web_place(&self) -> RECT {
+        let (d, m, a) = (self.dpi, self.mon.1, work_area(&self.mon.1));
+        let (rw, rh, _) = if self.on_side() { card::REST_SIDE } else { card::REST };
+        let far = |size: f32| (self.gap() + size * self.rest_k() + 10.0 * d) as i32;
+        let edge = (16.0 * d) as i32;
+        let mut r = RECT { left: a.left + edge, top: a.top + edge, right: a.right - edge, bottom: a.bottom - edge };
+        match self.settings.edge {
+            Edge::Top => r.top = m.top + far(rh),
+            Edge::Left => r.left = m.left + far(rw),
+            Edge::Right => r.right = m.right - far(rw),
+        }
+        let w = ((1080.0 * d) as i32).min(r.right - r.left);
+        let h = ((700.0 * d) as i32).min(r.bottom - r.top);
+        let (left, top) = match self.settings.edge {
+            Edge::Top => ((m.left + m.right - w) / 2, r.top),
+            Edge::Left => (r.left, (r.top + r.bottom - h) / 2),
+            Edge::Right => (r.right - w, (r.top + r.bottom - h) / 2),
+        };
+        RECT { left, top, right: left + w, bottom: top + h }
+    }
+
+    fn toggle_mic(&mut self) {
+        let Some(m) = &mut self.mic else { return };
+        m.set(m.muted() == Mute::Off);
+        self.muted = m.muted();
+        self.notice = true;
+        self.tell_deck();
+        self.timer(T_NOTICE, 2500);
+        self.wake();
+    }
+
+    /// Vlákna a zoznamy stránky existujú iba kým je na ňu vidno.
+    fn page_shown(&mut self) {
+        let (open, page) = (self.open, self.page);
+        let on = |i| open && page == Page::Tab(i);
+        if !on(CONTROLS) {
+            self.controls = None;
+        } else if self.controls.is_none() {
+            self.controls = Some(Controls::start(self.mon.0, self.view, MSG_CONTROLS));
+        }
+        if !on(APPS) && !on(WIDGETS) && !on(WEB) && !(on(BELL) && self.section == day::REMIND) {
+            self.stop_typing(true);
+        }
+        if !on(WIDGETS) {
+            self.city = None;
+        }
+        if !on(WEB) {
+            self.address.clear();
+        }
+        self.watch_stats();
+        self.refresh_weather();
+        if on(APPS) {
+            self.apps.load(self.view, MSG_APPS);
+        } else {
+            if !self.apps.query.is_empty() {
+                self.apps.query.clear();
+                self.apps.filter();
+            }
+        }
+        self.read_volume();
+    }
+
+    fn start_typing(&mut self) {
+        unsafe {
+            let before = GetForegroundWindow();
+            if before != self.input && SetForegroundWindow(self.input).as_bool() {
+                let _ = SetFocus(Some(self.input));
+                self.typing = Some(before);
+            }
+        }
+        self.wake();
+    }
+
+    fn stop_typing(&mut self, give_back: bool) {
+        if let Some(w) = self.typing.take()
+            && give_back
+        {
+            unsafe { _ = SetForegroundWindow(w) };
+        }
+    }
+
+    fn typed(&mut self, key: u32) {
+        let apps = self.page == Page::Tab(APPS);
+        let (q, max) = match &mut self.city {
+            Some(c) => (c, 60),
+            None if apps => (&mut self.apps.query, 60),
+            None if self.page == Page::Tab(WEB) => (&mut self.address, 2000),
+            None => (&mut self.draft, 120),
+        };
+        match key {
+            0x0d if self.page == Page::Tab(WIDGETS) => return self.find_city(),
+            0x0d if self.page == Page::Tab(WEB) => return self.open_address(),
+            0x0d if !apps => return self.add_reminder(),
+            0x0d => {
+                if let Some(&i) = self.apps.shown.first() {
+                    self.act(Action::App(i));
+                }
+                return;
+            }
+            0x1b if q.is_empty() => {
+                self.stop_typing(true);
+                return self.set_open(false);
+            }
+            0x1b => q.clear(),
+            0x08 => _ = q.pop(),
+            // Ctrl+V
+            0x16 => {
+                let room = max - q.chars().count().min(max);
+                q.extend(clips::to_paste(self.input).chars().filter(|c| !c.is_control()).take(room));
+            }
+            _ => match char::from_u32(key) {
+                Some(c) if !c.is_control() && q.chars().count() < max => q.push(c),
+                _ => return,
+            },
+        }
+        if apps {
+            self.apps.filter();
+            self.scroll.snap(0.0);
+        }
+        self.wake();
+    }
+
+    fn listen(&mut self) {
+        // Najprv ukončiť staré vlákno, inak by sa kopírovanie zaznamenalo dvakrát.
+        self.clipboard = None;
+        let dir = settings::dir().join("schranka");
+        self.clipboard = Clipboard::start(dir, self.settings.clipboard, self.view, MSG_CLIPS);
+    }
+
+    fn find_lyrics(&mut self) {
+        let Some(n) = self.now.as_ref().filter(|_| self.settings.lyrics) else {
+            self.lyrics = None;
+            return;
+        };
+        if self.lyrics.as_ref().is_none_or(|l| l.song.0 != n.title || l.song.1 != n.artist) {
+            self.lyrics = Some(Lyrics::fetch(&n.title, &n.artist, self.view, MSG_LYRICS));
+        }
+        if let Some(l) = &mut self.lyrics {
+            l.choose(n.len);
+        }
+    }
+
+    // --- Windows okolo ---
+
+    fn tray(&self, what: NOTIFY_ICON_MESSAGE) {
+        let mut d = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: self.view,
+            uID: 1,
+            uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+            uCallbackMessage: MSG_TRAY,
+            hIcon: if what == NIM_ADD { app_icon(unsafe { GetSystemMetrics(SM_CXSMICON) }) } else { HICON::default() },
+            ..Default::default()
+        };
+        for (d, s) in d.szTip.iter_mut().zip("Ostro".encode_utf16()) {
+            *d = s;
+        }
+        unsafe {
+            let _ = Shell_NotifyIconW(what, &d);
+            if !d.hIcon.is_invalid() {
+                let _ = DestroyIcon(d.hIcon);
+            }
+        }
+    }
+
+    fn appbar(&self) -> APPBARDATA {
+        APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            hWnd: self.view,
+            uCallbackMessage: MSG_BAR,
+            ..Default::default()
+        }
+    }
+
+    fn read_motion(&mut self) {
+        self.still = !settings::animations();
+    }
+
+    fn clock_timer(&self) {
+        let ms = 60_000 - unsafe { GetLocalTime() }.wSecond as u32 * 1000;
+        unsafe { SetTimer(Some(self.view), T_CLOCK, ms + 50, None) };
+    }
+
+    fn timer(&self, id: usize, ms: u32) {
+        unsafe { SetTimer(Some(self.view), id, ms, None) };
+    }
+
+    fn stop(&self, id: usize) {
+        unsafe { _ = KillTimer(Some(self.view), id) };
+    }
+
+    // --- Rozmery ---
+
+    fn rest_k(&self) -> f32 {
+        self.dpi * self.settings.size
+    }
+
+    fn open_k(&self) -> f32 {
+        self.dpi * self.settings.open_size
+    }
+
+    /// Medzera medzi okrajom obrazovky a plávajúcim ostrovom.
+    fn gap(&self) -> f32 {
+        if self.settings.notch { 0.0 } else { (FLOAT_GAP * self.rest_k()).round() }
+    }
+
+    fn on_side(&self) -> bool {
+        self.settings.edge != Edge::Top
+    }
+
+    /// Ľavý horný roh tvaru `w`×`h` v okne na kreslenie.
+    fn spot(&self, w: f32, h: f32) -> (f32, f32) {
+        let (sw, sh) = (self.size.0 as f32, self.size.1 as f32);
+        match self.settings.edge {
+            Edge::Top => ((sw - w) / 2.0, self.gap()),
+            Edge::Left => (self.gap(), (sh - h) / 2.0),
+            Edge::Right => (sw - self.gap() - w, (sh - h) / 2.0),
+        }
+    }
+
+    fn card_width(&self) -> f32 {
+        match self.page {
+            Page::Alert => self.agent_alert().map_or(day::ALERT, agents::alert_size).0,
+            _ => card::W,
+        }
+    }
+
+    fn card_height(&self) -> f32 {
+        match self.page {
+            Page::Alert => return self.agent_alert().map_or(day::ALERT, agents::alert_size).1,
+            Page::Tab(AGENTS) => return agents::height(self.agents.list.len()),
+            Page::Tab(BELL) => return day::height(self.section, self.settings.notes.then_some(&self.inbox)),
+            Page::Tab(SHELF) if self.share.is_some() || !self.shelf.items.is_empty() => return pages::SHELF_H,
+            Page::Tab(CLIPS) if !self.clips.items.is_empty() => return pages::CLIPS_H,
+            Page::Tab(WIDGETS) => return widgets::PAGE_H,
+            Page::Tab(CONTROLS) => return panels::CONTROL_H,
+            Page::Tab(APPS) => return panels::APPS_H,
+            Page::Tab(WEB) => return web::height(self.sites.len()),
+            _ => {}
+        }
+        let lyrics = self.lyrics.as_ref().is_some_and(|l| !l.lines.is_empty());
+        card::height(self.page, self.track.is_some(), lyrics)
+    }
+
+    fn goal(&self) -> (f32, f32, f32) {
+        if self.open {
+            let k = self.open_k();
+            (self.card_width() * k, self.card_height() * k, OPEN_RADIUS * k)
+        } else {
+            let k = self.rest_k();
+            let (w, h, r) = if self.on_side() { card::REST_SIDE } else { card::REST };
+            (w * k, h * k, r * k)
+        }
+    }
+
+    /// Po zmene monitora, mierky alebo nastavení: nová poloha okna aj plocha na kreslenie.
+    fn layout(&mut self) {
+        let before = self.mon.1;
+        unsafe {
+            let mon = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+            let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(mon, &mut mi);
+            let (mut dx, mut dy) = (96, 96);
+            let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+            let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+            let _ = EnumDisplaySettingsW(None, ENUM_CURRENT_SETTINGS, &mut mode);
+            self.hz = mode.dmDisplayFrequency.max(30);
+            self.mon = (mon, mi.rcMonitor);
+            self.dpi = dx as f32 / 96.0;
+        }
+        let k = self.open_k().max(self.rest_k());
+        let m = self.mon.1;
+        let gap = self.gap();
+        let (w, h) = if self.on_side() {
+            ((card::W + SIDE) * k + gap, (MAX_H + 2.0 * SIDE) * k)
+        } else {
+            ((card::W + 2.0 * SIDE) * k, MAX_H * k + gap)
+        };
+        // Párne rozmery, aby stred ležal presne na pixeli.
+        let w = (w as i32 & !1).min(m.right - m.left);
+        let h = (h as i32 & !1).min(m.bottom - m.top);
+        self.size = (w, h);
+        // Pás sa o chvíľu vytvorí nanovo v správnej veľkosti.
+        self.strip = None;
+        self.origin = match self.settings.edge {
+            Edge::Top => (m.left + (m.right - m.left - w) / 2, m.top),
+            Edge::Left => (m.left, m.top + (m.bottom - m.top - h) / 2),
+            Edge::Right => (m.right - w, m.top + (m.bottom - m.top - h) / 2),
+        };
+        if let Some(b) = &mut self.bar {
+            b.place(&self.mon.1, self.dpi);
+        }
+        let (x, y) = self.origin;
+        unsafe {
+            let _ = SetWindowPos(self.view, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
+        }
+        let resized = self.surf.resize(w as u32, h as u32);
+        self.check(resized);
+        let (gw, gh, gr) = self.goal();
+        self.w.snap(gw);
+        self.h.snap(gh);
+        self.r.snap(gr);
+        self.o.snap(self.open as u8 as f32);
+        self.place_input();
+        self.start_glass();
+        self.dirty = true;
+        if before != self.mon.1 && before != RECT::default() {
+            self.new_desktop();
+        }
+    }
+
+    /// Iné rozlíšenie, reštart Prieskumníka alebo grafiky: okná na ploche treba vytvoriť nanovo.
+    fn new_desktop(&mut self) {
+        self.desk.clear();
+        self.sync_desk();
+        self.start_wallpaper();
+    }
+
+    fn start_glass(&mut self) {
+        self.glass = None;
+        let on = THEMES[self.settings.theme].glass;
+        unsafe {
+            // Ostrov nesmie snímať sám seba, preto ho sklo skrýva aj pred screenshotmi.
+            let hide = on && !glass_test();
+            let _ = SetWindowDisplayAffinity(self.view, if hide { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
+        }
+        if on && !self.hidden {
+            let (w, h) = self.size;
+            let m = self.mon.1;
+            let left = self.origin.0 - m.left;
+            let top = self.origin.1 - m.top + if glass_test() { 420 } else { 0 };
+            let area = RECT { left, top, right: left + w, bottom: top + h };
+            self.glass = glass::Glass::new(&self.g, &self.surf.dc, self.mon.0, area, self.view, MSG_GLASS).ok();
+        }
+    }
+
+    fn place_input(&mut self) {
+        let (w, h, _) = self.goal();
+        let (x, y) = self.spot(w, h);
+        self.input_at = (x as i32, y as i32);
+        let (x, y) = (self.origin.0 + x as i32, self.origin.1 + y as i32);
+        unsafe {
+            let _ = SetWindowPos(self.input, Some(HWND_TOPMOST), x, y, w as i32, h as i32, SWP_NOACTIVATE);
+        }
+    }
+
+    fn retarget(&mut self) {
+        let (w, h, r) = self.goal();
+        let (response, damping) = if self.open { (0.38, 0.8) } else { (0.3, 1.0) };
+        for (s, t) in [(&mut self.w, w), (&mut self.h, h), (&mut self.r, r)] {
+            s.tune(response, damping);
+            s.target = t;
+        }
+        self.o.target = self.open as u8 as f32;
+        self.place_input();
+        self.wake();
+    }
+
+    fn set_open(&mut self, open: bool) {
+        if self.open == open || (!open && self.pinned) {
+            return;
+        }
+        self.open = open;
+        if open {
+            self.stop(T_EQ);
+        } else {
+            self.ui.focus = None;
+            self.timer(T_TRIM, 2000);
+        }
+        self.page_shown();
+        self.retarget();
+    }
+
+    /// Hlasitosť môže zmeniť aj klávesnica, preto sa pri otvorenej karte občas prečíta.
+    fn read_volume(&mut self) {
+        self.volume_read = Instant::now();
+        if self.demo || self.drag.is_some() {
+            return;
+        }
+        self.level = volume::get().unwrap_or(self.level);
+        if let Some(t) = &mut self.track {
+            t.volume = self.level;
+        }
+    }
+
+    fn set_page(&mut self, page: Page) {
+        if self.page == page {
+            return;
+        }
+        self.page = page;
+        self.scroll.snap(0.0);
+        if let Page::Tab(i) = page {
+            self.dot.target = card::tab_x(i);
+        }
+        self.page_in.snap(0.0);
+        self.page_in.target = 1.0;
+        self.page_shown();
+        self.retarget();
+    }
+
+    // --- Kreslenie ---
+
+    fn springs(&mut self) -> [&mut Spring; 7] {
+        [&mut self.w, &mut self.h, &mut self.r, &mut self.o, &mut self.dot, &mut self.page_in, &mut self.scroll]
+    }
+
+    fn playing(&self) -> bool {
+        self.track.as_ref().is_some_and(|t| t.playing)
+    }
+
+    fn busy(&mut self) -> bool {
+        let win = self.win.as_ref().is_some_and(|w| w.dirty) || self.desk.iter().any(|t| t.dirty);
+        let win = win || self.bar.as_ref().is_some_and(|b| b.dirty);
+        win || (!self.hidden && (self.dirty || self.springs().iter().any(|s| s.moving())))
+    }
+
+    fn wake(&mut self) {
+        if !self.busy() {
+            self.last = Instant::now();
+        }
+        self.dirty = true;
+    }
+
+    fn frame(&mut self) {
+        let dt = self.last.elapsed().as_secs_f32().min(0.05);
+        self.last = Instant::now();
+        let still = self.still;
+        let island = self.dirty || self.springs().iter().any(|s| s.moving());
+        for s in self.springs() {
+            if still { s.snap(s.target) } else { s.step(dt) }
+        }
+        self.dirty = false;
+        if self.open && self.volume_read.elapsed().as_secs() >= 1 {
+            self.read_volume();
+        }
+        if !self.open && !self.o.moving() {
+            // Zavretý ostrov náhľady nepotrebuje, pri otvorení sa načítajú znova.
+            self.thumbs.clear();
+            self.scroll.snap(0.0);
+            self.end_alert();
+        }
+        if island && !self.hidden {
+            let r = self.render();
+            self.check(r);
+        }
+        let r = self.render_desk();
+        self.check(r);
+        if let Some(b) = self.bar.as_mut().filter(|b| b.dirty) {
+            let r = b.render(&self.g, &THEMES[self.settings.theme], self.sys.battery);
+            self.check(r);
+        }
+        let r = self.render_settings();
+        self.check(r);
+        // Vlna a ekvalizér sa hýbu pomaly, stačí im málo snímok a procesor medzi nimi spí.
+        if self.playing() && !self.hidden && !self.busy() {
+            let ms = match self.page {
+                _ if !self.open => (!self.still && !self.special()).then_some(90),
+                Page::Tab(0) if self.still => Some(1000),
+                Page::Tab(0) => Some(if self.settings.motion == Motion::Saver { 66 } else { 33 }),
+                _ => None,
+            };
+            if let Some(ms) = ms {
+                self.timer(T_EQ, ms);
+            }
+        }
+    }
+
+    /// Ovládač grafiky sa môže reštartovať, vtedy treba všetko vytvoriť nanovo.
+    fn check(&mut self, r: Result<()>) {
+        if let Err(e) = r {
+            // Vidno iba pri spustení s presmerovaným chybovým výstupom.
+            eprintln!("kreslenie zlyhalo: {e:?}");
+            self.hidden = true;
+            self.timer(T_RECOVER, 700);
+        }
+    }
+
+    fn recover(&mut self) -> Result<()> {
+        self.glass = None;
+        self.strip = None;
+        self.track = None;
+        self.thumbs.clear();
+        self.desk.clear();
+        self.g = Gfx::new()?;
+        self.surf = Surface::new(&self.g, self.view, 8, 8)?;
+        if let Some(b) = &mut self.bar {
+            b.new_graphics(&self.g)?;
+        }
+        self.refresh_bar();
+        if let Some(w) = self.win.take() {
+            unsafe { DestroyWindow(w.hwnd)? };
+        }
+        self.stop(T_RECOVER);
+        // Pod appkou na celej obrazovke ostane skrytý.
+        self.hidden = unsafe { !IsWindowVisible(self.view).as_bool() };
+        self.load_track();
+        self.layout();
+        self.new_desktop();
+        Ok(())
+    }
+
+    fn render(&mut self) -> Result<()> {
+        let th = &THEMES[self.settings.theme];
+        let (rk, ok) = (self.rest_k(), self.open_k());
+        let o = self.o.x.clamp(0.0, 1.0);
+        let (w, h, r) = (self.w.x, self.h.x, self.r.x);
+        let edge = self.settings.notch.then_some(self.settings.edge);
+        let side = self.on_side();
+        let (l, t) = self.spot(w, h);
+        let shoulder = (9.0 * rk) * (1.0 - o) + (14.0 * ok) * o;
+        let time = self.born.elapsed().as_secs_f32();
+        let fresh = self.page_in.x.clamp(0.0, 1.0);
+        let (card_w, card_h) = (self.card_width(), self.card_height());
+        let now = plan::now();
+        let scroll_max = self.scroll_max();
+        let recording = self.obs.seconds();
+        let mut send = self.share.as_deref().map(|k| self.phone_view(k));
+        let ask = self.agent_alert().and_then(|j| j.asks.first()).map_or(0, |a| a.id);
+        if ask != self.shown.0 {
+            self.shown = (ask, Instant::now());
+        }
+        let playing = self.playing();
+        if let (Some(t), Some(n)) = (&mut self.track, &self.now) {
+            t.pos = n.position();
+        }
+
+        let bounds = rect(l, t, w, h);
+        let geo = self.g.path(&shape(bounds, r, shoulder, edge), true)?;
+        let (sx, sy) = if side { (0.0, shoulder) } else { (shoulder, 0.0) };
+        let all = rect(l - sx, t - sy, w + 2.0 * sx, h + 2.0 * sy);
+        let p = self.surf.begin(&self.g);
+        let mut glass_ok = Ok(());
+        p.clip(&geo, || {
+            if let Some(gl) = &mut self.glass {
+                glass_ok = gl.draw(&p, bounds, r.min(h / 2.0).min(w / 2.0), edge, rk);
+                // Stmavenie drží biely text čitateľný aj na bielom pozadí.
+                p.fill(all, 0.0, fade(th.bg, 0.66));
+            } else {
+                p.fill(all, 0.0, th.bg);
+            }
+            if th.cover
+                && self.page == Page::Tab(0)
+                && let Some((_, cover)) = self.track.as_ref().and_then(|t| t.art.as_ref())
+            {
+                p.image(cover, all, smooth(0.3, 1.0, o) * fresh);
+            }
+
+            let rest = 1.0 - smooth(0.0, 0.3, o);
+            if rest > 0.0 {
+                let call = self.call.is_some() || self.notice;
+                let live = call.then(|| panels::live(Live { call: self.call.as_ref(), muted: self.muted }));
+                let run = self.run.as_ref().filter(|_| recording.is_none());
+                let live = live.or_else(|| self.agents.live(agents::State::Waits));
+                let live = live.or_else(|| day::live(&self.reminders, run, now));
+                let dot = recording.is_some() && live.is_some();
+                let live = live.or_else(|| recording.map(panels::recording));
+                // Prácu agenta hudba prekryje, čakanie na človeka nie.
+                let live = live.or_else(|| self.agents.live(agents::State::Works).filter(|_| !playing));
+                p.alpha.set(rest);
+                let (rw, rh, _) = if side { card::REST_SIDE } else { card::REST };
+                let y = if side { t + (h - rh * rk) / 2.0 } else { t };
+                p.place(l + (w - rw * rk) / 2.0, y, rk);
+                card::rest(&p, side, self.track.as_ref(), live, dot, th, time);
+            }
+            self.ui.hits.clear();
+            let full = smooth(0.45, 0.95, o);
+            if full > 0.0 {
+                p.alpha.set(full);
+                // Obsah pri otváraní mierne dorastie spolu s kartou.
+                let k = ok * (0.94 + 0.06 * full);
+                let (cw, ch) = (card_w * k, card_h * k);
+                let (x, y) = match self.settings.edge {
+                    Edge::Top => (l + (w - cw) / 2.0, t),
+                    Edge::Left => (l, t + (h - ch) / 2.0),
+                    Edge::Right => (l + w - cw, t + (h - ch) / 2.0),
+                };
+                self.ui.at = (x, y, k);
+                p.place(x, y, k);
+                let lyric =
+                    self.lyrics.as_ref().filter(|l| !l.lines.is_empty()).zip(self.track.as_ref()).map(|(l, t)| {
+                        let line = |i: Option<usize>| i.and_then(|i| l.lines.get(i)).map_or("", |l| l.1.as_str());
+                        let at = l.at(t.pos);
+                        let lines =
+                            [line(at.and_then(|i| i.checked_sub(1))), line(at), line(Some(at.map_or(0, |i| i + 1)))];
+                        Lyric { lines, t: t.pos - at.map_or(0.0, |i| l.lines[i].0) }
+                    });
+                let v = View {
+                    page: self.page,
+                    theme: self.settings.theme,
+                    track: self.track.as_ref(),
+                    dot: self.dot.x,
+                    phase: if self.still { 0.0 } else { time * 2.2 },
+                    lyric,
+                    scrub: self.drag.filter(|d| d.0 == Action::Seek).map(|d| d.1),
+                    height: card_h,
+                    desk: Some(pages::Desk {
+                        clips: &self.clips.items,
+                        filter: self.filter,
+                        shelf: &self.shelf.items,
+                        thumbs: &self.thumbs,
+                        scroll: self.scroll.x,
+                        scroll_max,
+                        copied: self.copied,
+                        dropping: self.dropping,
+                        panel: panels::Panel {
+                            level: self.level,
+                            state: &self.state,
+                            mic: self.mic.as_ref().is_some_and(|m| m.available()),
+                            muted: self.muted,
+                            hotkey: self.hotkey,
+                            call: self.call.as_ref(),
+                            apps: &self.apps,
+                            typing: self.typing.is_some(),
+                        },
+                        day: Day {
+                            section: self.section,
+                            now,
+                            inbox: self.settings.notes.then_some(&self.inbox),
+                            reminders: &self.reminders,
+                            draft: &self.draft,
+                            month: self.month,
+                            picked: self.picked,
+                            run: self.run.as_ref(),
+                            len: self.focus,
+                            stats: &self.stats,
+                            alert: self.alert.as_ref(),
+                        },
+                        widgets: widgets::Page {
+                            data: widgets::Data {
+                                now,
+                                sys: &self.sys,
+                                place: self.settings.place.as_ref(),
+                                weather: &self.weather,
+                                track: self.track.as_ref(),
+                                reminders: &self.reminders,
+                                theme: th,
+                            },
+                            pins: &self.settings.widgets,
+                            city: self.city.as_deref(),
+                        },
+                        web: web::Page {
+                            sites: &self.sites,
+                            address: &self.address,
+                            open: self.web.is_some(),
+                            hotkey: self.web_key,
+                        },
+                        agents: agents::Page {
+                            jobs: &self.agents,
+                            linked: self.links.iter().any(|l| matches!(l, links::Status::On | links::Status::Old)),
+                            // `self.surf` je práve požičaný na kreslenie, preto nie cez `agent_alert`.
+                            alert: match self.alert {
+                                Some(Alert::Agent(id)) if self.page == Page::Alert => self.agents.get(id),
+                                _ => None,
+                            },
+                        },
+                        send: send.take(),
+                        recording,
+                    }),
+                };
+                card::draw(&p, &mut self.ui, &v, fresh);
+            }
+            p.alpha.set(1.0);
+        });
+        p.place(0.0, 0.0, 1.0);
+        if self.glass.is_some() {
+            glass_ok = glass_ok.and(p.rim(&geo, bounds, 1.5 * self.dpi));
+        } else {
+            unsafe { p.dc.DrawGeometry(&geo, p.ink(fade(WHITE, 0.1)), self.dpi.max(1.0), None) };
+        }
+
+        let sync = match self.settings.motion {
+            Motion::Fluid => 1,
+            Motion::Balanced => (self.hz as f32 / 60.0).round() as u32,
+            Motion::Saver => (self.hz as f32 / 30.0).round() as u32,
+        };
+        self.surf.end(sync.clamp(1, 4)).and(glass_ok)
+    }
+
+    fn render_settings(&mut self) -> Result<()> {
+        let deck = Some(&self.settings.deck).filter(|k| !k.is_empty()).map(|k| self.phone_view(k));
+        let Some(win) = &mut self.win else { return Ok(()) };
+        if !win.dirty {
+            return Ok(());
+        }
+        win.dirty = false;
+        let p = win.surf.begin(&self.g);
+        let st = settings_ui::State {
+            settings: &self.settings,
+            section: win.section,
+            autostart: settings::autostart(),
+            sample: win.sample.as_ref(),
+            previews: &win.previews,
+            k: win.k,
+            deck,
+            links: &self.links,
+        };
+        settings_ui::draw(&p, &mut win.ui, &st);
+        win.surf.end(1)
+    }
+
+    // --- Vstup ---
+
+    fn act(&mut self, a: Action) {
+        let old = self.settings.clone();
+        match a {
+            Action::Tab(BELL) => self.show_day(self.section),
+            Action::Tab(i) => self.set_page(Page::Tab(i)),
+            Action::ToggleThemes => self.set_page(if self.page == Page::Themes { Page::Tab(0) } else { Page::Themes }),
+            Action::OpenSettings => {
+                let r = self.open_settings();
+                self.check(r);
+            }
+            Action::Section(i) => {
+                if i == settings_ui::AGENTS_AT {
+                    self.read_links();
+                }
+                if let Some(w) = &mut self.win {
+                    w.section = i;
+                }
+            }
+            Action::SetTheme(i) => self.settings.theme = i,
+            Action::Shape(notch) => self.settings.notch = notch,
+            Action::Motion(m) => self.settings.motion = [Motion::Fluid, Motion::Balanced, Motion::Saver][m as usize],
+            Action::Autostart => settings::set_autostart(!settings::autostart()),
+            Action::Edge(e) => self.settings.edge = e,
+            Action::Lyrics => {
+                self.settings.lyrics = !self.settings.lyrics;
+                self.find_lyrics();
+            }
+            Action::Toggle => self.command(Cmd::Toggle),
+            Action::Next => self.command(Cmd::Next),
+            Action::Prev => self.command(Cmd::Prev),
+            Action::KeepClips => {
+                self.settings.clipboard = !self.settings.clipboard;
+                self.listen();
+                if !self.settings.clipboard {
+                    self.clips.clear();
+                }
+                self.retarget();
+            }
+            Action::Filter(i) => {
+                self.filter = i;
+                self.scroll.snap(0.0);
+                self.wake();
+            }
+            Action::Clip(id) => {
+                if let (Some(b), Some(c)) = (&self.clipboard, self.clips.items.iter().find(|c| c.id == id)) {
+                    b.copy(&c.data);
+                    self.copied = Some(id);
+                    self.timer(T_COPIED, 1200);
+                    self.wake();
+                }
+            }
+            Action::ClipPin(id) => {
+                let r = self.clips.toggle_pin(id);
+                self.stored(r);
+            }
+            Action::ClipRemove(id) => {
+                self.clips.remove(id);
+                self.stored(Ok(()));
+            }
+            Action::ClipsClear => {
+                self.clips.clear();
+                self.stored(Ok(()));
+            }
+            Action::ShelfRemove(i) => {
+                let r = self.shelf.remove(i);
+                self.stored(r);
+            }
+            Action::ShelfClear => {
+                let r = self.shelf.clear();
+                self.stored(r);
+            }
+            Action::Scroll(right) => {
+                let step = match self.page {
+                    Page::Tab(APPS | WEB) => panels::APPS_STEP,
+                    page => pages::page_step(page == Page::Tab(SHELF)),
+                };
+                self.scroll_by(if right { step } else { -step });
+            }
+            Action::Control(c) => {
+                if let Some(t) = &self.controls {
+                    t.send(c);
+                    self.state.expect(c);
+                    self.wake();
+                }
+            }
+            Action::Mic => self.toggle_mic(),
+            Action::Search | Action::Address => self.start_typing(),
+            Action::App(i) => {
+                if let Some(a) = self.apps.all.get(i) {
+                    apps::launch(a.path.clone());
+                    // Klávesnicu si vezme spustená appka.
+                    self.stop_typing(false);
+                    self.set_open(false);
+                }
+            }
+            Action::AppPin(i) => {
+                let r = self.apps.toggle_pin(i);
+                self.stored(r);
+                self.tell_deck();
+                self.refresh_bar();
+            }
+            Action::Day(i) => self.show_day(i),
+            Action::Notes => {
+                self.settings.notes = !self.settings.notes;
+                self.watch_notes();
+                self.stored(Ok(()));
+            }
+            Action::NotesPrivacy => {
+                // Po návrate z nastavení sa zapínajú znova, preto sa tu vypnú.
+                self.settings.notes = false;
+                self.watch_notes();
+                apps::launch("ms-settings:privacy-notifications".into());
+                self.retarget();
+            }
+            Action::NotesClear => self.note_command(notes::Cmd::Clear),
+            Action::NoteRemove(id) => self.note_command(notes::Cmd::Remove(id)),
+            Action::Note(id) => {
+                if let Some(n) = self.inbox.list.iter().find(|n| n.id == id) {
+                    apps::launch(n.path.clone());
+                    self.set_open(false);
+                }
+            }
+            Action::Draft => self.start_typing(),
+            Action::Chip(i) => {
+                let d = plan::read(&self.draft, plan::now());
+                // Nový čas nahradí starý, opakovanie sa iba pridá.
+                let old = if i < 4 { d.text.as_str() } else { self.draft.trim() };
+                self.draft = format!("{old} {}", day::CHIPS[i]).trim_start().into();
+                self.start_typing();
+            }
+            Action::RemindAdd => self.add_reminder(),
+            Action::RemindDone(id) => {
+                let r = self.reminders.done(id, plan::now());
+                self.answered(r);
+            }
+            Action::RemindSnooze(id) => {
+                let r = self.reminders.snooze(id, plan::now());
+                self.answered(r);
+            }
+            Action::RemindRemove(id) => {
+                let r = self.reminders.remove(id);
+                self.stored(r);
+            }
+            Action::Month(next) => {
+                let (y, m) = self.month;
+                self.month = match (m, next) {
+                    (12, true) => (y + 1, 1),
+                    (1, false) => (y - 1, 12),
+                    _ => (y, if next { m + 1 } else { m - 1 }),
+                };
+                self.wake();
+            }
+            Action::Pick(day) => {
+                self.picked = day;
+                self.wake();
+            }
+            Action::PickAdd => {
+                let (y, m, d) = plan::date(self.picked);
+                self.show_day(day::REMIND);
+                self.draft = format!("{d}.{m}.{y} ");
+                self.start_typing();
+            }
+            Action::FocusLen(n) => {
+                self.focus = n;
+                self.wake();
+            }
+            Action::FocusStart(n) => self.start_focus(n, false),
+            Action::FocusRest => self.start_focus(day::BREAK, true),
+            Action::FocusPause => {
+                if let Some(r) = &mut self.run {
+                    r.toggle();
+                    if r.paused() {
+                        self.stop(T_FOCUS)
+                    } else {
+                        self.timer(T_FOCUS, 1000)
+                    }
+                    self.wake();
+                }
+            }
+            Action::FocusStop => {
+                self.end_focus();
+                self.wake();
+            }
+            Action::Pin(kind) => {
+                self.toggle_pin(kind);
+                self.wake();
+            }
+            Action::City => {
+                self.weather.note = "";
+                self.city.get_or_insert_default();
+                self.start_typing();
+            }
+            Action::CityFind => self.find_city(),
+            Action::CityOff | Action::CityClose => {
+                if a == Action::CityOff {
+                    self.settings.place = None;
+                    self.weather = Weather::default();
+                }
+                self.city = None;
+                self.stop_typing(true);
+                self.wake();
+            }
+            Action::Wallpaper(wallpaper::VIDEO) if self.settings.video.is_empty() => self.act(Action::PickVideo),
+            Action::Wallpaper(i) => {
+                self.settings.wallpaper = i;
+                self.start_wallpaper();
+            }
+            Action::PickVideo => {
+                let owner = self.win.as_ref().map_or(HWND::default(), |w| w.hwnd);
+                wallpaper::ask_video(owner, self.video.clone(), self.view, MSG_VIDEO);
+            }
+            Action::OnBattery => {
+                self.settings.on_battery = !self.settings.on_battery;
+                self.start_wallpaper();
+            }
+            Action::Size | Action::OpenSize | Action::Seek | Action::Volume | Action::Bright => {}
+            Action::ShelfItem(_) | Action::ShelfAll => {}
+            Action::Site(i) => {
+                if let Some(s) = self.sites.get(i) {
+                    self.open_page(&s.url.clone());
+                }
+            }
+            Action::SiteRemove(i) => {
+                if let Some(s) = self.sites.get(i) {
+                    let r = web::toggle(&s.url, &s.name);
+                    self.sites = web::load();
+                    self.stored(r);
+                }
+            }
+            Action::WebClose => {
+                self.web = None;
+                self.wake();
+            }
+            Action::Send => {
+                self.share = phone::new_key();
+                self.sync_phone();
+                self.retarget();
+            }
+            Action::SendEnd => {
+                self.share = None;
+                self.sync_phone();
+                self.retarget();
+            }
+            Action::Allow => {
+                lan::ask();
+                // Server sa potom chvíľu častejšie pýta, či už pravidlo platí.
+                self.sync_phone();
+            }
+            Action::NetSettings => {
+                apps::launch("ms-settings:network-status".into());
+                self.sync_phone();
+            }
+            Action::Deck => {
+                let on = self.settings.deck.is_empty();
+                self.settings.deck = if on { phone::new_key().unwrap_or_default() } else { String::new() };
+                self.start_deck();
+            }
+            Action::AgentAnswer(ask, answer) => {
+                if self.shown.0 == ask && self.shown.1.elapsed() >= THINK {
+                    self.agents.answer(ask, answer, Instant::now());
+                    self.next_ask();
+                }
+            }
+            Action::AgentShow(id) => {
+                self.back = self.page;
+                (self.page, self.alert) = (Page::Alert, Some(Alert::Agent(id)));
+                self.retarget();
+            }
+            Action::AgentRemove(id) => {
+                self.agents.remove(id);
+                self.watch_agents();
+            }
+            Action::AgentSetup => {
+                self.act(Action::OpenSettings);
+                self.act(Action::Section(settings_ui::AGENTS_AT));
+                self.set_open(false);
+            }
+            Action::AgentLink(i) => {
+                let on = self.links.get(i) != Some(&links::Status::On);
+                if let Some(l) = self.links.get_mut(i) {
+                    *l = links::set(i, on);
+                }
+            }
+            Action::AgentApprove => {
+                self.settings.approve = !self.settings.approve;
+                if !self.settings.approve {
+                    self.agents.release();
+                    self.watch_agents();
+                }
+            }
+            Action::AgentCopy => {
+                if let Some(b) = &self.clipboard {
+                    b.copy(&clips::Data::Text(links::example().into()));
+                }
+            }
+            Action::Game(i) => {
+                self.settings.game = game::SHOW[i as usize].0;
+                self.watch_game();
+            }
+            Action::Taskbar => {
+                self.settings.taskbar = !self.settings.taskbar;
+                self.sync_bar();
+            }
+            Action::Bar(_) => {}
+            Action::WebBack | Action::WebReload | Action::WebPin | Action::WebBrowser => {}
+        }
+        if self.settings != old {
+            self.changed(self.settings.notch == old.notch && self.settings.edge == old.edge);
+            self.save();
+        }
+        self.redraw_desk();
+        self.redraw_bar();
+        if let Some(w) = &mut self.win {
+            w.dirty = true;
+        }
+    }
+
+    fn note_command(&self, c: notes::Cmd) {
+        if let Some(n) = &self.notes {
+            n.send(c);
+        }
+    }
+
+    /// Po zmene schránky alebo police: chyba zápisu, posun na platné miesto a nová výška.
+    fn stored(&mut self, r: std::io::Result<()>) {
+        if let Err(e) = r {
+            eprintln!("zápis: {e}");
+        }
+        self.scroll_by(0.0);
+        self.retarget();
+    }
+
+    fn scroll_max(&self) -> f32 {
+        match self.page {
+            Page::Tab(SHELF) => pages::shelf_scroll(self.shelf.items.len()),
+            Page::Tab(CLIPS) => pages::clips_scroll(&self.clips.items, self.filter),
+            Page::Tab(BELL) => day::scroll_max(self.section, &self.inbox, &self.reminders),
+            Page::Tab(APPS) => panels::apps_scroll(self.apps.shown.len()),
+            Page::Tab(WEB) => panels::apps_scroll(self.sites.len()),
+            Page::Tab(AGENTS) => agents::scroll_max(self.agents.list.len()),
+            _ => 0.0,
+        }
+    }
+
+    fn scroll_by(&mut self, d: f32) {
+        self.scroll.target = (self.scroll.target + d).clamp(0.0, self.scroll_max());
+        self.wake();
+    }
+
+    // --- Ťahanie súborov ---
+
+    /// Vráti, či sa dajú súbory pustiť. Vlastné súbory z police sa späť neprijímajú.
+    pub fn drag_enter(&mut self) -> bool {
+        if !self.drag_out.is_empty() {
+            return false;
+        }
+        self.dropping = true;
+        self.stop(T_CLOSE);
+        self.set_page(Page::Tab(SHELF));
+        self.set_open(true);
+        self.wake();
+        true
+    }
+
+    pub fn drag_leave(&mut self) {
+        self.dropping = false;
+        self.timer(T_CLOSE, 260);
+        self.wake();
+    }
+
+    pub fn dropped(&mut self, files: Vec<PathBuf>) {
+        self.dropping = false;
+        if !files.is_empty() {
+            let r = self.shelf.add(files);
+            self.scroll.target = 0.0;
+            self.stored(r);
+            // Kto práve posiela, pošle aj pridané súbory.
+            self.sync_phone();
+        }
+        // Chvíľu ostane otvorený, aby bolo vidno, čo pribudlo.
+        self.timer(T_CLOSE, 1500);
+    }
+
+    fn drag_files(&mut self) -> Vec<PathBuf> {
+        self.drag_out = match self.press.take() {
+            Some((Action::ShelfItem(i), _)) => self.shelf.items.get(i).cloned().into_iter().collect(),
+            Some((Action::ShelfAll, _)) => self.shelf.items.clone(),
+            _ => Vec::new(),
+        };
+        // Hlavná slučka teraz stojí, snímky animácií poháňa časovač.
+        self.timer(T_DRAG, 16);
+        self.drag_out.clone()
+    }
+
+    fn drag_done(&mut self) {
+        self.stop(T_DRAG);
+        self.drag_out.clear();
+        // Cieľ mohol súbory presunúť, náhľady to zistia nanovo.
+        self.thumbs.clear();
+        self.track_leave();
+        self.wake();
+    }
+
+    fn command(&self, c: Cmd) {
+        if let Some(m) = &self.media {
+            m.send(c);
+        }
+    }
+
+    /// Posuvník na karte podľa polohy myši.
+    fn drag_to(&mut self, a: Action, x: f32) {
+        let Some(hit) = self.ui.hits.iter().find(|h| h.a == a) else { return };
+        let v = ((x - hit.r.left) / (hit.r.right - hit.r.left)).clamp(0.0, 1.0);
+        self.drag = Some((a, v));
+        if a == Action::Volume {
+            if !self.demo {
+                volume::set(v);
+            }
+            self.level = v;
+            if let Some(t) = &mut self.track {
+                t.volume = v;
+            }
+        }
+        if a == Action::Bright
+            && let Some(t) = &self.controls
+        {
+            t.send(controls::Cmd::Bright(v));
+            self.state.bright = Some(v);
+        }
+        self.wake();
+    }
+
+    fn drop_drag(&mut self) {
+        let Some((a, v)) = self.drag.take() else { return };
+        if a == Action::Seek
+            && let Some(n) = &mut self.now
+        {
+            // Nová poloha sa ukáže hneď, appka ju potvrdí až o chvíľu.
+            (n.pos, n.at) = (v * n.len, Instant::now());
+            let to = n.pos;
+            self.command(Cmd::Seek(to));
+        }
+        self.wake();
+    }
+
+    fn changed(&mut self, only_theme: bool) {
+        if only_theme {
+            self.start_glass()
+        } else {
+            self.layout()
+        }
+        self.wake();
+        if let Some(w) = &mut self.win {
+            w.dirty = true;
+        }
+    }
+
+    fn save(&self) {
+        if let Err(e) = self.settings.save() {
+            let text = windows::core::HSTRING::from(format!("Nastavenia sa nepodarilo uložiť: {e}"));
+            unsafe { MessageBoxW(None, &text, w!("Ostro"), MB_ICONWARNING) };
+        }
+    }
+
+    fn open_settings(&mut self) -> Result<()> {
+        unsafe {
+            if let Some(w) = &self.win {
+                let _ = ShowWindow(w.hwnd, SW_RESTORE);
+                let _ = SetForegroundWindow(w.hwnd);
+                return Ok(());
+            }
+            let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+            // Na nízkej obrazovke s veľkou mierkou sa okno zmenší, aby sa celé zmestilo.
+            let screen = (self.mon.1.bottom - self.mon.1.top) as f32;
+            let k = self.dpi.min((screen - 110.0) / settings_ui::H);
+            let (cw, ch) = ((settings_ui::W * k) as i32, (settings_ui::H * k) as i32);
+            let mut r = RECT { right: cw, bottom: ch, ..Default::default() };
+            AdjustWindowRectExForDpi(&mut r, style, false, WS_EX_NOREDIRECTIONBITMAP, (k * 96.0) as u32)?;
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            let m = self.mon.1;
+            let hwnd = CreateWindowExW(
+                WS_EX_NOREDIRECTIONBITMAP,
+                w!("OstroSettings"),
+                w!("Ostro – nastavenia"),
+                style,
+                (m.left + m.right - w) / 2,
+                (m.top + m.bottom - h) / 2,
+                w,
+                h,
+                None,
+                None,
+                Some(GetModuleHandleW(None)?.into()),
+                None,
+            )?;
+            let (dark, bar) = (BOOL(1), COLORREF(0x0c0b0b));
+            let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
+            let _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, (&raw const bar).cast(), 4);
+            let surf = Surface::new(&self.g, hwnd, cw as u32, ch as u32)?;
+            let sample = card::sample(&surf.painter(&self.g)).ok();
+            let previews = previews(&surf.painter(&self.g)).unwrap_or_default();
+            self.win = Some(SettingsWindow {
+                hwnd,
+                surf,
+                ui: Ui::default(),
+                sample,
+                previews,
+                section: 1,
+                k,
+                drag: None,
+                dirty: true,
+            });
+            let r = self.render_settings();
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = SetForegroundWindow(hwnd);
+            r
+        }
+    }
+
+    fn message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> {
+        if self.win.as_ref().is_some_and(|w| w.hwnd == hwnd) {
+            return self.settings_message(msg, wp, lp);
+        }
+        if hwnd == self.input {
+            return self.input_message(msg, wp, lp);
+        }
+        if self.strip.as_ref().is_some_and(|s| s.owns(hwnd)) {
+            return None;
+        }
+        if let Some(i) = self.desk.iter().position(|t| t.hwnd == hwnd) {
+            return self.desk_message(i, msg, wp, lp);
+        }
+        if self.bar.as_ref().is_some_and(|b| b.owns(hwnd)) {
+            return self.bar_message(msg, lp);
+        }
+        if msg == self.shell_hook {
+            if self.bar.as_mut().is_some_and(|b| b.shell(wp.0 as u32, lp.0)) {
+                // Zmien býva naraz viac.
+                self.timer(T_PANEL, 60);
+            }
+            return Some(0);
+        }
+        if msg == self.taskbar_created {
+            self.tray(NIM_ADD);
+            if let Some(b) = &mut self.bar {
+                b.explorer_restarted();
+            }
+            // Prieskumník sa reštartoval a s ním zaniklo aj okno tapety.
+            self.start_wallpaper();
+            return Some(0);
+        }
+        match msg {
+            MSG_TRAY if lp.0 as u32 & 0xffff == WM_LBUTTONUP => self.act(Action::OpenSettings),
+            MSG_SETTINGS => self.act(Action::OpenSettings),
+            // Pýta si to inštalátor, než vymení súbor.
+            WM_CLOSE => unsafe { PostQuitMessage(0) },
+            MSG_BAR if wp.0 as u32 == ABN_FULLSCREENAPP => self.set_hidden(lp.0 != 0),
+            MSG_GLASS => {
+                if let Some(g) = &self.glass {
+                    g.seen();
+                    self.wake();
+                }
+            }
+            MSG_MEDIA => self.media_changed(),
+            MSG_LYRICS => {
+                self.find_lyrics();
+                self.retarget();
+            }
+            MSG_CLIPS => {
+                for c in self.clipboard.as_ref().map(|b| b.take()).unwrap_or_default() {
+                    self.clips.add(c);
+                }
+                if self.open {
+                    self.stored(Ok(()));
+                }
+            }
+            MSG_THUMBS => {
+                self.thumbs.collect(&self.surf.painter(&self.g));
+                self.wake();
+            }
+            MSG_CONTROLS => {
+                if let Some(s) = self.controls.as_ref().and_then(|c| c.take()) {
+                    let bright = self.state.bright;
+                    self.state = s;
+                    if self.drag.is_some() {
+                        self.state.bright = bright;
+                    }
+                    self.wake();
+                }
+            }
+            MSG_MIC => {
+                if let Some(m) = &mut self.mic {
+                    if wp.0 == 1 {
+                        m.refresh()
+                    } else {
+                        m.changed()
+                    }
+                    self.muted = m.muted();
+                    self.tell_deck();
+                    self.wake();
+                }
+            }
+            MSG_CALL => {
+                self.call = self.call_line.lock().unwrap().clone();
+                if self.call.is_some() {
+                    self.timer(T_CALL, 1000)
+                } else {
+                    self.stop(T_CALL)
+                }
+                self.wake();
+            }
+            MSG_APPS => {
+                self.apps.collect();
+                self.tell_deck();
+                self.refresh_bar();
+                self.stored(Ok(()));
+            }
+            MSG_NOTES => {
+                if let Some(mut b) = self.notes.as_ref().and_then(|n| n.take()) {
+                    let fresh = b.fresh.take();
+                    self.inbox = b;
+                    if self.open {
+                        self.stored(Ok(()));
+                    }
+                    if let Some(n) = fresh {
+                        self.raise(Alert::Note(n), 5000);
+                    }
+                }
+            }
+            MSG_WEATHER => self.weather_arrived(),
+            MSG_VIDEO => self.video_picked(),
+            MSG_WEB => self.web_changed(),
+            MSG_PHONE => self.phone_changed(),
+            MSG_PANEL => {
+                if let Some(b) = &mut self.bar {
+                    b.collect(&self.g);
+                }
+            }
+            WM_COPYDATA => return self.agent_news(wp, lp),
+            WM_POWERBROADCAST => {
+                self.sys.read_battery();
+                self.redraw_desk();
+                self.redraw_bar();
+                return Some(1);
+            }
+            WM_HOTKEY if wp.0 == 2 => self.toggle_web(),
+            WM_HOTKEY => self.toggle_mic(),
+            MSG_LAYOUT => self.layout(),
+            WM_DISPLAYCHANGE | WM_DPICHANGED => unsafe {
+                _ = PostMessageW(Some(self.view), MSG_LAYOUT, WPARAM(0), LPARAM(0));
+            },
+            WM_SETTINGCHANGE => self.read_motion(),
+            WM_TIMECHANGE => {
+                self.clock_timer();
+                self.ring();
+                self.redraw_desk();
+                self.redraw_bar();
+                self.wake();
+            }
+            WM_TIMER => match wp.0 {
+                T_CLOCK => {
+                    self.clock_timer();
+                    self.ring();
+                    self.refresh_weather();
+                    self.sys.read_battery();
+                    self.redraw_desk();
+                    self.redraw_bar();
+                    if (!self.open && !self.playing()) || matches!(self.page, Page::Tab(BELL | WIDGETS)) {
+                        self.wake();
+                    }
+                }
+                T_STATS => {
+                    self.sys.read();
+                    if let Some(t) = self.desk.iter_mut().find(|t| t.kind == widgets::Kind::System) {
+                        t.dirty = true;
+                    }
+                    if self.open && self.page == Page::Tab(WIDGETS) {
+                        self.wake();
+                    }
+                }
+                T_OPEN => {
+                    self.stop(T_OPEN);
+                    if self.ui.mouse.is_some() {
+                        self.open_by_hand();
+                    }
+                }
+                T_CLOSE => {
+                    self.stop(T_CLOSE);
+                    if self.ui.mouse.is_none() && !self.dropping && self.typing.is_none() {
+                        self.set_open(false);
+                    }
+                }
+                T_FOCUS => self.focus_tick(),
+                T_OBS => self.watch_obs(),
+                T_AGENTS => self.watch_agents(),
+                T_GAME => self.watch_game(),
+                T_PANEL => {
+                    self.stop(T_PANEL);
+                    self.refresh_bar();
+                }
+                T_ALERT => {
+                    self.stop(T_ALERT);
+                    // Pod myšou ostane, zavrie sa až po jej odchode.
+                    if self.page == Page::Alert && self.ui.mouse.is_none() {
+                        self.set_open(false);
+                    }
+                }
+                T_EQ => {
+                    self.stop(T_EQ);
+                    self.wake();
+                }
+                T_COPIED => {
+                    self.stop(T_COPIED);
+                    self.copied = None;
+                    self.wake();
+                }
+                T_TRIM => {
+                    self.stop(T_TRIM);
+                    if !self.open {
+                        self.g.trim();
+                    }
+                }
+                T_NOTICE => {
+                    self.stop(T_NOTICE);
+                    self.notice = false;
+                    self.wake();
+                }
+                T_CALL => {
+                    if !self.open || self.page == Page::Tab(CALL) {
+                        self.wake();
+                    }
+                }
+                T_DRAG => {
+                    if self.busy() {
+                        self.frame();
+                    }
+                }
+                T_RECOVER => _ = self.recover(),
+                _ => return None,
+            },
+            _ => return None,
+        }
+        Some(0)
+    }
+
+    fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+        if hidden {
+            self.agents.release();
+        }
+        let show = if hidden { SW_HIDE } else { SW_SHOWNOACTIVATE };
+        unsafe {
+            let _ = ShowWindow(self.view, show);
+            let _ = ShowWindow(self.input, show);
+        }
+        if let Some(b) = &self.bar {
+            b.show(!hidden);
+        }
+        self.ui.mouse = None;
+        self.set_open(false);
+        self.start_glass();
+        if !hidden {
+            self.place_input();
+            self.wake();
+        }
+        self.watch_game();
+    }
+
+    /// Kým niečo beží na celej obrazovke, zisťuje, či je to hra, a raz za sekundu prekreslí herný pás.
+    fn watch_game(&mut self) {
+        let show = self.settings.game;
+        if !self.hidden || show == game::Show::Off {
+            self.strip = None;
+            return self.stop(T_GAME);
+        }
+        // Popredie môže na chvíľu patriť oknu na druhom monitore, pás vtedy ostane.
+        if let Some(pid) = game::front(&self.mon.1)
+            && self.strip.as_ref().is_none_or(|s| s.pid != pid)
+        {
+            self.strip = None;
+            if show == game::Show::Always || game::is_game(pid) {
+                match game::Strip::new(&self.g, pid, &self.mon.1, self.rest_k()) {
+                    Ok(s) => self.strip = Some(s),
+                    Err(e) => eprintln!("herný pás: {e:?}"),
+                }
+            }
+        } else if let Some(s) = &mut self.strip {
+            let r = s.tick(&self.g, &THEMES[self.settings.theme]);
+            self.check(r);
+        }
+        // Nad videom stačí pozerať sa zriedkavejšie, či ho nevystriedala hra.
+        self.timer(T_GAME, if self.strip.is_some() { 1000 } else { 3000 });
+    }
+
+    fn track_leave(&self) {
+        let mut t = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: self.input,
+            dwHoverTime: 0,
+        };
+        unsafe { _ = TrackMouseEvent(&mut t) };
+    }
+
+    fn input_message(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> {
+        match msg {
+            WM_MOUSEMOVE => {
+                let (x, y) = mouse(lp);
+                let m = (x + self.input_at.0 as f32, y + self.input_at.1 as f32);
+                let over = |ui: &Ui, m: Option<(f32, f32)>| m.and_then(|m| ui.under(m).map(|h| h.a));
+                let before = over(&self.ui, self.ui.mouse);
+                if let Some((a, _)) = self.drag {
+                    self.ui.mouse = Some(m);
+                    self.drag_to(a, m.0);
+                    return Some(0);
+                }
+                if let Some((_, from)) = self.press
+                    && (m.0 - from.0).hypot(m.1 - from.1) > 5.0 * self.dpi
+                {
+                    unsafe { _ = PostMessageW(Some(self.input), MSG_DRAG, WPARAM(0), LPARAM(0)) };
+                    return Some(0);
+                }
+                if self.ui.mouse.is_none() {
+                    self.track_leave();
+                    self.stop(T_CLOSE);
+                    if !self.open {
+                        // Krátke zdržanie, aby sa ostrov neotváral pri prelete myšou.
+                        self.timer(T_OPEN, 110);
+                    }
+                }
+                self.ui.mouse = Some(m);
+                if before != over(&self.ui, self.ui.mouse) {
+                    self.wake();
+                }
+            }
+            WM_MOUSELEAVE if self.drag.is_some() => {}
+            WM_MOUSELEAVE => {
+                self.ui.mouse = None;
+                self.stop(T_OPEN);
+                if self.open {
+                    self.timer(T_CLOSE, 260);
+                    self.wake();
+                }
+            }
+            WM_LBUTTONDOWN => {
+                let (x, y) = mouse(lp);
+                let m = (x + self.input_at.0 as f32, y + self.input_at.1 as f32);
+                if let Some(a @ (Action::Seek | Action::Volume | Action::Bright)) = self.ui.under(m).map(|h| h.a) {
+                    unsafe { SetCapture(self.input) };
+                    self.drag_to(a, m.0);
+                }
+                self.press = self
+                    .ui
+                    .under(m)
+                    .map(|h| (h.a, m))
+                    .filter(|p| self.open && matches!(p.0, Action::ShelfItem(_) | Action::ShelfAll));
+            }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL if self.open => {
+                let turn = (wp.0 >> 16) as i16 as f32 / 120.0;
+                let step = match self.page {
+                    Page::Tab(APPS | WEB) => panels::APPS_STEP,
+                    Page::Tab(BELL) => day::WHEEL,
+                    Page::Tab(AGENTS) => agents::WHEEL,
+                    _ => 184.0,
+                };
+                self.scroll_by(if msg == WM_MOUSEWHEEL { -turn } else { turn } * step);
+            }
+            WM_LBUTTONUP if self.drag.is_some() => {
+                unsafe { _ = ReleaseCapture() };
+                self.drop_drag();
+                // Ak myš medzitým odišla z karty, príde hneď správa o odchode a karta sa zavrie.
+                self.track_leave();
+            }
+            WM_CAPTURECHANGED => self.drag = None,
+            WM_LBUTTONUP => {
+                self.press = None;
+                let (x, y) = mouse(lp);
+                let m = (x + self.input_at.0 as f32, y + self.input_at.1 as f32);
+                match self.ui.under(m).map(|h| h.a) {
+                    Some(a) if self.open => self.act(a),
+                    _ => self.open_by_hand(),
+                }
+            }
+            WM_CHAR if self.typing.is_some() => self.typed(wp.0 as u32),
+            // Kliknutie do iného okna ukončí hľadanie.
+            WM_KILLFOCUS if self.typing.take().is_some() => {
+                self.timer(T_CLOSE, 260);
+                self.wake();
+            }
+            WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as isize),
+            _ => return None,
+        }
+        Some(0)
+    }
+
+    fn settings_message(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> {
+        let win = self.win.as_mut()?;
+        match msg {
+            WM_CLOSE => {
+                let w = self.win.take()?;
+                unsafe { _ = DestroyWindow(w.hwnd) };
+            }
+            WM_DPICHANGED => {
+                win.k = (wp.0 & 0xffff) as f32 / 96.0;
+                let k = win.k;
+                let r = unsafe { *(lp.0 as *const RECT) };
+                let hwnd = win.hwnd;
+                unsafe {
+                    _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        r.left,
+                        r.top,
+                        r.right - r.left,
+                        r.bottom - r.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                let r = win.surf.resize((settings_ui::W * k) as u32, (settings_ui::H * k) as u32);
+                win.dirty = true;
+                self.check(r);
+            }
+            WM_MOUSEMOVE => {
+                let m = mouse(lp);
+                win.ui.mouse = Some(m);
+                win.dirty = true;
+                if let Some(a) = win.drag {
+                    self.slide(a, Some(m.0), 0.0);
+                }
+            }
+            WM_LBUTTONDOWN => {
+                let m = mouse(lp);
+                win.ui.focus = None;
+                win.dirty = true;
+                match win.ui.under(m).map(|h| h.a) {
+                    Some(a @ (Action::Size | Action::OpenSize)) => {
+                        win.drag = Some(a);
+                        unsafe { SetCapture(win.hwnd) };
+                        self.slide(a, Some(m.0), 0.0);
+                    }
+                    Some(a) => self.act(a),
+                    None => {}
+                }
+            }
+            WM_LBUTTONUP => {
+                if win.drag.take().is_some() {
+                    unsafe { _ = ReleaseCapture() };
+                    self.save();
+                }
+            }
+            WM_KEYDOWN => {
+                let key = VIRTUAL_KEY(wp.0 as u16);
+                win.dirty = true;
+                match (key, win.ui.focus) {
+                    (VK_ESCAPE, _) => unsafe { _ = PostMessageW(Some(win.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
+                    (VK_TAB, f) => {
+                        let n = win.ui.hits.len();
+                        let back = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+                        let at = f.and_then(|f| win.ui.hits.iter().position(|h| h.a == f));
+                        let next = match at {
+                            Some(i) => (i + if back { n - 1 } else { 1 }) % n.max(1),
+                            None => 0,
+                        };
+                        win.ui.focus = win.ui.hits.get(next).map(|h| h.a);
+                    }
+                    (VK_LEFT | VK_RIGHT, Some(a @ (Action::Size | Action::OpenSize))) => {
+                        self.slide(a, None, if key == VK_LEFT { -0.05 } else { 0.05 });
+                        self.save();
+                    }
+                    (VK_RETURN | VK_SPACE, Some(a)) => self.act(a),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        }
+        Some(0)
+    }
+
+    /// Posuvník: buď na polohu myši, alebo o krok z klávesnice.
+    fn slide(&mut self, a: Action, x: Option<f32>, step: f32) {
+        let Some(win) = &self.win else { return };
+        let Some(hit) = win.ui.hits.iter().find(|h| h.a == a) else { return };
+        let now = if a == Action::Size { &mut self.settings.size } else { &mut self.settings.open_size };
+        let v = match x {
+            Some(x) => settings_ui::slider_value(&hit.r, x),
+            None => (*now + step).clamp(settings::SIZE.0, settings::SIZE.1),
+        };
+        if v != *now {
+            *now = v;
+            self.changed(false);
+        }
+    }
+}

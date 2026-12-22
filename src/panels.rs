@@ -1,0 +1,324 @@
+//! Stránky karty: rýchle ovládanie, hovor a spúšťač.
+use crate::apps::Apps;
+use crate::card::{Action, Ui, W, focus_ring, time};
+use crate::controls::{Cmd, State};
+use crate::files::{Seen, Thumbs};
+use crate::gfx::*;
+use crate::icons;
+use crate::mic::{Call, Mute};
+use crate::theme::*;
+
+pub const CONTROL_H: f32 = 232.0;
+pub const APPS_H: f32 = 284.0;
+/// Šírka jednej strany spúšťača, 6 stĺpcov × 2 riadky.
+pub const APPS_STEP: f32 = 552.0;
+pub const RED: Color = rgb(0xe5484d);
+const GREEN: Color = rgb(0x3f8f6b);
+const X: f32 = 33.0;
+const CW: f32 = W - 2.0 * X;
+
+pub struct Panel<'a> {
+    pub level: f32,
+    pub state: &'a State,
+    pub mic: bool,
+    pub muted: Mute,
+    pub hotkey: bool,
+    pub call: Option<&'a Call>,
+    pub apps: &'a Apps,
+    pub typing: bool,
+}
+
+// --- Ovládanie ---
+
+pub fn control(p: &Painter, ui: &mut Ui, d: &Panel) {
+    let half = (CW - 10.0) / 2.0;
+    slider(p, ui, rect(X, 50.0, half, 44.0), icons::SPEAKER, Some(d.level), Action::Volume);
+    slider(p, ui, rect(X + half + 10.0, 50.0, half, 44.0), icons::SUN, d.state.bright, Action::Bright);
+
+    let s = d.state;
+    type Tile = (&'static str, &'static str, Option<bool>, Color, fn(bool) -> Cmd);
+    let tiles: [Tile; 4] = [
+        (icons::WIFI, "Wi\u{2011}Fi", s.wifi, rgb(0x4a8fe7), Cmd::Wifi),
+        (icons::BLUETOOTH, "Bluetooth", s.bluetooth, rgb(0x4a8fe7), Cmd::Bluetooth),
+        (icons::NIGHT, "Nočné svetlo", s.night, rgb(0xe0913a), Cmd::Night),
+        (icons::MOON, "Sústredenie", s.quiet, rgb(0x8a78d6), Cmd::Quiet),
+    ];
+    let step = (CW + 8.0) / 4.0;
+    for (i, (icon, name, on, color, cmd)) in tiles.into_iter().enumerate() {
+        let r = rect(X + step * i as f32, 104.0, step - 8.0, 56.0);
+        let a = Action::Control(cmd(on != Some(true)));
+        let hot = on.is_some() && ui.hot(r, a);
+        let dim = if on.is_some() { 1.0 } else { 0.4 };
+        p.fill(r, 16.0, fade(WHITE, if hot { 0.17 } else { 0.1 }));
+        let bubble = if on == Some(true) { color } else { fade(WHITE, 0.14) };
+        p.circle(r.left + 24.0, r.top + 28.0, 16.0, bubble);
+        p.icon(icon, r.left + 24.0, r.top + 28.0, 19.0, 1.9, fade(WHITE, dim));
+        let line = |y: f32, h: f32| rect(r.left + 46.0, r.top + y, r.right - r.left - 50.0, h);
+        p.text(name, line(10.0, 18.0), Font::Semibold, 12.5, Align::Left, fade(WHITE, dim));
+        let text = match on {
+            Some(true) if icon == icons::MOON => "Nerušiť",
+            Some(true) => "Zapnuté",
+            Some(false) => "Vypnuté",
+            None => "Nedostupné",
+        };
+        p.text(text, line(28.0, 17.0), Font::Regular, 12.0, Align::Left, fade(WHITE, 0.6 * dim));
+        focus_ring(p, ui, r, 16.0, a);
+    }
+
+    let r = rect(X, 170.0, CW, 40.0);
+    p.fill(r, 14.0, fade(WHITE, 0.1));
+    let w = CW / 3.0;
+    for (i, (icon, name)) in
+        [(icons::LEAF, "Úspora"), (icons::GAUGE, "Vyvážený"), (icons::BOLT, "Výkon")].into_iter().enumerate()
+    {
+        let r = rect(X + w * i as f32 + 3.0, 173.0, w - 6.0, 34.0);
+        let on = s.power == Some(i);
+        let hot = s.power.is_some() && ui.hot(r, Action::Control(Cmd::Power(i)));
+        p.fill(r, 11.0, if on { rgb(0xf2f1ed) } else { fade(WHITE, if hot { 0.12 } else { 0.0 }) });
+        let c = if on { rgb(0x111111) } else { fade(WHITE, if s.power.is_some() { 0.8 } else { 0.35 }) };
+        let tw = p.width(name, Font::Semibold, 13.5);
+        let x = (r.left + r.right - tw - 24.0) / 2.0;
+        p.icon(icon, x + 8.0, r.top + 17.0, 17.0, 1.9, c);
+        p.text(name, rect(x + 24.0, r.top, tw + 6.0, 34.0), Font::Semibold, 13.5, Align::Left, c);
+    }
+}
+
+fn slider(p: &Painter, ui: &mut Ui, r: Rect, icon: &'static str, value: Option<f32>, a: Action) {
+    p.fill(r, 15.0, fade(WHITE, 0.13));
+    let v = value.unwrap_or(0.0);
+    let w = r.right - r.left;
+    let path = icons::parse(&format!("R {} {} {w} {} 15", r.left, r.top, r.bottom - r.top));
+    if value.is_some() {
+        ui.hot(r, a);
+        if let Ok(geo) = p.g.path(&path, true) {
+            p.clip(&geo, || p.fill(rect(r.left, r.top, w * v, r.bottom - r.top), 0.0, rgb(0xf2f1ed)));
+        }
+    }
+    let ink = |x: f32| if r.left + w * v > x { rgb(0x1a1a1a) } else { fade(WHITE, 0.85) };
+    p.icon(icon, r.left + 25.0, r.top + 22.0, 22.0, 1.8, ink(r.left + 25.0));
+    let text = value.map_or("nedostupné".into(), |v| format!("{:.0} %", v * 100.0));
+    let t = rect(r.right - 110.0, r.top + 2.0, 96.0, 40.0);
+    p.text(&text, t, Font::Semibold, 14.0, Align::Right, ink(r.right - 30.0));
+}
+
+// --- Hovor ---
+
+pub fn call(p: &Painter, ui: &mut Ui, d: &Panel) {
+    let muted = d.muted == Mute::On;
+    let r = rect(X, 56.0, 92.0, 92.0);
+    let hot = d.mic && ui.hot(r, Action::Mic);
+    let c = if !d.mic {
+        fade(WHITE, 0.12)
+    } else if muted {
+        RED
+    } else {
+        GREEN
+    };
+    p.fill(r, 28.0, c);
+    p.fill(r, 28.0, fade(WHITE, if hot { 0.14 } else { 0.0 }));
+    p.icon(if muted { icons::MIC_OFF } else { icons::MIC }, 79.0, 102.0, 44.0, 1.6, WHITE);
+    focus_ring(p, ui, r, 28.0, Action::Mic);
+
+    let title = match (d.call, muted) {
+        (Some(c), _) => c.app.as_str(),
+        _ if d.muted == Mute::Partial => "Nie je stlmené všetko",
+        _ if !d.mic => "Mikrofón sa nedá ovládať",
+        (_, true) => "Mikrofón je stlmený",
+        _ => "Mikrofón je zapnutý",
+    };
+    let tw = if d.call.is_some() { 270.0 } else { 416.0 };
+    p.text(title, rect(150.0, 66.0, tw, 34.0), Font::Semibold, 24.0, Align::Left, WHITE);
+    let sub = match (d.call.is_some(), muted) {
+        _ if d.muted == Mute::Partial => "Niektorý mikrofón sa nedá stlmiť, môže ťa byť počuť",
+        _ if !d.hotkey => "Skratku Ctrl+Alt+M už používa iná appka",
+        (true, true) => "Mikrofón je stlmený, zapne ho Ctrl+Alt+M",
+        (true, false) => "Mikrofón je zapnutý, stlmí ho Ctrl+Alt+M",
+        (false, true) => "Ctrl+Alt+M ho znova zapne",
+        (false, false) => "Ctrl+Alt+M ho stlmí vo všetkých appkách",
+    };
+    p.text(sub, rect(150.0, 102.0, 416.0, 28.0), Font::Regular, 16.0, Align::Left, fade(WHITE, 0.62));
+    if let Some(c) = d.call {
+        let t = rect(420.0, 66.0, 147.0, 34.0);
+        p.text(&time(c.seconds()), t, Font::Mono, 24.0, Align::Right, WHITE);
+    }
+}
+
+/// Čo ukazuje ostrov v pokoji počas hovoru a chvíľu po stlmení.
+pub struct Live<'a> {
+    pub call: Option<&'a Call>,
+    pub muted: Mute,
+}
+
+pub fn live<'a>(l: Live<'a>) -> Pill<'a> {
+    let muted = l.muted == Mute::On;
+    let text = match l.call {
+        _ if l.muted == Mute::Partial => "Nestlmené všetko",
+        Some(_) if muted => "Stlmený",
+        Some(c) => &c.app,
+        None if muted => "Mikrofón stlmený",
+        None => "Mikrofón zapnutý",
+    };
+    Pill {
+        icon: if muted { icons::MIC_OFF } else { icons::MIC },
+        color: if muted { RED } else { GREEN },
+        text,
+        clock: l.call.map(|c| time(c.seconds())),
+    }
+}
+
+/// Zavretý ostrov počas nahrávania v OBS.
+pub fn recording(seconds: f32) -> Pill<'static> {
+    Pill { icon: icons::RECORD, color: RED, text: "Nahráva sa", clock: Some(time(seconds)) }
+}
+
+/// Zavretý ostrov, na ktorom sa práve niečo deje: hovor, nahrávanie, pripomienka alebo časovač.
+pub struct Pill<'a> {
+    pub icon: &'static str,
+    pub color: Color,
+    pub text: &'a str,
+    pub clock: Option<String>,
+}
+
+pub fn pill(p: &Painter, side: bool, l: &Pill, width: f32) {
+    let at = if side { rect(6.0, 9.0, 24.0, 24.0) } else { rect(7.0, 6.0, 24.0, 24.0) };
+    p.fill(at, 8.0, l.color);
+    p.icon(l.icon, at.left + 12.0, at.top + 12.0, 17.0, 2.0, WHITE);
+    let clock = &l.clock;
+    if side {
+        // Na úzkom ostrove idú časti času pod seba.
+        let parts: Vec<_> = clock.iter().flat_map(|t| t.split(':')).collect();
+        for (i, t) in parts.iter().enumerate() {
+            let y = 137.0 - 18.0 * (parts.len() - i) as f32;
+            p.text(t, rect(0.0, y, 36.0, 18.0), Font::Semibold, 15.0, Align::Center, WHITE);
+        }
+        return;
+    }
+    let tw = width - 40.0 - if clock.is_some() { 82.0 } else { 14.0 };
+    p.text(l.text, rect(40.0, 0.0, tw, 35.0), Font::Semibold, 13.5, Align::Left, fade(WHITE, 0.85));
+    if let Some(t) = clock {
+        p.text(t, rect(width - 86.0, 0.0, 70.0, 35.0), Font::Semibold, 15.0, Align::Right, WHITE);
+    }
+}
+
+// --- Spúšťač ---
+
+const CELL: (f32, f32) = (92.0, 88.0);
+pub const PER_PAGE: usize = 12;
+
+pub fn apps_scroll(n: usize) -> f32 {
+    n.div_ceil(PER_PAGE).saturating_sub(1) as f32 * APPS_STEP
+}
+
+/// Textové pole. `spare` je miesto vpravo, kam text nesmie.
+#[allow(clippy::too_many_arguments)]
+pub fn field(
+    p: &Painter,
+    ui: &mut Ui,
+    r: Rect,
+    icon: &'static str,
+    hint: &str,
+    q: &str,
+    typing: bool,
+    spare: f32,
+    a: Action,
+) {
+    let (h, hot) = (r.bottom - r.top, ui.hot(r, a));
+    p.fill(r, h / 2.0, fade(WHITE, if typing || hot { 0.18 } else { 0.1 }));
+    p.icon(icon, r.left + 19.0, r.top + h / 2.0, 17.0, 2.1, fade(WHITE, 0.7));
+    let (left, room) = (r.left + 36.0, r.right - r.left - 48.0);
+    if q.is_empty() && !typing {
+        return p.text(hint, rect(left, r.top, room, h), Font::Regular, 14.5, Align::Left, fade(WHITE, 0.55));
+    }
+    // Dlhý text sa posúva, aby bolo vidno jeho koniec.
+    let room = room - spare;
+    let w = p.width(q, Font::Regular, 14.5);
+    let x = left - (w - room + 6.0).max(0.0);
+    let path = icons::parse(&format!("R {} {} {} {h} 1", left - 1.0, r.top, room + 2.0));
+    if let Ok(geo) = p.g.path(&path, true) {
+        p.clip(&geo, || {
+            p.text(q, rect(x, r.top, w + 20.0, h), Font::Regular, 14.5, Align::Left, WHITE);
+            if typing {
+                p.fill(rect(x + w + 1.5, r.top + h / 2.0 - 9.0, 1.5, 18.0), 0.7, WHITE);
+            }
+        });
+    }
+}
+
+/// Miesto `n`-tej dlaždice, ak ju pri danom posune vidno.
+pub fn spot(n: usize, scroll: f32) -> Option<(f32, f32)> {
+    let (page, col, row) = (n / PER_PAGE, n % 6, n / 6 % 2);
+    let x = 24.0 + APPS_STEP * page as f32 + CELL.0 * col as f32 - scroll;
+    (x >= -CELL.0 && x <= W).then_some((x, 90.0 + CELL.1 * row as f32))
+}
+
+/// Dlaždica s obrázkom širokým `size` a názvom. Vráti jej plochu a či je nad ňou myš.
+#[allow(clippy::too_many_arguments)]
+pub fn cell(
+    p: &Painter,
+    ui: &mut Ui,
+    (x, y): (f32, f32),
+    name: &str,
+    pic: Seen,
+    size: f32,
+    first: bool,
+    a: Action,
+) -> (Rect, bool) {
+    let r = rect(x + 2.0, y, CELL.0 - 4.0, CELL.1 - 4.0);
+    let hot = ui.hot(r, a);
+    p.fill(r, 15.0, fade(WHITE, if hot || first { 0.12 } else { 0.0 }));
+    let (cx, cy) = (x + CELL.0 / 2.0, y + 30.0);
+    let tile = rect(cx - 21.0, cy - 21.0, 42.0, 42.0);
+    match pic {
+        Seen::Picture(b) => {
+            // Ikony stránok bývajú tmavé, na čiernej karte by ich nebolo vidno.
+            if size < 42.0 {
+                p.fill(tile, 11.0, rgb(0xf2f1ed));
+            }
+            p.image(&b, rect(cx - size / 2.0, cy - size / 2.0, size, size), 1.0)
+        }
+        Seen::Loading => {}
+        _ => {
+            p.fill(tile, 11.0, fade(WHITE, 0.14));
+            let letter = name.chars().take(1).collect::<String>().to_uppercase();
+            p.text(&letter, tile, Font::Semibold, 20.0, Align::Center, WHITE);
+        }
+    }
+    let t = rect(x + 6.0, y + 57.0, CELL.0 - 12.0, 20.0);
+    p.text(name, t, Font::Regular, 12.5, Align::Center, fade(WHITE, if hot { 1.0 } else { 0.8 }));
+    (r, hot)
+}
+
+pub fn launcher(p: &Painter, ui: &mut Ui, d: &Panel, thumbs: &Thumbs, scroll: f32) {
+    let q = &d.apps.query;
+    field(p, ui, rect(X, 46.0, 260.0, 34.0), icons::SEARCH, "Hľadať appku", q, d.typing, 0.0, Action::Search);
+    if d.apps.shown.is_empty() {
+        let text = if d.apps.all.is_empty() { "Načítavam appky…" } else { "Nič sa nenašlo" };
+        let r = rect(X, 160.0, CW, 30.0);
+        p.text(text, r, Font::Regular, 16.0, Align::Center, fade(WHITE, 0.55));
+    }
+    for (n, &i) in d.apps.shown.iter().enumerate() {
+        let Some(at) = spot(n, scroll) else { continue };
+        let a = &d.apps.all[i];
+        // Pri hľadaní spustí Enter prvú appku, preto je zvýraznená.
+        let first = d.typing && n == 0 && !q.is_empty();
+        let (r, hot) = cell(p, ui, at, &a.name, thumbs.get(&a.path), 42.0, first, Action::App(i));
+        if hot || a.pinned {
+            let b = rect(r.right - 24.0, r.top + 2.0, 22.0, 22.0);
+            let over = hot && ui.hot(b, Action::AppPin(i));
+            let c = if a.pinned { rgb(0xf0c04a) } else { WHITE };
+            let shade = if over || (a.pinned && !hot) { 1.0 } else { 0.7 };
+            let (cx, cy) = (b.left + 11.0, b.top + 11.0);
+            p.icon(icons::PIN, cx, cy, 14.0, if a.pinned { 0.0 } else { 2.0 }, fade(c, shade));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launcher_pages() {
+        assert_eq!([0, 1, 12, 13, 25].map(apps_scroll), [0.0, 0.0, 0.0, APPS_STEP, 2.0 * APPS_STEP]);
+    }
+}

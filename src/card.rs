@@ -1,0 +1,687 @@
+//! Obsah ostrova. Karta má vždy šírku 600 jednotiek, zväčšuje ju až volajúci.
+use crate::controls::Cmd;
+use crate::day;
+use crate::gfx::*;
+use crate::hook::Answer;
+use crate::icons;
+use crate::media::ART;
+use crate::pages::{self, Desk};
+use crate::panels::{self, Pill};
+use crate::settings::Edge;
+use crate::taskbar::Slot;
+use crate::theme::*;
+use crate::{agents, web, widgets};
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
+use windows::Win32::System::SystemInformation::GetLocalTime;
+
+pub const W: f32 = 600.0;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Action {
+    Tab(usize),
+    OpenSettings,
+    ToggleThemes,
+    SetTheme(usize),
+    Section(usize),
+    Shape(bool),
+    Size,
+    OpenSize,
+    Motion(u8),
+    Autostart,
+    Lyrics,
+    Edge(Edge),
+    Prev,
+    Toggle,
+    Next,
+    Seek,
+    Volume,
+    KeepClips,
+    Filter(usize),
+    Clip(u64),
+    ClipPin(u64),
+    ClipRemove(u64),
+    ClipsClear,
+    ShelfItem(usize),
+    ShelfRemove(usize),
+    ShelfAll,
+    ShelfClear,
+    Scroll(bool),
+    Control(Cmd),
+    Bright,
+    Mic,
+    Search,
+    App(usize),
+    AppPin(usize),
+    /// Časť stránky pod zvončekom.
+    Day(usize),
+    Notes,
+    NotesPrivacy,
+    NotesClear,
+    Note(u32),
+    NoteRemove(u32),
+    Draft,
+    Chip(usize),
+    RemindAdd,
+    RemindDone(u64),
+    RemindSnooze(u64),
+    RemindRemove(u64),
+    Month(bool),
+    Pick(i64),
+    PickAdd,
+    FocusLen(u32),
+    FocusStart(u32),
+    FocusRest,
+    FocusPause,
+    FocusStop,
+    Pin(widgets::Kind),
+    /// Zadávanie mesta pre počasie.
+    City,
+    CityFind,
+    CityOff,
+    CityClose,
+    Wallpaper(usize),
+    PickVideo,
+    OnBattery,
+    /// Pole na adresu stránky.
+    Address,
+    Site(usize),
+    SiteRemove(usize),
+    WebClose,
+    // Tlačidlá v paneli s webom.
+    WebBack,
+    WebReload,
+    WebPin,
+    WebBrowser,
+    /// Poslať policu do mobilu a ukončiť to.
+    Send,
+    SendEnd,
+    /// Pravidlo brány Windows pre súkromnú sieť.
+    Allow,
+    NetSettings,
+    Deck,
+    /// Odpoveď na otázku agenta s týmto číslom.
+    AgentAnswer(u64, Answer),
+    AgentShow(u64),
+    AgentRemove(u64),
+    /// Otvorí nastavenia s pripojením agentov.
+    AgentSetup,
+    AgentLink(usize),
+    AgentApprove,
+    AgentCopy,
+    /// Kedy ukázať herný pás, poradie v `game::SHOW`.
+    Game(u8),
+    /// Panel úloh dole namiesto panela Windows.
+    Taskbar,
+    Bar(Slot),
+}
+
+pub struct Hit {
+    pub r: Rect,
+    pub a: Action,
+}
+
+/// Jednoduché rozhranie bez uloženého stavu: každé kreslenie nanovo zapíše klikateľné plochy.
+#[derive(Default)]
+pub struct Ui {
+    pub hits: Vec<Hit>,
+    pub mouse: Option<(f32, f32)>,
+    pub focus: Option<Action>,
+    /// Posun a mierka aktuálneho obsahu v pixeloch okna.
+    pub at: (f32, f32, f32),
+}
+
+impl Ui {
+    pub fn hot(&mut self, r: Rect, a: Action) -> bool {
+        let (x, y, k) = self.at;
+        let r = Rect { left: x + r.left * k, top: y + r.top * k, right: x + r.right * k, bottom: y + r.bottom * k };
+        self.hits.push(Hit { r, a });
+        self.mouse.is_some_and(|m| inside(&r, m))
+    }
+
+    pub fn under(&self, m: (f32, f32)) -> Option<&Hit> {
+        self.hits.iter().rev().find(|h| inside(&h.r, m))
+    }
+}
+
+fn inside(r: &Rect, (x, y): (f32, f32)) -> bool {
+    x >= r.left && x < r.right && y >= r.top && y < r.bottom
+}
+
+pub struct Tab {
+    pub icon: &'static str,
+    pub name: &'static str,
+    pub soon: &'static str,
+}
+
+const fn tab(icon: &'static str, name: &'static str, soon: &'static str) -> Tab {
+    Tab { icon, name, soon }
+}
+
+pub const TABS: [Tab; 10] = [
+    tab(icons::MUSIC, "Hudba", "Spusti hudbu alebo video v hocijakej appke"),
+    tab(icons::GLOBE, "Web", ""),
+    tab(icons::BELL, "Notifikácie", ""),
+    tab(icons::FOLDER, "Polica", "Pretiahni sem súbory a neskôr si ich odtiaľto zober"),
+    tab(icons::CLIPBOARD, "Schránka", "Čo skopíruješ, objaví sa tu"),
+    tab(icons::GRID, "Widgety", ""),
+    tab(icons::SLIDERS, "Ovládanie", ""),
+    tab(icons::DOTS, "Spúšťač", ""),
+    tab(icons::HEADSET, "Hovor", ""),
+    tab(icons::BOT, "Agenti", ""),
+];
+
+pub const WEB: usize = 1;
+pub const BELL: usize = 2;
+pub const SHELF: usize = 3;
+pub const CLIPS: usize = 4;
+pub const WIDGETS: usize = 5;
+pub const CONTROLS: usize = 6;
+pub const APPS: usize = 7;
+pub const CALL: usize = 8;
+pub const AGENTS: usize = 9;
+
+const TAB_X: f32 = 128.0;
+const TAB_STEP: f32 = 33.0;
+const TAB_Y: f32 = 20.0;
+
+pub fn tab_x(i: usize) -> f32 {
+    TAB_X + TAB_STEP * i as f32
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Page {
+    Tab(usize),
+    Themes,
+    /// Malé upozornenie, ktoré ostrov otvorí sám. Nemá rad ikon.
+    Alert,
+}
+
+pub struct Track {
+    pub title: String,
+    pub artist: String,
+    pub accent: Color,
+    pub pos: f32,
+    /// 0 = appka dĺžku nehlási, napríklad živé vysielanie.
+    pub len: f32,
+    pub volume: f32,
+    pub playing: bool,
+    pub seekable: bool,
+    /// Obal a z neho vyrobené pozadie karty.
+    pub art: Option<(ID2D1Bitmap1, ID2D1Bitmap1)>,
+}
+
+pub fn height(page: Page, has_track: bool, has_lyrics: bool) -> f32 {
+    match page {
+        Page::Tab(0) if has_track => 225.0 + if has_lyrics { 68.0 } else { 0.0 },
+        Page::Themes => 196.0,
+        _ => 180.0,
+    }
+}
+
+/// Predošlý, aktuálny a ďalší riadok textu a sekundy od začiatku aktuálneho.
+pub struct Lyric<'a> {
+    pub lines: [&'a str; 3],
+    pub t: f32,
+}
+
+/// `dot` je animovaná poloha bodky pod ikonou, `phase` posúva vlnu priebehu.
+pub struct View<'a> {
+    pub page: Page,
+    pub theme: usize,
+    pub track: Option<&'a Track>,
+    pub dot: f32,
+    pub phase: f32,
+    pub lyric: Option<Lyric<'a>>,
+    /// Kam používateľ práve ťahá priebeh skladby (0..1).
+    pub scrub: Option<f32>,
+    pub height: f32,
+    /// Schránka a polica, v náhľade nastavení chýbajú.
+    pub desk: Option<Desk<'a>>,
+}
+
+/// `fresh` 0..1 prelína obsah novej strany, rad ikon ostáva stáť.
+pub fn draw(p: &Painter, ui: &mut Ui, v: &View, fresh: f32) {
+    if v.page == Page::Alert {
+        if let Some(d) = &v.desk {
+            match d.agents.alert {
+                Some(j) => agents::alert(p, ui, j),
+                None => day::alert(p, ui, &d.day, d.thumbs),
+            }
+        }
+        return;
+    }
+    for (i, t) in TABS.iter().enumerate() {
+        let x = tab_x(i);
+        let on = v.page == Page::Tab(i);
+        let hot = ui.hot(rect(x - TAB_STEP / 2.0, 0.0, TAB_STEP, 42.0), Action::Tab(i));
+        let r = rect(x - 14.0, TAB_Y - 14.0, 28.0, 28.0);
+        focus_ring(p, ui, r, 8.0, Action::Tab(i));
+        if hot && !on {
+            p.fill(r, 9.0, fade(WHITE, 0.1));
+        }
+        p.icon(t.icon, x, TAB_Y, if on { 22.0 } else { 19.0 }, 1.7, fade(WHITE, if on || hot { 1.0 } else { 0.55 }));
+    }
+    if v.desk.as_ref().is_some_and(|d| d.day.reminders.ringing(d.day.now).next().is_some()) {
+        p.circle(tab_x(BELL) + 8.0, TAB_Y - 8.0, 3.5, day::ORANGE);
+    }
+    if v.desk.as_ref().is_some_and(|d| d.agents.jobs.waits()) {
+        p.circle(tab_x(AGENTS) + 9.0, TAB_Y - 8.0, 3.5, day::ORANGE);
+    }
+    let gear = tab_x(TABS.len()) + 14.0;
+    p.fill(rect(gear - 24.5, TAB_Y - 8.0, 1.0, 16.0), 0.5, fade(WHITE, 0.25));
+    let hot = ui.hot(rect(gear - 16.0, 0.0, 33.0, 42.0), Action::OpenSettings);
+    p.icon(icons::GEAR, gear, TAB_Y, 19.0, 1.7, fade(WHITE, if hot { 1.0 } else { 0.55 }));
+    if matches!(v.page, Page::Tab(_)) {
+        p.fill(rect(v.dot - 2.0, 35.0, 4.0, 4.0), 1.4, WHITE);
+    }
+    if let Some(s) = v.desk.as_ref().and_then(|d| d.recording) {
+        p.circle(37.0, TAB_Y, 4.0, panels::RED);
+        p.text(&time(s), rect(45.0, TAB_Y - 10.0, 52.0, 20.0), Font::Semibold, 12.5, Align::Left, WHITE);
+    }
+    if matches!(v.page, Page::Themes | Page::Tab(0)) {
+        let r = rect(543.0, 10.0, 36.0, 36.0);
+        let hot = ui.hot(r, Action::ToggleThemes);
+        let on = v.page == Page::Themes;
+        p.fill(
+            r,
+            11.0,
+            fade(
+                WHITE,
+                if on {
+                    0.3
+                } else if hot {
+                    0.2
+                } else {
+                    0.1
+                },
+            ),
+        );
+        p.icon(icons::PALETTE, 561.0, 28.0, 22.0, 1.7, WHITE);
+    }
+    let base = p.alpha.get();
+    p.alpha.set(base * fresh);
+    let desk = v.desk.as_ref();
+    let dropping = desk.is_some_and(|d| d.dropping);
+    match (v.page, v.track) {
+        (Page::Tab(i), _) if desk.is_some_and(|d| full_page(p, ui, i, d)) => {}
+        (Page::Tab(SHELF), _) if dropping => empty_tab(p, "Pusti súbory sem", SHELF, v.theme),
+        (Page::Themes, _) => themes(p, ui, v.theme),
+        (Page::Tab(0), Some(t)) => music(p, ui, t, v),
+        (Page::Tab(0), None) => empty_tab(p, "Nič nehrá", 0, v.theme),
+        (Page::Alert, _) => {}
+        (Page::Tab(i), _) => empty_tab(p, TABS[i].name, i, v.theme),
+    }
+    if dropping {
+        pages::drop_hint(p, v.height, THEMES[v.theme].accent);
+    }
+    p.alpha.set(base);
+}
+
+/// Stránky s vlastným obsahom. Vráti `false`, ak zatiaľ nie je čo ukázať.
+fn full_page(p: &Painter, ui: &mut Ui, page: usize, d: &Desk) -> bool {
+    match page {
+        SHELF if d.send.is_some() && !d.dropping => pages::send(p, ui, d),
+        SHELF if !d.shelf.is_empty() => pages::shelf(p, ui, d),
+        CLIPS if !d.clips.is_empty() => pages::clips(p, ui, d),
+        WEB => {
+            web::page(p, ui, &d.web, d.thumbs, d.scroll, d.panel.typing);
+            pages::arrows(p, ui, d, 178.0);
+        }
+        BELL => day::draw(p, ui, &d.day, d.thumbs, d.scroll, d.panel.typing),
+        WIDGETS => widgets::page(p, ui, &d.widgets, d.panel.typing),
+        CONTROLS => panels::control(p, ui, &d.panel),
+        CALL => panels::call(p, ui, &d.panel),
+        AGENTS => agents::page(p, ui, &d.agents, d.scroll),
+        APPS => {
+            panels::launcher(p, ui, &d.panel, d.thumbs, d.scroll);
+            pages::arrows(p, ui, d, 178.0);
+        }
+        _ => return false,
+    }
+    true
+}
+
+pub fn focus_ring(p: &Painter, ui: &Ui, r: Rect, radius: f32, a: Action) {
+    if ui.focus == Some(a) {
+        p.stroke(r, radius, 2.0, fade(WHITE, 0.85));
+    }
+}
+
+fn empty_tab(p: &Painter, title: &str, i: usize, theme: usize) {
+    empty(p, TABS[i].icon, title, TABS[i].soon, 51.0, THEMES[theme].accent);
+}
+
+/// Stránka, na ktorej sa práve nič nedeje: ikona v kruhoch a pod ňou text, všetko v strede. Vysoké je to 106.
+pub fn empty(p: &Painter, icon: &'static str, title: &str, text: &str, top: f32, c: Color) {
+    let (x, y) = (W / 2.0, top + 30.0);
+    for (r, a) in [(30.0, 0.07), (22.0, 0.14)] {
+        p.circle(x, y, r, fade(c, a));
+    }
+    p.icon(icon, x, y, 23.0, 1.7, c);
+    p.text(title, rect(33.0, top + 64.0, W - 66.0, 24.0), Font::Semibold, 17.0, Align::Center, WHITE);
+    p.text(text, rect(33.0, top + 87.0, W - 66.0, 19.0), Font::Regular, 13.5, Align::Center, fade(WHITE, 0.6));
+}
+
+fn themes(p: &Painter, ui: &mut Ui, current: usize) {
+    p.text("Vzhľad", rect(33.0, 44.0, 300.0, 34.0), Font::Semibold, 22.0, Align::Left, WHITE);
+    let step = (W - 66.0 + 10.0) / THEMES.len() as f32;
+    for i in 0..THEMES.len() {
+        swatch(p, ui, rect(33.0 + step * i as f32, 90.0, step - 10.0, 52.0), i, current);
+    }
+}
+
+pub fn swatch(p: &Painter, ui: &mut Ui, r: Rect, i: usize, current: usize) {
+    let t = &THEMES[i];
+    let hot = ui.hot(Rect { bottom: r.bottom + 24.0, ..r }, Action::SetTheme(i));
+    p.fill(r, 14.0, t.bg);
+    let (x0, x1, y) = (r.left + 11.0, r.right - 11.0, (r.top + r.bottom) / 2.0);
+    progress(p, t.progress, t.accent, (x0, x1, y), 0.6, 0.0, 0.55);
+    let on = i == current;
+    let edge = if on {
+        1.0
+    } else if hot {
+        0.55
+    } else {
+        0.18
+    };
+    p.stroke(r, 14.0, if on { 2.0 } else { 1.0 }, fade(WHITE, edge));
+    focus_ring(
+        p,
+        ui,
+        rect(r.left - 4.0, r.top - 4.0, r.right - r.left + 8.0, r.bottom - r.top + 8.0),
+        17.0,
+        Action::SetTheme(i),
+    );
+    let name = rect(r.left - 6.0, r.bottom + 5.0, r.right - r.left + 12.0, 18.0);
+    p.text(t.name, name, Font::Regular, 12.0, Align::Center, fade(WHITE, if on { 1.0 } else { 0.62 }));
+}
+
+/// Farba prvkov: pri témach s farbami obalu z obalu, inak z témy.
+pub fn tint(th: &Theme, t: &Track) -> Color {
+    if (th.cover || th.glass) && t.art.is_some() { t.accent } else { th.accent }
+}
+
+fn artwork(p: &Painter, t: &Track, r: Rect, radius: f32, c: Color) {
+    if let Some((art, _)) = &t.art {
+        return rounded_image(p, art, r, radius);
+    }
+    let w = r.right - r.left;
+    p.fill(r, radius, fade(c, 0.2));
+    p.icon(icons::MUSIC, (r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, w * 0.45, 1.6, c);
+}
+
+fn button(p: &Painter, ui: &mut Ui, icon: &'static str, x: f32, size: f32, a: Action) {
+    let r = rect(x - 29.0, 76.0, 58.0, 58.0);
+    if ui.hot(r, a) {
+        p.fill(r, 19.0, fade(WHITE, 0.16));
+    }
+    p.icon(icon, x, 105.0, size, 0.0, WHITE);
+}
+
+pub fn time(s: f32) -> String {
+    let s = s as u32;
+    let (h, m) = (s / 3600, s / 60 % 60);
+    if h > 0 { format!("{h}:{m:02}:{:02}", s % 60) } else { format!("{m}:{:02}", s % 60) }
+}
+
+pub const SEEK: (f32, f32) = (33.0, 569.0);
+
+fn music(p: &Painter, ui: &mut Ui, t: &Track, v: &View) {
+    let th = &THEMES[v.theme];
+    let accent = tint(th, t);
+    artwork(p, t, rect(33.0, 48.0, 111.0, 111.0), 24.0, accent);
+    // Odznak zdroja s výrezom okolo.
+    p.fill(rect(114.0, 129.0, 44.0, 44.0), 15.0, rgb(0x0a0a0a));
+    p.fill(rect(118.0, 133.0, 36.0, 36.0), 11.0, accent);
+    p.icon(icons::MUSIC, 136.0, 151.0, 21.0, 1.9, rgb(0x141414));
+
+    // Dlhší názov dostane menšie písmo, až potom sa skráti.
+    let size = (25.0 * 16.0 / t.title.chars().count() as f32).clamp(18.0, 25.0);
+    p.text(&t.title, rect(168.0, 63.0, 208.0, 36.0), Font::Semibold, size, Align::Left, WHITE);
+    p.text(&t.artist, rect(168.0, 98.0, 208.0, 30.0), Font::Regular, 19.5, Align::Left, mix(accent, WHITE, 0.25));
+
+    button(p, ui, icons::PREV, 407.0, 29.0, Action::Prev);
+    button(p, ui, if t.playing { icons::PAUSE } else { icons::PLAY }, 477.0, 40.0, Action::Toggle);
+    button(p, ui, icons::NEXT, 547.0, 29.0, Action::Next);
+
+    let (x0, x1) = SEEK;
+    let at = v.scrub.unwrap_or(if t.len > 0.0 { t.pos / t.len } else { 0.0 });
+    progress(p, th.progress, accent, (x0, x1, 183.0), at, v.phase, 1.0);
+    let dim = fade(WHITE, 0.62);
+    if t.len > 0.0 {
+        let pos = at * t.len;
+        p.text(&time(pos), rect(33.0, 192.0, 120.0, 22.0), Font::Mono, 17.0, Align::Left, dim);
+        let left = format!("-{}", time(t.len - pos));
+        p.text(&left, rect(449.0, 192.0, 120.0, 22.0), Font::Mono, 17.0, Align::Right, dim);
+        if t.seekable {
+            ui.hot(rect(x0, 172.0, x1 - x0, 22.0), Action::Seek);
+        }
+        if v.scrub.is_some() {
+            let r = rect((x0 + (x1 - x0) * at - 32.0).clamp(20.0, W - 84.0), 143.0, 64.0, 26.0);
+            p.fill(r, 9.0, rgb(0xf2f1ed));
+            p.text(&time(pos), r, Font::Mono, 14.5, Align::Center, rgb(0x111111));
+        }
+    }
+    let hot = ui.hot(rect(VOLUME.0, 192.0, VOLUME.1 - VOLUME.0, 20.0), Action::Volume);
+    p.icon(icons::SPEAKER, 233.0, 201.0, 23.0, 1.6, dim);
+    p.fill(rect(255.0, 198.5, 126.0, 5.0), 2.5, fade(WHITE, 0.2));
+    p.fill(rect(255.0, 198.5, 126.0 * t.volume, 5.0), 2.5, WHITE);
+    if hot {
+        p.circle(255.0 + 126.0 * t.volume, 201.0, 6.5, WHITE);
+    }
+    if let Some(l) = &v.lyric {
+        lyrics(p, l);
+    }
+}
+
+pub const VOLUME: (f32, f32) = (255.0, 381.0);
+
+/// Riadky sa pri zmene posunú o jeden vyššie.
+fn lyrics(p: &Painter, l: &Lyric) {
+    let e = crate::anim::smooth(0.0, 0.32, l.t);
+    let y = 226.0 + (1.0 - e) * 27.0;
+    let [prev, now, next] = l.lines.map(|s| if s.is_empty() { "♪" } else { s });
+    let line = |s: &str, y: f32, size: f32, a: f32| {
+        p.text(s, rect(33.0, y, W - 66.0, 30.0), Font::Semibold, size, Align::Left, fade(WHITE, a));
+    };
+    line(prev, y - 27.0, 20.0, 0.9 * (1.0 - e) * (1.0 - e));
+    line(now, y, 16.0 + 4.0 * e, 0.45 + 0.55 * e);
+    line(next, y + 27.0, 16.0, 0.45 * e);
+}
+
+/// Rozmery v pokoji: šírka, výška a polomer rohov. Na boku stojí ostrov na výšku.
+pub const REST: (f32, f32, f32) = (230.0, 36.0, 17.0);
+pub const REST_SIDE: (f32, f32, f32) = (36.0, 150.0, 17.0);
+
+/// Obsah v pokoji: obal a ekvalizér, inak hodiny a dátum.
+/// `dot` je červená bodka nahrávania, keď ostrov ukazuje niečo dôležitejšie.
+pub fn rest(p: &Painter, side: bool, track: Option<&Track>, live: Option<Pill>, dot: bool, th: &Theme, t: f32) {
+    if let Some(l) = live {
+        panels::pill(p, side, &l, REST.0);
+        if dot {
+            let (x, y) = if side { (29.0, 10.0) } else { (30.0, 7.5) };
+            p.circle(x, y, 5.5, th.bg);
+            p.circle(x, y, 3.8, panels::RED);
+        }
+        return;
+    }
+    let now = unsafe { GetLocalTime() };
+    let day = ["ne", "po", "ut", "st", "št", "pi", "so"][now.wDayOfWeek as usize % 7];
+    let (hour, minute) = (now.wHour.to_string(), format!("{:02}", now.wMinute));
+    let dim = fade(WHITE, 0.65);
+    if let Some(tr) = track {
+        artwork(p, tr, rect(if side { 6.0 } else { 7.0 }, if side { 9.0 } else { 6.0 }, 24.0, 24.0), 7.0, tint(th, tr));
+    }
+    match track {
+        Some(tr) if tr.playing => {
+            let (x, y) = if side { (7.2, 137.0) } else { (REST.0 - 35.0, 23.0) };
+            equalizer(p, x, y, tint(th, tr), t);
+        }
+        _ if side => {
+            // Pri pozastavenej hudbe je hore obal, hodiny sa posunú pod neho.
+            let y = if track.is_some() { 98.0 } else { 14.0 };
+            p.text(&hour, rect(0.0, y, 36.0, 18.0), Font::Semibold, 15.0, Align::Center, WHITE);
+            p.text(&minute, rect(0.0, y + 17.0, 36.0, 18.0), Font::Semibold, 15.0, Align::Center, WHITE);
+            if track.is_none() {
+                p.text(day, rect(0.0, 104.0, 36.0, 16.0), Font::Regular, 12.5, Align::Center, dim);
+                p.text(
+                    &format!("{}.", now.wDay),
+                    rect(0.0, 119.0, 36.0, 16.0),
+                    Font::Regular,
+                    12.5,
+                    Align::Center,
+                    dim,
+                );
+            }
+        }
+        Some(_) => {
+            let r = rect(REST.0 - 106.0, 0.0, 90.0, 35.0);
+            p.text(&format!("{hour}:{minute}"), r, Font::Semibold, 15.0, Align::Right, WHITE);
+        }
+        None => {
+            p.text(&format!("{hour}:{minute}"), rect(16.0, 0.0, 90.0, 35.0), Font::Semibold, 15.0, Align::Left, WHITE);
+            let date = format!("{day} {}. {}.", now.wDay, now.wMonth);
+            p.text(&date, rect(REST.0 - 116.0, 0.0, 100.0, 35.0), Font::Regular, 13.0, Align::Right, dim);
+        }
+    }
+}
+
+pub fn mix(a: Color, b: Color, t: f32) -> Color {
+    Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: 1.0 }
+}
+
+pub fn rounded_image(p: &Painter, bmp: &ID2D1Bitmap1, r: Rect, radius: f32) {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let path = format!("R {} {} {w} {h} {radius}", r.left, r.top);
+    if let Ok(g) = p.g.path(&icons::parse(&path), true) {
+        p.clip(&g, || p.image(bmp, r, 1.0));
+    }
+}
+
+/// Priebeh skladby v štýle témy. `k` zmenšuje kresbu pre náhľady.
+fn progress(p: &Painter, kind: Progress, c: Color, (x0, x1, y): (f32, f32, f32), at: f32, phase: f32, k: f32) {
+    let x = x0 + (x1 - x0) * at.clamp(0.0, 1.0);
+    let rest = fade(WHITE, 0.2);
+    match kind {
+        Progress::Wave | Progress::Line => {
+            p.fill(rect(x + 8.0 * k, y - 2.0 * k, (x1 - x - 8.0 * k).max(0.0), 4.0 * k), 2.0 * k, rest);
+            let amp = if kind == Progress::Wave { 4.6 * k } else { 0.0 };
+            let len = 28.0 * k;
+            let mut pts = Vec::new();
+            let mut a = x0;
+            while a < x - 3.0 * k {
+                // Na začiatku a pri jazdci sa vlna stíši, aby nekončila schodom.
+                let calm = crate::anim::smooth(0.0, 10.0 * k, a - x0);
+                pts.push((a, y + amp * calm * ((a - x0) / len * std::f32::consts::TAU - phase).sin()));
+                a += 2.0 * k;
+            }
+            p.line(&pts, 4.0 * k, c);
+            p.fill(rect(x - 2.5 * k, y - 8.5 * k, 5.0 * k, 17.0 * k), 2.2 * k, WHITE);
+        }
+        Progress::Hearts | Progress::Beads => {
+            let step = if kind == Progress::Hearts { 20.0 * k } else { 14.0 * k };
+            let n = ((x1 - x0) / step).round().max(1.0);
+            let step = (x1 - x0) / n;
+            let now = (at.clamp(0.0, 1.0) * n).floor();
+            for i in 0..=n as u32 {
+                let i = i as f32;
+                let (cx, here) = (x0 + i * step, i == now);
+                let col = if here {
+                    WHITE
+                } else if i < now {
+                    c
+                } else {
+                    rest
+                };
+                let bob = if i < now { (i * 0.9 - phase).sin() * 1.6 * k } else { 0.0 };
+                if kind == Progress::Hearts {
+                    p.icon(icons::HEART, cx, y + bob, if here { 17.0 * k } else { 11.0 * k }, 0.0, col);
+                } else {
+                    p.circle(cx, y + bob, if here { 6.0 * k } else { 3.0 * k }, col);
+                }
+            }
+        }
+    }
+}
+
+/// Stĺpce ekvalizéra z malých bodiek, ako v kľudovom ostrove.
+fn equalizer(p: &Painter, x: f32, y: f32, c: Color, t: f32) {
+    for col in 0..5 {
+        let f = col as f32;
+        let level = ((t * (3.1 + f * 0.7) + f * 1.7).sin() * 0.5 + 0.5) * (0.65 + 0.35 * (t * 1.3 + f).cos());
+        let lit = 1 + (level * 3.4) as i32;
+        for row in 0..4 {
+            let on = row < lit;
+            p.fill(rect(x + f * 4.6, y - row as f32 * 4.6, 3.2, 3.2), 0.7, fade(c, if on { 0.95 } else { 0.0 }));
+        }
+    }
+}
+
+/// Vlastná ukážková skladba na porovnanie dizajnu, spustená cez `--ukazka`.
+pub fn sample(p: &Painter) -> windows::core::Result<Track> {
+    const N: u32 = ART as u32;
+    let mut px = Vec::with_capacity((N * N * 4) as usize);
+    let sm = crate::anim::smooth;
+    for y in 0..N {
+        for x in 0..N {
+            let (u, v) = ((x as f32 + 0.5) / N as f32, (y as f32 + 0.5) / N as f32);
+            let mut c = mix(rgb(0x0f3b3a), rgb(0x1d6b57), v);
+            for (cx, cy, r, col) in [
+                (0.30, 0.34, 0.20, 0xffc45e),
+                (0.62, 0.52, 0.27, 0xf0795b),
+                (0.34, 0.76, 0.16, 0x9bd6a4),
+                (0.80, 0.22, 0.10, 0xf6e7c8),
+            ] {
+                let d = ((u - cx).powi(2) + (v - cy).powi(2)).sqrt();
+                c = mix(c, rgb(col), 0.92 * (1.0 - sm(r - 0.006, r + 0.006, d)));
+                c = mix(c, rgb(0x0f3b3a), 0.5 * (1.0 - sm(0.0, 0.012, (d - r - 0.035).abs())));
+            }
+            px.extend([c.b, c.g, c.r, 1.0].map(|v| (v * 255.0) as u8));
+        }
+    }
+    Ok(Track {
+        title: "Tichý prístav".into(),
+        artist: "Ostro".into(),
+        accent: rgb(0xf0b27a),
+        pos: 67.0,
+        len: 186.0,
+        volume: 0.65,
+        playing: true,
+        seekable: true,
+        art: Some(images(p, &px)?),
+    })
+}
+
+/// Obal a pozadie karty z pixelov `ART`×`ART`.
+pub fn images(p: &Painter, px: &[u8]) -> windows::core::Result<(ID2D1Bitmap1, ID2D1Bitmap1)> {
+    let art = p.bitmap(ART as u32, ART as u32, px)?;
+    Ok((art, p.bitmap(COVER_W as u32, COVER_H as u32, &cover(px, ART))?))
+}
+
+const COVER_W: usize = 75;
+const COVER_H: usize = 28;
+
+/// Pozadie karty: obal roztiahnutý do šírky, vodorovne rozmazaný a dole stmavený.
+/// Stačí mu pár pixelov, pri kreslení sa plynule zväčší.
+fn cover(art: &[u8], n: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(COVER_W * COVER_H * 4);
+    for y in 0..COVER_H {
+        let row = &art[y * n / COVER_H * n * 4..][..n * 4];
+        let shade = 0.62 * (1.0 - crate::anim::smooth(0.55, 1.0, y as f32 / COVER_H as f32));
+        for x in 0..COVER_W {
+            let at = x as f32 / COVER_W as f32 * n as f32;
+            let (mut sum, mut total) = ([0.0f32; 3], 0.0);
+            for (i, q) in row.as_chunks::<4>().0.iter().enumerate() {
+                let d = (i as f32 - at) / (n as f32 * 0.11);
+                let w = (-0.5 * d * d).exp();
+                total += w;
+                for k in 0..3 {
+                    sum[k] += q[k] as f32 * w;
+                }
+            }
+            out.extend(sum.map(|s| (s / total * shade) as u8));
+            out.push(255);
+        }
+    }
+    out
+}

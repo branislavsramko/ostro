@@ -1,0 +1,489 @@
+//! Tenká vrstva nad Direct3D 11, Direct2D, DirectWrite a DirectComposition.
+use crate::icons::{self, Seg};
+use crate::theme::{WHITE, fade};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::mem::ManuallyDrop;
+use windows::Win32::Foundation::{HMODULE, HWND};
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::Direct3D::*;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::*;
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Dxgi::*;
+use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
+use windows::core::{BOOL, Interface, PCWSTR, Result, w};
+use windows_numerics::{Matrix3x2, Vector2};
+
+pub type Color = D2D1_COLOR_F;
+pub type Rect = D2D_RECT_F;
+
+pub fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Rect { left: x, top: y, right: x + w, bottom: y + h }
+}
+
+pub fn v2(x: f32, y: f32) -> Vector2 {
+    Vector2 { x, y }
+}
+
+pub const PIXEL: D2D1_PIXEL_FORMAT =
+    D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED };
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Font {
+    Regular,
+    Semibold,
+    Mono,
+}
+
+#[derive(Clone, Copy)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+pub struct Gfx {
+    pub d3d: ID3D11Device,
+    pub d3d_ctx: ID3D11DeviceContext,
+    pub factory: ID2D1Factory1,
+    d2d: ID2D1Device,
+    dcomp: IDCompositionDevice,
+    dxgi: IDXGIFactory2,
+    dwrite: IDWriteFactory,
+    round: ID2D1StrokeStyle,
+    formats: RefCell<HashMap<(Font, u32), IDWriteTextFormat>>,
+    icons: RefCell<HashMap<&'static str, ID2D1PathGeometry>>,
+}
+
+impl Gfx {
+    /// Vráti Windowsu pamäť, ktorú si grafika a knižnice nechali do zásoby.
+    pub fn trim(&self) {
+        unsafe {
+            self.d2d.ClearResources(0);
+            self.d3d_ctx.Flush();
+            if let Ok(d) = self.d3d.cast::<IDXGIDevice3>() {
+                d.Trim();
+            }
+            let info = [1u32, 0]; // HEAP_OPTIMIZE_RESOURCES_INFORMATION, verzia 1
+            let _ = HeapSetInformation(None, HeapOptimizeResources, Some(info.as_ptr().cast()), 8);
+        }
+    }
+
+    pub fn new() -> Result<Self> {
+        unsafe {
+            let (mut d3d, mut ctx) = (None, None);
+            let mut create = |kind| {
+                D3D11CreateDevice(
+                    None,
+                    kind,
+                    HMODULE::default(),
+                    // Bez vlákien ovládača: menej pamäte, kreslí iba jedno vlákno.
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&mut d3d),
+                    None,
+                    Some(&mut ctx),
+                )
+            };
+            // WARP je softvérová náhrada, keď ovládač grafiky nie je dostupný.
+            create(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| create(D3D_DRIVER_TYPE_WARP))?;
+            let (d3d, d3d_ctx) = (d3d.unwrap(), ctx.unwrap());
+            let _ = d3d_ctx.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
+
+            let dev: IDXGIDevice1 = d3d.cast()?;
+            dev.SetMaximumFrameLatency(1)?;
+            let dxgi: IDXGIFactory2 = dev.GetAdapter()?.GetParent()?;
+            let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, None)?;
+            let d2d = factory.CreateDevice(&dev)?;
+            d2d.SetMaximumTextureMemory(8 << 20);
+            let round = factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(
+                &D2D1_STROKE_STYLE_PROPERTIES {
+                    startCap: D2D1_CAP_STYLE_ROUND,
+                    endCap: D2D1_CAP_STYLE_ROUND,
+                    dashCap: D2D1_CAP_STYLE_ROUND,
+                    lineJoin: D2D1_LINE_JOIN_ROUND,
+                    miterLimit: 10.0,
+                    ..Default::default()
+                },
+                None,
+            )?;
+            Ok(Self {
+                dcomp: DCompositionCreateDevice(&dev)?,
+                dwrite: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
+                formats: Default::default(),
+                icons: Default::default(),
+                d3d,
+                d3d_ctx,
+                factory,
+                d2d,
+                dxgi,
+                round,
+            })
+        }
+    }
+
+    fn format(&self, font: Font, size: f32) -> Result<IDWriteTextFormat> {
+        let key = (font, (size * 10.0) as u32);
+        if let Some(f) = self.formats.borrow().get(&key) {
+            return Ok(f.clone());
+        }
+        let (new, old, weight) = match font {
+            Font::Regular => (w!("Segoe UI Variable Text"), w!("Segoe UI"), DWRITE_FONT_WEIGHT_NORMAL),
+            Font::Semibold => (w!("Segoe UI Variable Display"), w!("Segoe UI"), DWRITE_FONT_WEIGHT_SEMI_BOLD),
+            Font::Mono => (w!("Cascadia Mono"), w!("Consolas"), DWRITE_FONT_WEIGHT_SEMI_BOLD),
+        };
+        unsafe {
+            let family = installed(&self.dwrite, new, old)?;
+            let f = self.dwrite.CreateTextFormat(
+                family,
+                None,
+                weight,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size,
+                w!("sk-SK"),
+            )?;
+            let dots = self.dwrite.CreateEllipsisTrimmingSign(&f)?;
+            f.SetTrimming(
+                &DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() },
+                &dots,
+            )?;
+            self.formats.borrow_mut().insert(key, f.clone());
+            Ok(f)
+        }
+    }
+
+    pub fn path(&self, segs: &[Seg], filled: bool) -> Result<ID2D1PathGeometry> {
+        unsafe {
+            let g: ID2D1PathGeometry = self.factory.cast::<ID2D1Factory>()?.CreatePathGeometry()?;
+            let sink = g.Open()?;
+            sink.SetFillMode(D2D1_FILL_MODE_WINDING);
+            let begin = if filled { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW };
+            let mut open = false;
+            for s in segs {
+                match *s {
+                    Seg::Move(x, y) => {
+                        if open {
+                            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                        }
+                        sink.BeginFigure(v2(x, y), begin);
+                        open = true;
+                    }
+                    Seg::Line(x, y) => sink.AddLine(v2(x, y)),
+                    Seg::Curve([a, b, c, d, e, f]) => {
+                        sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(a, b), point2: v2(c, d), point3: v2(e, f) })
+                    }
+                    Seg::Close => {
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        open = false;
+                    }
+                }
+            }
+            if open {
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            }
+            sink.Close()?;
+            Ok(g)
+        }
+    }
+}
+
+/// Windows 10 nové písma nemá a DirectWrite by si náhradu vybral sám.
+fn installed(d: &IDWriteFactory, new: PCWSTR, old: PCWSTR) -> Result<PCWSTR> {
+    let (mut all, mut at, mut found) = (None, 0, BOOL(0));
+    unsafe {
+        d.GetSystemFontCollection(&mut all, false)?;
+        if let Some(all) = all {
+            all.FindFamilyName(new, &mut at, &mut found)?;
+        }
+    }
+    Ok(if found.as_bool() { new } else { old })
+}
+
+/// Swapchain pripnutý na okno cez DirectComposition, s priehľadnosťou.
+pub struct Surface {
+    swap: IDXGISwapChain1,
+    pub dc: ID2D1DeviceContext,
+    brush: ID2D1SolidColorBrush,
+    _target: IDCompositionTarget,
+    _visual: IDCompositionVisual,
+    size: (u32, u32),
+}
+
+impl Surface {
+    pub fn new(g: &Gfx, hwnd: HWND, w: u32, h: u32) -> Result<Self> {
+        unsafe {
+            let swap = g.dxgi.CreateSwapChainForComposition(
+                &g.d3d,
+                &DXGI_SWAP_CHAIN_DESC1 {
+                    Width: w,
+                    Height: h,
+                    Format: PIXEL.format,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                    BufferCount: 2,
+                    Scaling: DXGI_SCALING_STRETCH,
+                    SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+                    AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                    ..Default::default()
+                },
+                None,
+            )?;
+            let dc = g.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let brush = dc.CreateSolidColorBrush(&Color::default(), None)?;
+            let target = g.dcomp.CreateTargetForHwnd(hwnd, true)?;
+            let visual = g.dcomp.CreateVisual()?;
+            visual.SetContent(&swap)?;
+            target.SetRoot(&visual)?;
+            g.dcomp.Commit()?;
+            let s = Self { swap, dc, brush, _target: target, _visual: visual, size: (w, h) };
+            s.bind()?;
+            Ok(s)
+        }
+    }
+
+    fn bind(&self) -> Result<()> {
+        unsafe {
+            let buf: IDXGISurface = self.swap.GetBuffer(0)?;
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: PIXEL,
+                dpiX: 96.0,
+                dpiY: 96.0,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                colorContext: ManuallyDrop::new(None),
+            };
+            let bmp = self.dc.CreateBitmapFromDxgiSurface(&buf, Some(&props))?;
+            self.dc.SetTarget(&bmp);
+            Ok(())
+        }
+    }
+
+    pub fn resize(&mut self, w: u32, h: u32) -> Result<()> {
+        if self.size == (w, h) || w == 0 || h == 0 {
+            return Ok(());
+        }
+        unsafe {
+            self.dc.SetTarget(None);
+            self.swap.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))?;
+        }
+        self.size = (w, h);
+        self.bind()
+    }
+
+    pub fn begin<'a>(&'a self, g: &'a Gfx) -> Painter<'a> {
+        unsafe {
+            self.dc.BeginDraw();
+            self.dc.SetTransform(&Matrix3x2::identity());
+            self.dc.Clear(None);
+        }
+        self.painter(g)
+    }
+
+    /// Bez začatia kreslenia stačí na vytváranie bitmáp.
+    pub fn painter<'a>(&'a self, g: &'a Gfx) -> Painter<'a> {
+        Painter { g, dc: &self.dc, brush: &self.brush, alpha: Cell::new(1.0) }
+    }
+
+    pub fn end(&self, sync: u32) -> Result<()> {
+        unsafe {
+            self.dc.EndDraw(None, None)?;
+            self.swap.Present(sync, DXGI_PRESENT(0)).ok()
+        }
+    }
+}
+
+pub struct Painter<'a> {
+    pub g: &'a Gfx,
+    pub dc: &'a ID2D1DeviceContext,
+    brush: &'a ID2D1SolidColorBrush,
+    /// Násobí každú farbu, na prelínanie celého obsahu.
+    pub alpha: Cell<f32>,
+}
+
+impl Painter<'_> {
+    pub fn ink(&self, c: Color) -> &ID2D1SolidColorBrush {
+        unsafe { self.brush.SetColor(&fade(c, self.alpha.get())) };
+        self.brush
+    }
+
+    /// Súradnice ďalej v jednotkách s mierkou `k` a počiatkom v (`x`, `y`) pixeloch.
+    pub fn place(&self, x: f32, y: f32, k: f32) {
+        unsafe { self.dc.SetTransform(&Matrix3x2 { m11: k, m12: 0.0, m21: 0.0, m22: k, m31: x, m32: y }) }
+    }
+
+    pub fn fill(&self, r: Rect, radius: f32, c: Color) {
+        unsafe {
+            self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: radius, radiusY: radius }, self.ink(c))
+        }
+    }
+
+    /// Lesklá hrana skla: svetlo dopadá zľava hore a odráža sa vpravo dole.
+    pub fn rim(&self, geo: &ID2D1PathGeometry, r: Rect, width: f32) -> Result<()> {
+        let stop = |position, a| D2D1_GRADIENT_STOP { position, color: fade(WHITE, a) };
+        let stops = [stop(0.0, 0.6), stop(0.35, 0.14), stop(0.65, 0.1), stop(1.0, 0.45)];
+        let line =
+            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v2(r.left, r.top), endPoint: v2(r.right, r.bottom) };
+        unsafe {
+            let dc: &ID2D1RenderTarget = self.dc;
+            let stops = dc.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            dc.DrawGeometry(geo, &dc.CreateLinearGradientBrush(&line, None, &stops)?, width, None);
+        }
+        Ok(())
+    }
+
+    pub fn stroke(&self, r: Rect, radius: f32, width: f32, c: Color) {
+        unsafe {
+            self.dc.DrawRoundedRectangle(
+                &D2D1_ROUNDED_RECT { rect: r, radiusX: radius, radiusY: radius },
+                self.ink(c),
+                width,
+                None,
+            )
+        }
+    }
+
+    pub fn circle(&self, x: f32, y: f32, r: f32, c: Color) {
+        self.fill(rect(x - r, y - r, 2.0 * r, 2.0 * r), r, c);
+    }
+
+    pub fn text(&self, s: &str, r: Rect, font: Font, size: f32, align: Align, c: Color) {
+        let Ok(f) = self.g.format(font, size) else { return };
+        let utf16: Vec<u16> = s.encode_utf16().collect();
+        let wrap = r.bottom - r.top > size * 3.0;
+        // Direct2D si pre každú novú priehľadnosť textu odloží dáta, ktoré už nevráti. Pri plynulom prelínaní
+        // by to boli desiatky MB, preto má iba 32 krokov.
+        let a = (c.a * self.alpha.get() * 32.0).round() / 32.0;
+        unsafe {
+            let _ = f.SetTextAlignment(match align {
+                Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+                Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+            });
+            let _ = f.SetParagraphAlignment(if wrap {
+                DWRITE_PARAGRAPH_ALIGNMENT_NEAR
+            } else {
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER
+            });
+            let _ = f.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+            self.brush.SetColor(&Color { a, ..c });
+            self.dc.DrawText(
+                &utf16,
+                &f,
+                &r,
+                self.brush,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+        }
+    }
+
+    pub fn width(&self, s: &str, font: Font, size: f32) -> f32 {
+        let utf16: Vec<u16> = s.encode_utf16().collect();
+        let measure = || unsafe {
+            let l = self.g.dwrite.CreateTextLayout(&utf16, &self.g.format(font, size)?, 1e4, 1e4)?;
+            let mut m = DWRITE_TEXT_METRICS::default();
+            l.GetMetrics(&mut m)?;
+            Ok::<_, windows::core::Error>(m.widthIncludingTrailingWhitespace)
+        };
+        measure().unwrap_or(0.0)
+    }
+
+    pub fn line(&self, pts: &[(f32, f32)], width: f32, c: Color) {
+        let Some((first, rest)) = pts.split_first() else { return };
+        let mut segs = vec![Seg::Move(first.0, first.1)];
+        segs.extend(rest.iter().map(|p| Seg::Line(p.0, p.1)));
+        if let Ok(g) = self.g.path(&segs, false) {
+            unsafe { self.dc.DrawGeometry(&g, self.ink(c), width, &self.g.round) };
+        }
+    }
+
+    /// Ikona s mriežkou 24×24 zväčšená na `size`, stred v (`cx`, `cy`). `stroke` 0 = plná.
+    pub fn icon(&self, path: &'static str, cx: f32, cy: f32, size: f32, stroke: f32, c: Color) {
+        let geo = self.g.icons.borrow().get(path).cloned();
+        let geo = match geo {
+            Some(g) => g,
+            None => {
+                let Ok(g) = self.g.path(&icons::parse(path), true) else { return };
+                self.g.icons.borrow_mut().insert(path, g.clone());
+                g
+            }
+        };
+        unsafe {
+            let mut old = Matrix3x2::identity();
+            self.dc.GetTransform(&mut old);
+            let k = size / 24.0;
+            let local = Matrix3x2 { m11: k, m12: 0.0, m21: 0.0, m22: k, m31: cx - size / 2.0, m32: cy - size / 2.0 };
+            self.dc.SetTransform(&(local * old));
+            if stroke > 0.0 {
+                self.dc.DrawGeometry(&geo, self.ink(c), stroke, &self.g.round);
+            } else {
+                self.dc.FillGeometry(&geo, self.ink(c), None);
+                // Tenký obrys zaoblí ostré rohy trojuholníkov.
+                self.dc.DrawGeometry(&geo, self.ink(c), 1.2, &self.g.round);
+            }
+            self.dc.SetTransform(&old);
+        }
+    }
+
+    pub fn clip(&self, geo: &ID2D1PathGeometry, f: impl FnOnce()) {
+        unsafe {
+            let mut lp = D2D1_LAYER_PARAMETERS1 {
+                contentBounds: rect(-1e6, -1e6, 2e6, 2e6),
+                geometricMask: ManuallyDrop::new(geo.cast().ok()),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2::identity(),
+                opacity: 1.0,
+                opacityBrush: ManuallyDrop::new(None),
+                layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+            };
+            self.dc.PushLayer(&lp, None);
+            f();
+            self.dc.PopLayer();
+            ManuallyDrop::drop(&mut lp.geometricMask);
+        }
+    }
+
+    /// Bitmapa z pixelov BGRA (premultiplied).
+    pub fn bitmap(&self, w: u32, h: u32, px: &[u8]) -> Result<ID2D1Bitmap1> {
+        assert_eq!(px.len(), (w * h * 4) as usize);
+        let props = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: PIXEL,
+            dpiX: 96.0,
+            dpiY: 96.0,
+            bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+            colorContext: ManuallyDrop::new(None),
+        };
+        unsafe { self.dc.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(px.as_ptr().cast()), w * 4, &props) }
+    }
+
+    pub fn image(&self, bmp: &ID2D1Bitmap1, r: Rect, opacity: f32) {
+        self.scaled(bmp, r, opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    }
+
+    /// Malá ikona, ktorú vidno stále. Najlepšia kvalita by v pokoji držala 6 MB navyše a rozdiel nevidno.
+    pub fn small_image(&self, bmp: &ID2D1Bitmap1, r: Rect) {
+        self.scaled(bmp, r, 1.0, D2D1_INTERPOLATION_MODE_LINEAR);
+    }
+
+    fn scaled(&self, bmp: &ID2D1Bitmap1, r: Rect, opacity: f32, mode: D2D1_INTERPOLATION_MODE) {
+        unsafe { self.dc.DrawBitmap(bmp, Some(&r), opacity * self.alpha.get(), mode, None, None) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_font_has_substitute() {
+        let d: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.unwrap();
+        let pick = |new| unsafe { installed(&d, new, w!("Consolas")).unwrap().to_string().unwrap() };
+        assert_eq!(pick(w!("Segoe UI")), "Segoe UI");
+        assert_eq!(pick(w!("Toto pismo neexistuje")), "Consolas");
+    }
+}
