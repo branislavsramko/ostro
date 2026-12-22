@@ -5,6 +5,7 @@ use crate::controls::{Cmd, State};
 use crate::files::{Seen, Thumbs};
 use crate::gfx::*;
 use crate::icons;
+use crate::lang::tr;
 use crate::mic::{Call, Mute};
 use crate::theme::*;
 
@@ -40,8 +41,8 @@ pub fn control(p: &Painter, ui: &mut Ui, d: &Panel) {
     let tiles: [Tile; 4] = [
         (icons::WIFI, "Wi\u{2011}Fi", s.wifi, rgb(0x4a8fe7), Cmd::Wifi),
         (icons::BLUETOOTH, "Bluetooth", s.bluetooth, rgb(0x4a8fe7), Cmd::Bluetooth),
-        (icons::NIGHT, "Nočné svetlo", s.night, rgb(0xe0913a), Cmd::Night),
-        (icons::MOON, "Sústredenie", s.quiet, rgb(0x8a78d6), Cmd::Quiet),
+        (icons::NIGHT, tr("Nočné svetlo"), s.night, rgb(0xe0913a), Cmd::Night),
+        (icons::MOON, tr("Sústredenie"), s.quiet, rgb(0x8a78d6), Cmd::Quiet),
     ];
     let step = (CW + 8.0) / 4.0;
     for (i, (icon, name, on, color, cmd)) in tiles.into_iter().enumerate() {
@@ -56,10 +57,10 @@ pub fn control(p: &Painter, ui: &mut Ui, d: &Panel) {
         let line = |y: f32, h: f32| rect(r.left + 46.0, r.top + y, r.right - r.left - 50.0, h);
         p.text(name, line(10.0, 18.0), Font::Semibold, 12.5, Align::Left, fade(WHITE, dim));
         let text = match on {
-            Some(true) if icon == icons::MOON => "Nerušiť",
-            Some(true) => "Zapnuté",
-            Some(false) => "Vypnuté",
-            None => "Nedostupné",
+            Some(true) if icon == icons::MOON => tr("Nerušiť"),
+            Some(true) => tr("Zapnuté"),
+            Some(false) => tr("Vypnuté"),
+            None => tr("Nedostupné"),
         };
         p.text(text, line(28.0, 17.0), Font::Regular, 12.0, Align::Left, fade(WHITE, 0.6 * dim));
         focus_ring(p, ui, r, 16.0, a);
@@ -68,8 +69,9 @@ pub fn control(p: &Painter, ui: &mut Ui, d: &Panel) {
     let r = rect(X, 170.0, CW, 40.0);
     p.fill(r, 14.0, fade(WHITE, 0.1));
     let w = CW / 3.0;
-    for (i, (icon, name)) in
-        [(icons::LEAF, "Úspora"), (icons::GAUGE, "Vyvážený"), (icons::BOLT, "Výkon")].into_iter().enumerate()
+    for (i, (icon, name)) in [(icons::LEAF, tr("Úspora")), (icons::GAUGE, tr("Vyvážený")), (icons::BOLT, tr("Výkon"))]
+        .into_iter()
+        .enumerate()
     {
         let r = rect(X + w * i as f32 + 3.0, 173.0, w - 6.0, 34.0);
         let on = s.power == Some(i);
@@ -96,7 +98,7 @@ fn slider(p: &Painter, ui: &mut Ui, r: Rect, icon: &'static str, value: Option<f
     }
     let ink = |x: f32| if r.left + w * v > x { rgb(0x1a1a1a) } else { fade(WHITE, 0.85) };
     p.icon(icon, r.left + 25.0, r.top + 22.0, 22.0, 1.8, ink(r.left + 25.0));
-    let text = value.map_or("nedostupné".into(), |v| format!("{:.0} %", v * 100.0));
+    let text = value.map_or(tr("nedostupné").into(), |v| format!("{:.0} %", v * 100.0));
     let t = rect(r.right - 110.0, r.top + 2.0, 96.0, 40.0);
     p.text(&text, t, Font::Semibold, 14.0, Align::Right, ink(r.right - 30.0));
 }
@@ -121,20 +123,20 @@ pub fn call(p: &Painter, ui: &mut Ui, d: &Panel) {
 
     let title = match (d.call, muted) {
         (Some(c), _) => c.app.as_str(),
-        _ if d.muted == Mute::Partial => "Nie je stlmené všetko",
-        _ if !d.mic => "Mikrofón sa nedá ovládať",
-        (_, true) => "Mikrofón je stlmený",
-        _ => "Mikrofón je zapnutý",
+        _ if d.muted == Mute::Partial => tr("Nie je stlmené všetko"),
+        _ if !d.mic => tr("Mikrofón sa nedá ovládať"),
+        (_, true) => tr("Mikrofón je stlmený"),
+        _ => tr("Mikrofón je zapnutý"),
     };
     let tw = if d.call.is_some() { 270.0 } else { 416.0 };
     p.text(title, rect(150.0, 66.0, tw, 34.0), Font::Semibold, 24.0, Align::Left, WHITE);
     let sub = match (d.call.is_some(), muted) {
-        _ if d.muted == Mute::Partial => "Niektorý mikrofón sa nedá stlmiť, môže ťa byť počuť",
-        _ if !d.hotkey => "Skratku Ctrl+Alt+M už používa iná appka",
-        (true, true) => "Mikrofón je stlmený, zapne ho Ctrl+Alt+M",
-        (true, false) => "Mikrofón je zapnutý, stlmí ho Ctrl+Alt+M",
-        (false, true) => "Ctrl+Alt+M ho znova zapne",
-        (false, false) => "Ctrl+Alt+M ho stlmí vo všetkých appkách",
+        _ if d.muted == Mute::Partial => tr("Niektorý mikrofón sa nedá stlmiť, môže ťa byť počuť"),
+        _ if !d.hotkey => tr("Skratku Ctrl+Alt+M už používa iná appka"),
+        (true, true) => tr("Mikrofón je stlmený, zapne ho Ctrl+Alt+M"),
+        (true, false) => tr("Mikrofón je zapnutý, stlmí ho Ctrl+Alt+M"),
+        (false, true) => tr("Ctrl+Alt+M ho znova zapne"),
+        (false, false) => tr("Ctrl+Alt+M ho stlmí vo všetkých appkách"),
     };
     p.text(sub, rect(150.0, 102.0, 416.0, 28.0), Font::Regular, 16.0, Align::Left, fade(WHITE, 0.62));
     if let Some(c) = d.call {
@@ -152,11 +154,11 @@ pub struct Live<'a> {
 pub fn live<'a>(l: Live<'a>) -> Pill<'a> {
     let muted = l.muted == Mute::On;
     let text = match l.call {
-        _ if l.muted == Mute::Partial => "Nestlmené všetko",
-        Some(_) if muted => "Stlmený",
+        _ if l.muted == Mute::Partial => tr("Nestlmené všetko"),
+        Some(_) if muted => tr("Stlmený"),
         Some(c) => &c.app,
-        None if muted => "Mikrofón stlmený",
-        None => "Mikrofón zapnutý",
+        None if muted => tr("Mikrofón stlmený"),
+        None => tr("Mikrofón zapnutý"),
     };
     Pill {
         icon: if muted { icons::MIC_OFF } else { icons::MIC },
@@ -168,7 +170,7 @@ pub fn live<'a>(l: Live<'a>) -> Pill<'a> {
 
 /// Zavretý ostrov počas nahrávania v OBS.
 pub fn recording(seconds: f32) -> Pill<'static> {
-    Pill { icon: icons::RECORD, color: RED, text: "Nahráva sa", clock: Some(time(seconds)) }
+    Pill { icon: icons::RECORD, color: RED, text: tr("Nahráva sa"), clock: Some(time(seconds)) }
 }
 
 /// Zavretý ostrov, na ktorom sa práve niečo deje: hovor, nahrávanie, pripomienka alebo časovač.
@@ -290,9 +292,9 @@ pub fn cell(
 
 pub fn launcher(p: &Painter, ui: &mut Ui, d: &Panel, thumbs: &Thumbs, scroll: f32) {
     let q = &d.apps.query;
-    field(p, ui, rect(X, 46.0, 260.0, 34.0), icons::SEARCH, "Hľadať appku", q, d.typing, 0.0, Action::Search);
+    field(p, ui, rect(X, 46.0, 260.0, 34.0), icons::SEARCH, tr("Hľadať appku"), q, d.typing, 0.0, Action::Search);
     if d.apps.shown.is_empty() {
-        let text = if d.apps.all.is_empty() { "Načítavam appky…" } else { "Nič sa nenašlo" };
+        let text = if d.apps.all.is_empty() { tr("Načítavam appky…") } else { tr("Nič sa nenašlo") };
         let r = rect(X, 160.0, CW, 30.0);
         p.text(text, r, Font::Regular, 16.0, Align::Center, fade(WHITE, 0.55));
     }

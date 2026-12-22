@@ -1,4 +1,5 @@
 //! Stlmenie všetkých mikrofónov naraz a zistenie, či práve prebieha hovor.
+use crate::lang::tr;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -266,7 +267,7 @@ impl IMMNotificationClient_Impl for Bell_Impl {
 pub fn app_name(path: &str) -> String {
     let file = path.rsplit('\\').next().unwrap_or(path);
     let mut c = file.rsplit_once('.').map_or(file, |x| x.0).chars();
-    c.next().map_or("Mikrofón".into(), |f| f.to_uppercase().chain(c).collect())
+    c.next().map_or(tr("Mikrofón").into(), |f| f.to_uppercase().chain(c).collect())
 }
 
 pub fn process_path(pid: u32) -> Result<String> {

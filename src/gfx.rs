@@ -1,6 +1,6 @@
 //! Tenká vrstva nad Direct3D 11, Direct2D, DirectWrite a DirectComposition.
 use crate::icons::{self, Seg};
-use crate::theme::{WHITE, fade};
+use crate::theme::{Theme, WHITE, fade, tone};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem::ManuallyDrop;
@@ -14,6 +14,7 @@ use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
+use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows::core::{BOOL, Interface, PCWSTR, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
@@ -56,6 +57,8 @@ pub struct Gfx {
     round: ID2D1StrokeStyle,
     formats: RefCell<HashMap<(Font, u32), IDWriteTextFormat>>,
     icons: RefCell<HashMap<&'static str, ID2D1PathGeometry>>,
+    /// Vytvorené pre sklenú tému, teda na grafickej karte.
+    pub glass: bool,
 }
 
 impl Gfx {
@@ -69,10 +72,12 @@ impl Gfx {
             }
             let info = [1u32, 0]; // HEAP_OPTIMIZE_RESOURCES_INFORMATION, verzia 1
             let _ = HeapSetInformation(None, HeapOptimizeResources, Some(info.as_ptr().cast()), 8);
+            // Čo appka v pokoji nepotrebuje, nech z RAM odíde. Pri ďalšom použití si to Windows načíta späť.
+            let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
     }
 
-    pub fn new() -> Result<Self> {
+    pub fn new(glass: bool) -> Result<Self> {
         unsafe {
             let (mut d3d, mut ctx) = (None, None);
             let mut create = |kind| {
@@ -89,8 +94,13 @@ impl Gfx {
                     Some(&mut ctx),
                 )
             };
-            // WARP je softvérová náhrada, keď ovládač grafiky nie je dostupný.
-            create(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| create(D3D_DRIVER_TYPE_WARP))?;
+            // Kreslí procesor (WARP): ostrov potom berie asi 18 MB namiesto 76 MB, ovládač grafiky sa nenačíta.
+            // Sklo sníma obrazovku a to bez grafickej karty nejde. Druhý typ je náhrada, keď prvý nie je dostupný.
+            let mut kinds = [D3D_DRIVER_TYPE_WARP, D3D_DRIVER_TYPE_HARDWARE];
+            if glass {
+                kinds.reverse();
+            }
+            create(kinds[0]).or_else(|_| create(kinds[1]))?;
             let (d3d, d3d_ctx) = (d3d.unwrap(), ctx.unwrap());
             let _ = d3d_ctx.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
 
@@ -112,6 +122,7 @@ impl Gfx {
                 None,
             )?;
             Ok(Self {
+                glass,
                 dcomp: DCompositionCreateDevice(&dev)?,
                 dwrite: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
                 formats: Default::default(),
@@ -209,7 +220,7 @@ pub struct Surface {
     swap: IDXGISwapChain1,
     pub dc: ID2D1DeviceContext,
     brush: ID2D1SolidColorBrush,
-    _target: IDCompositionTarget,
+    target: Option<IDCompositionTarget>,
     _visual: IDCompositionVisual,
     size: (u32, u32),
 }
@@ -241,10 +252,15 @@ impl Surface {
             visual.SetContent(&swap)?;
             target.SetRoot(&visual)?;
             g.dcomp.Commit()?;
-            let s = Self { swap, dc, brush, _target: target, _visual: visual, size: (w, h) };
+            let s = Self { swap, dc, brush, target: Some(target), _visual: visual, size: (w, h) };
             s.bind()?;
             Ok(s)
         }
+    }
+
+    /// Okno môže mať iba jeden cieľ. Pred novým `Surface` pre to isté okno treba starý pustiť.
+    pub fn detach(&mut self) {
+        self.target = None;
     }
 
     fn bind(&self) -> Result<()> {
@@ -286,7 +302,7 @@ impl Surface {
 
     /// Bez začatia kreslenia stačí na vytváranie bitmáp.
     pub fn painter<'a>(&'a self, g: &'a Gfx) -> Painter<'a> {
-        Painter { g, dc: &self.dc, brush: &self.brush, alpha: Cell::new(1.0) }
+        Painter { g, dc: &self.dc, brush: &self.brush, alpha: Cell::new(1.0), look: Cell::new(None) }
     }
 
     pub fn end(&self, sync: u32) -> Result<()> {
@@ -303,11 +319,22 @@ pub struct Painter<'a> {
     brush: &'a ID2D1SolidColorBrush,
     /// Násobí každú farbu, na prelínanie celého obsahu.
     pub alpha: Cell<f32>,
+    /// Vlastné pozadie a text, podľa nich sa prefarbia neutrálne farby.
+    look: Cell<Option<(Color, Color)>>,
 }
 
 impl Painter<'_> {
+    /// Ďalej kreslí vo vzhľade `th`, vstavané témy nič nemenia.
+    pub fn wear(&self, th: Option<&Theme>) {
+        self.look.set(th.filter(|t| t.edge.is_some()).map(|t| (t.bg, t.text)));
+    }
+
+    pub fn tone(&self, c: Color) -> Color {
+        self.look.get().map_or(c, |(bg, text)| tone(c, bg, text))
+    }
+
     pub fn ink(&self, c: Color) -> &ID2D1SolidColorBrush {
-        unsafe { self.brush.SetColor(&fade(c, self.alpha.get())) };
+        unsafe { self.brush.SetColor(&fade(self.tone(c), self.alpha.get())) };
         self.brush
     }
 
@@ -347,6 +374,16 @@ impl Painter<'_> {
         }
     }
 
+    /// Okraj plochy `r`, celý vnútri. Vstavané témy majú jemnú hranu s priehľadnosťou `soft`.
+    pub fn border(&self, r: Rect, radius: f32, th: &Theme, soft: f32) {
+        let (c, w) = th.edge.unwrap_or((fade(WHITE, soft), 1.0));
+        let i = w / 2.0;
+        let r = Rect { left: r.left + i, top: r.top + i, right: r.right - i, bottom: r.bottom - i };
+        if w > 0.0 {
+            self.stroke(r, (radius - i).max(0.0), w, c);
+        }
+    }
+
     pub fn circle(&self, x: f32, y: f32, r: f32, c: Color) {
         self.fill(rect(x - r, y - r, 2.0 * r, 2.0 * r), r, c);
     }
@@ -370,7 +407,7 @@ impl Painter<'_> {
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER
             });
             let _ = f.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
-            self.brush.SetColor(&Color { a, ..c });
+            self.brush.SetColor(&Color { a, ..self.tone(c) });
             self.dc.DrawText(
                 &utf16,
                 &f,
@@ -433,7 +470,8 @@ impl Painter<'_> {
     pub fn clip(&self, geo: &ID2D1PathGeometry, f: impl FnOnce()) {
         unsafe {
             let mut lp = D2D1_LAYER_PARAMETERS1 {
-                contentBounds: rect(-1e6, -1e6, 2e6, 2e6),
+                // Bez hraníc by procesor skladal vrstvu cez celé okno.
+                contentBounds: geo.GetBounds(None).unwrap_or(rect(-1e6, -1e6, 2e6, 2e6)),
                 geometricMask: ManuallyDrop::new(geo.cast().ok()),
                 maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                 maskTransform: Matrix3x2::identity(),
@@ -467,7 +505,60 @@ impl Painter<'_> {
 
     /// Malá ikona, ktorú vidno stále. Najlepšia kvalita by v pokoji držala 6 MB navyše a rozdiel nevidno.
     pub fn small_image(&self, bmp: &ID2D1Bitmap1, r: Rect) {
-        self.scaled(bmp, r, 1.0, D2D1_INTERPOLATION_MODE_LINEAR);
+        self.scaled(bmp, r, 1.0, D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR);
+    }
+
+    /// Rozmazané pozadie, ktoré sa iba zväčšuje. Procesor ho v najlepšej kvalite kreslil 44 ms, takto do 2 ms.
+    pub fn backdrop(&self, bmp: &ID2D1Bitmap1, r: Rect, opacity: f32) {
+        self.scaled(bmp, r, opacity, D2D1_INTERPOLATION_MODE_LINEAR);
+    }
+
+    /// Obrázok so zaoblenými rohmi. Veľké zmenšenie potrebuje najlepšiu kvalitu a orezanie, inak stačí rýchla výplň.
+    pub fn rounded_image(&self, bmp: &ID2D1Bitmap1, r: Rect, radius: f32) {
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        unsafe {
+            let (size, mut at) = (bmp.GetSize(), Matrix3x2::identity());
+            self.dc.GetTransform(&mut at);
+            if w * at.m11 * 2.5 < size.width {
+                let path = format!("R {} {} {w} {h} {radius}", r.left, r.top);
+                if let Ok(g) = self.g.path(&icons::parse(&path), true) {
+                    self.clip(&g, || self.image(bmp, r, 1.0));
+                }
+                return;
+            }
+            let look = D2D1_BITMAP_BRUSH_PROPERTIES1 {
+                interpolationMode: D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR,
+                ..Default::default()
+            };
+            let fit =
+                Matrix3x2 { m11: w / size.width, m12: 0.0, m21: 0.0, m22: h / size.height, m31: r.left, m32: r.top };
+            let place = D2D1_BRUSH_PROPERTIES { opacity: self.alpha.get(), transform: fit };
+            if let Ok(b) = self.dc.CreateBitmapBrush(bmp, Some(&look), Some(&place)) {
+                self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: radius, radiusY: radius }, &b);
+            }
+        }
+    }
+
+    /// Bitmapa raz zväčšená v najlepšej kvalite, aby sa to nerobilo v každej snímke. Volať mimo kreslenia.
+    pub fn enlarged(&self, bmp: &ID2D1Bitmap1, w: u32, h: u32) -> Result<ID2D1Bitmap1> {
+        let props = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: PIXEL,
+            dpiX: 96.0,
+            dpiY: 96.0,
+            bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET,
+            colorContext: ManuallyDrop::new(None),
+        };
+        unsafe {
+            let out = self.dc.CreateBitmap(D2D_SIZE_U { width: w, height: h }, None, 0, &props)?;
+            let old = self.dc.GetTarget()?;
+            self.dc.SetTarget(&out);
+            self.dc.BeginDraw();
+            self.place(0.0, 0.0, 1.0);
+            self.image(bmp, rect(0.0, 0.0, w as f32, h as f32), 1.0);
+            let done = self.dc.EndDraw(None, None);
+            self.dc.SetTarget(&old);
+            done.map(|_| out)
+        }
     }
 
     fn scaled(&self, bmp: &ID2D1Bitmap1, r: Rect, opacity: f32, mode: D2D1_INTERPOLATION_MODE) {

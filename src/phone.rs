@@ -2,6 +2,7 @@
 use crate::card::{Action, Ui, focus_ring};
 use crate::gfx::*;
 use crate::lan::Net;
+use crate::lang::tr;
 use crate::qr;
 use crate::server::PORT;
 use crate::theme::*;
@@ -90,8 +91,9 @@ pub fn draw(p: &Painter, ui: &mut Ui, (x, y): (f32, f32), w: f32, v: &View, read
     if let Net::Ready(ip) = v.net
         && let Some(code) = qr::encode(&format!("http://{ip}:{PORT}/{}", v.key))
     {
-        // Biely okraj široký 4 štvorčeky je súčasť kódu, bez neho ho mobil nemusí nájsť.
-        p.fill(rect(x, y, CODE, CODE), 14.0, WHITE);
+        // Biely okraj široký 4 štvorčeky je súčasť kódu, bez neho ho mobil nemusí nájsť. Nie je to `WHITE`,
+        // tú by vlastný vzhľad prefarbil.
+        p.fill(rect(x, y, CODE, CODE), 14.0, rgb(0xfefefe));
         let m = CODE / (qr::SIDE + 8) as f32;
         for (i, row) in code.iter().enumerate() {
             let mut from = 0;
@@ -108,25 +110,29 @@ pub fn draw(p: &Painter, ui: &mut Ui, (x, y): (f32, f32), w: f32, v: &View, read
     }
     let (title, text, button_) = match v.net {
         Net::Ready(_) => (ready.0, ready.1, None),
-        Net::Wait => ("Pripravujem spojenie…", "", None),
+        Net::Wait => (tr("Pripravujem spojenie…"), "", None),
         Net::Off => (
-            "Počítač nie je v domácej sieti",
-            "Pripoj ho na rovnakú Wi\u{2011}Fi ako mobil, kód sa potom ukáže sám.",
+            tr("Počítač nie je v domácej sieti"),
+            tr("Pripoj ho na rovnakú Wi\u{2011}Fi ako mobil, kód sa potom ukáže sám."),
             None,
         ),
         Net::Public => (
-            "Táto sieť je označená ako verejná",
-            "Mobil sa na nej k počítaču nepripojí. Ak si doma, vyber v nastaveniach siete súkromnú sieť, kód sa potom \
+            tr("Táto sieť je označená ako verejná"),
+            tr(
+                "Mobil sa na nej k počítaču nepripojí. Ak si doma, vyber v nastaveniach siete súkromnú sieť, kód sa potom \
              ukáže sám. V kaviarni či hoteli ju nechaj verejnú.",
-            Some(("Nastavenia siete", Action::NetSettings)),
+            ),
+            Some((tr("Nastavenia siete"), Action::NetSettings)),
         ),
         Net::Firewall => (
-            "Brána Windows mobil nepustí",
-            "Povolenie platí iba pre Ostro a iba v súkromnej sieti. Windows si vypýta potvrdenie správcu.",
-            Some(("Povoliť", Action::Allow)),
+            tr("Brána Windows mobil nepustí"),
+            tr("Povolenie platí iba pre Ostro a iba v súkromnej sieti. Windows si vypýta potvrdenie správcu."),
+            Some((tr("Povoliť"), Action::Allow)),
         ),
-        Net::Taken => ("Spojenie používa iná appka", "Zavri druhé Ostro alebo appku, ktorá má port 47800.", None),
-        Net::Broken => ("Spojenie sa nepodarilo spustiť", "Skús to vypnúť a zapnúť znova.", None),
+        Net::Taken => {
+            (tr("Spojenie používa iná appka"), tr("Zavri druhé Ostro alebo appku, ktorá má port 47800."), None)
+        }
+        Net::Broken => (tr("Spojenie sa nepodarilo spustiť"), tr("Skús to vypnúť a zapnúť znova."), None),
     };
     let w = x + w - left;
     p.text(title, rect(left, y, w, 26.0), Font::Semibold, 18.0, Align::Left, WHITE);

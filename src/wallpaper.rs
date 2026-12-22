@@ -1,5 +1,6 @@
 //! Živé tapety. Kreslí ich druhé Ostro (`--tapeta`), aby ostrov nedržal v pamäti video ani shadery
 //! a aby prípadná chyba prehrávača nezhodila ostrov.
+use crate::lang::{tf, tr};
 use std::ffi::{OsStr, OsString, c_void};
 use std::io::{self, Read};
 use std::mem::transmute_copy;
@@ -93,7 +94,7 @@ pub fn pick(owner: isize) {
             pszName: w!("Video"),
             pszSpec: w!("*.mp4;*.m4v;*.mov;*.wmv;*.mkv;*.webm"),
         }])?;
-        d.SetTitle(w!("Video na živú tapetu"))?;
+        d.SetTitle(&HSTRING::from(tr("Video na živú tapetu")))?;
         // Nastavenia sú vlastníkom okna, takže dovtedy čakajú a okno sa nedá otvoriť dvakrát.
         d.Show((owner != 0).then_some(HWND(owner as _)))?;
         let name = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
@@ -117,7 +118,7 @@ pub fn serve(what: OsString, on_battery: bool) {
         std::process::exit(0);
     });
     if let Err(e) = run(what, on_battery) {
-        let t = HSTRING::from(format!("Živá tapeta sa nedá spustiť. {}", e.message()));
+        let t = HSTRING::from(tf("Živá tapeta sa nedá spustiť. {}", &[&e.message()]));
         unsafe { MessageBoxW(None, &t, w!("Ostro"), MB_ICONWARNING | MB_SETFOREGROUND) };
     }
 }
@@ -213,7 +214,7 @@ unsafe fn attach(hwnd: HWND, r: RECT) -> Result<()> {
             }
             std::thread::sleep(Duration::from_millis(500));
         }
-        let (parent, after) = place.ok_or_else(|| Error::new(E_FAIL, "Pracovná plocha Windows sa nenašla."))?;
+        let (parent, after) = place.ok_or_else(|| Error::new(E_FAIL, tr("Pracovná plocha Windows sa nenašla.")))?;
         SetWindowLongPtrW(hwnd, GWL_STYLE, (WS_CHILD | WS_VISIBLE).0 as isize);
         SetParent(hwnd, Some(parent))?;
         let mut at = [POINT { x: r.left, y: r.top }];
@@ -548,7 +549,7 @@ impl Video {
             engine.SetSource(&BSTR::from(path.to_string_lossy().as_ref()))?;
             engine.Play()?;
             let mut v = Self { engine, events, size: (0, 0) };
-            let bad = || Error::new(E_FAIL, "Video sa nedá prehrať, súbor chýba alebo má nepodporovaný formát.");
+            let bad = || Error::new(E_FAIL, tr("Video sa nedá prehrať, súbor chýba alebo má nepodporovaný formát."));
             loop {
                 match v.events.recv_timeout(Duration::from_secs(20)) {
                     Ok(MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA) => break,
@@ -566,7 +567,7 @@ impl Video {
     /// Je pripravená nová snímka?
     fn next_frame(&self) -> Result<bool> {
         if self.events.try_iter().any(|e| e == MF_MEDIA_ENGINE_EVENT_ERROR) {
-            return Err(Error::new(E_FAIL, "Prehrávanie videa zlyhalo."));
+            return Err(Error::new(E_FAIL, tr("Prehrávanie videa zlyhalo.")));
         }
         let mut at = 0;
         // Priamo cez tabuľku funkcií: „žiadna nová snímka“ je S_FALSE, ktoré bežné volanie nerozlíši.

@@ -3,10 +3,11 @@ use crate::card::{Action, Ui, W, empty, focus_ring};
 use crate::files::{Seen, Thumbs};
 use crate::gfx::*;
 use crate::icons;
+use crate::lang::{self, tf, tr};
 use crate::notes::{Inbox, Note};
 use crate::pages::{ago, pill};
 use crate::panels::{Pill, field};
-use crate::plan::{self, DAY, Reminder, Reminders, Repeat, Run, Stats, WEEK, date, days, month_len, weekday, when};
+use crate::plan::{self, DAY, Reminder, Reminders, Repeat, Run, Stats, date, days, month_len, weekday, when};
 use crate::theme::*;
 use std::time::Duration;
 
@@ -78,7 +79,7 @@ pub fn scroll_max(section: usize, inbox: &Inbox, reminders: &Reminders) -> f32 {
 
 pub fn draw(p: &Painter, ui: &mut Ui, d: &Day, thumbs: &Thumbs, scroll: f32, typing: bool) {
     let mut x = X - 9.0;
-    for (i, name) in SECTIONS.iter().enumerate() {
+    for (i, name) in SECTIONS.map(tr).into_iter().enumerate() {
         x = pill(p, ui, x, name, i == d.section, Action::Day(i));
     }
     match d.section {
@@ -164,15 +165,15 @@ fn app_icon(p: &Painter, thumbs: &Thumbs, n: &Note, r: Rect) {
 fn notes(p: &Painter, ui: &mut Ui, d: &Day, thumbs: &Thumbs, scroll: f32) {
     let off = match d.inbox {
         None => Some((
-            "Notifikácie sú vypnuté",
-            "Ostro ich iba číta z Windows, ostávajú v tomto PC",
-            "Zapnúť",
+            tr("Notifikácie sú vypnuté"),
+            tr("Ostro ich iba číta z Windows, ostávajú v tomto PC"),
+            tr("Zapnúť"),
             Action::Notes,
         )),
         Some(i) if i.denied => Some((
-            "Windows ich nedovolil čítať",
-            "Povoľ prístup k oznámeniam a zapni ich znova",
-            "Otvoriť",
+            tr("Windows ich nedovolil čítať"),
+            tr("Povoľ prístup k oznámeniam a zapni ich znova"),
+            tr("Otvoriť"),
             Action::NotesPrivacy,
         )),
         Some(_) => None,
@@ -184,12 +185,12 @@ fn notes(p: &Painter, ui: &mut Ui, d: &Day, thumbs: &Thumbs, scroll: f32) {
     let Some(inbox) = d.inbox.filter(|i| !i.list.is_empty()) else {
         let ready = d.inbox.is_some_and(|i| i.ready);
         let (title, text) =
-            if ready { ("Žiadne notifikácie", "Nové sa ukážu tu") } else { ("Načítavam…", "") };
+            if ready { (tr("Žiadne notifikácie"), tr("Nové sa ukážu tu")) } else { (tr("Načítavam…"), "") };
         return empty(p, icons::BELL, title, text, 84.0, LILAC);
     };
     let r = rect(W - 104.0, 41.0, 80.0, 31.0);
     let hot = ui.hot(r, Action::NotesClear);
-    p.text("Vymazať", r, Font::Semibold, 14.0, Align::Right, fade(WHITE, if hot { 1.0 } else { 0.62 }));
+    p.text(tr("Vymazať"), r, Font::Semibold, 14.0, Align::Right, fade(WHITE, if hot { 1.0 } else { 0.62 }));
     let now = crate::clips::now();
     list(p, ui, inbox.list.len(), NOTE_LIST, scroll, |ui, i, r| {
         let n = &inbox.list[i];
@@ -225,11 +226,11 @@ fn reminders(p: &Painter, ui: &mut Ui, d: &Day, scroll: f32, typing: bool) {
     let draft = plan::read(d.draft, d.now);
     let ok = draft.at.is_some_and(|t| t > d.now);
     let r = rect(X - 9.0, 82.0, CW - 78.0, 36.0);
-    field(p, ui, r, icons::BELL, "Napríklad: zajtra 9:00 zubár", d.draft, typing, 190.0, Action::Draft);
+    field(p, ui, r, icons::BELL, tr("Napríklad: zajtra 9:00 zubár"), d.draft, typing, 190.0, Action::Draft);
     if !d.draft.trim().is_empty() {
         let (text, c) = match draft.at {
-            None => ("Kedy?".into(), ORANGE),
-            Some(_) if !ok => ("Tento čas už bol".into(), ORANGE),
+            None => (tr("Kedy?").into(), ORANGE),
+            Some(_) if !ok => (tr("Tento čas už bol").into(), ORANGE),
             Some(t) if draft.repeat == Repeat::Never => (when(t, d.now), rgb(0x9fd6b9)),
             Some(t) => (format!("{} · {}", when(t, d.now), draft.repeat.name()), rgb(0x9fd6b9)),
         };
@@ -237,13 +238,13 @@ fn reminders(p: &Painter, ui: &mut Ui, d: &Day, scroll: f32, typing: bool) {
     }
     let add = rect(W - X - 71.0, 82.0, 80.0, 36.0);
     if ok {
-        button(p, ui, add, "Pridať", true, Action::RemindAdd);
+        button(p, ui, add, tr("Pridať"), true, Action::RemindAdd);
     } else {
         p.fill(add, 18.0, fade(WHITE, 0.08));
-        p.text("Pridať", add, Font::Semibold, 13.5, Align::Center, fade(WHITE, 0.4));
+        p.text(tr("Pridať"), add, Font::Semibold, 13.5, Align::Center, fade(WHITE, 0.4));
     }
     let mut x = X - 9.0;
-    for (i, c) in CHIPS.iter().enumerate() {
+    for (i, c) in CHIPS.map(tr).into_iter().enumerate() {
         let w = p.width(c, Font::Regular, 12.5) + 20.0;
         let r = rect(x, 126.0, w, 26.0);
         let hot = ui.hot(r, Action::Chip(i));
@@ -255,8 +256,8 @@ fn reminders(p: &Painter, ui: &mut Ui, d: &Day, scroll: f32, typing: bool) {
         return empty(
             p,
             icons::BELL,
-            "Žiadne pripomienky",
-            "Napíš hore, čo a kedy ti má Ostro pripomenúť",
+            tr("Žiadne pripomienky"),
+            tr("Napíš hore, čo a kedy ti má Ostro pripomenúť"),
             169.0,
             LILAC,
         );
@@ -291,13 +292,13 @@ fn reminders(p: &Painter, ui: &mut Ui, d: &Day, scroll: f32, typing: bool) {
 
 /// Odložiť a Hotovo, zarovnané k pravému okraju.
 fn answers(p: &Painter, ui: &mut Ui, id: u64, right: f32, y: f32) {
-    button(p, ui, rect(right - 76.0, y, 76.0, 30.0), "Hotovo", true, Action::RemindDone(id));
-    button(p, ui, rect(right - 200.0, y, 118.0, 30.0), "Odložiť 10 min", false, Action::RemindSnooze(id));
+    button(p, ui, rect(right - 76.0, y, 76.0, 30.0), tr("Hotovo"), true, Action::RemindDone(id));
+    button(p, ui, rect(right - 200.0, y, 118.0, 30.0), tr("Odložiť 10 min"), false, Action::RemindSnooze(id));
 }
 
 // --- Kalendár ---
 
-const MONTHS: [&str; 12] = [
+pub const MONTHS: [&str; 12] = [
     "Január",
     "Február",
     "Marec",
@@ -311,11 +312,12 @@ const MONTHS: [&str; 12] = [
     "November",
     "December",
 ];
+const SHORT: [&str; 7] = ["po", "ut", "st", "št", "pi", "so", "ne"];
 const CELL: (f32, f32) = (41.0, 27.0);
 
 fn calendar(p: &Painter, ui: &mut Ui, d: &Day) {
     let (y, m) = d.month;
-    let title = format!("{} {y}", MONTHS[m as usize - 1]);
+    let title = format!("{} {y}", tr(MONTHS[m as usize - 1]));
     p.text(&title, rect(X, 80.0, 200.0, 26.0), Font::Semibold, 16.5, Align::Left, WHITE);
     for (i, icon) in [icons::LEFT, icons::RIGHT].into_iter().enumerate() {
         let r = rect(X + 7.0 * CELL.0 - 62.0 + 32.0 * i as f32, 79.0, 28.0, 28.0);
@@ -326,7 +328,7 @@ fn calendar(p: &Painter, ui: &mut Ui, d: &Day) {
     let start = days(y, m, 1);
     let shift = weekday(start) as i64;
     let today = d.now.div_euclid(DAY);
-    for (i, name) in ["po", "ut", "st", "št", "pi", "so", "ne"].iter().enumerate() {
+    for (i, name) in SHORT.map(tr).into_iter().enumerate() {
         let r = rect(X + CELL.0 * i as f32, 108.0, CELL.0, 16.0);
         p.text(name, r, Font::Regular, 11.5, Align::Center, fade(WHITE, 0.5));
     }
@@ -355,8 +357,8 @@ fn calendar(p: &Painter, ui: &mut Ui, d: &Day) {
     }
 
     let (x, w) = (345.0, W - X + 9.0 - 345.0);
-    let (_, m, dd) = date(d.picked);
-    let title = format!("{} {dd}. {m}.", WEEK[weekday(d.picked)]);
+    let (y, m, dd) = date(d.picked);
+    let title = lang::date("{0} {1}. {2}.", (y, m, dd), weekday(d.picked));
     p.fill(rect(x - 12.0, 84.0, 1.0, 196.0), 0.5, fade(WHITE, 0.12));
     p.text(&title, rect(x, 80.0, w, 26.0), Font::Semibold, 16.5, Align::Left, WHITE);
     let mut here: Vec<_> = d.reminders.items.iter().filter(|r| r.on(d.picked)).collect();
@@ -372,14 +374,14 @@ fn calendar(p: &Painter, ui: &mut Ui, d: &Day) {
         p.text(&r.text, rect(x + 46.0, y, w - 46.0, 22.0), Font::Regular, 13.5, Align::Left, fade(WHITE, 0.9));
     }
     if here.len() > shown {
-        let t = format!("a ďalšie: {}", here.len() - shown);
+        let t = tf("a ďalšie: {}", &[&(here.len() - shown)]);
         p.text(&t, rect(x, 112.0 + 26.0 * shown as f32, w, 22.0), Font::Regular, 13.0, Align::Left, fade(WHITE, 0.55));
     }
     if here.is_empty() {
-        p.text("Nič naplánované", rect(x, 112.0, w, 22.0), Font::Regular, 13.5, Align::Left, fade(WHITE, 0.55));
+        p.text(tr("Nič naplánované"), rect(x, 112.0, w, 22.0), Font::Regular, 13.5, Align::Left, fade(WHITE, 0.55));
     }
     if d.picked >= today {
-        button(p, ui, rect(x, 250.0, w, 32.0), "Pridať pripomienku", false, Action::PickAdd);
+        button(p, ui, rect(x, 250.0, w, 32.0), tr("Pridať pripomienku"), false, Action::PickAdd);
     }
 }
 
@@ -400,9 +402,9 @@ pub fn long(min: u32) -> String {
 
 fn day_count(n: usize) -> String {
     match n {
-        1 => "1 deň".into(),
-        2..=4 => format!("{n} dni"),
-        _ => format!("{n} dní"),
+        1 => tr("1 deň").into(),
+        2..=4 => tf("{} dni", &[&n]),
+        _ => tf("{} dní", &[&n]),
     }
 }
 
@@ -417,15 +419,15 @@ fn focus(p: &Painter, ui: &mut Ui, d: &Day) {
     };
     ring(1.0, fade(WHITE, 0.12));
     let (left, label) = match d.run {
-        None => (Duration::from_secs(d.len as u64 * 60), "pripravené"),
+        None => (Duration::from_secs(d.len as u64 * 60), tr("pripravené")),
         Some(r) => (
             r.left(),
             if r.paused() {
-                "pozastavené"
+                tr("pozastavené")
             } else if r.rest {
-                "prestávka"
+                tr("prestávka")
             } else {
-                "sústredenie"
+                tr("sústredenie")
             },
         ),
     };
@@ -446,22 +448,22 @@ fn focus(p: &Painter, ui: &mut Ui, d: &Day) {
             let hot = ui.hot(r, Action::FocusStart(d.len));
             p.fill(r, 18.0, VIOLET);
             p.fill(r, 18.0, fade(WHITE, if hot { 0.14 } else { 0.0 }));
-            p.text("Začať", r, Font::Semibold, 14.5, Align::Center, WHITE);
+            p.text(tr("Začať"), r, Font::Semibold, 14.5, Align::Center, WHITE);
         }
         Some(run) => {
-            let name = if run.paused() { "Pokračovať" } else { "Pozastaviť" };
+            let name = if run.paused() { tr("Pokračovať") } else { tr("Pozastaviť") };
             button(p, ui, rect(x, 113.0, 138.0, 36.0), name, true, Action::FocusPause);
-            button(p, ui, rect(x, 157.0, 138.0, 36.0), "Ukončiť", false, Action::FocusStop);
+            button(p, ui, rect(x, 157.0, 138.0, 36.0), tr("Ukončiť"), false, Action::FocusStop);
         }
     }
 
     // Posledných sedem dní, dnešok je vpravo.
     let (x, step) = (346.0, 32.0);
     let today = d.now.div_euclid(DAY);
-    p.text("Dnes", rect(x, 84.0, 60.0, 20.0), Font::Regular, 13.0, Align::Left, fade(WHITE, 0.6));
+    p.text(tr("Dnes"), rect(x, 84.0, 60.0, 20.0), Font::Regular, 13.0, Align::Left, fade(WHITE, 0.6));
     p.text(&long(d.stats.on(today)), rect(x, 101.0, 130.0, 26.0), Font::Semibold, 18.0, Align::Left, WHITE);
     let right = |y: f32, h: f32| rect(x + 104.0, y, 120.0, h);
-    p.text("Dni po sebe", right(84.0, 20.0), Font::Regular, 13.0, Align::Right, fade(WHITE, 0.6));
+    p.text(tr("Dni po sebe"), right(84.0, 20.0), Font::Regular, 13.0, Align::Right, fade(WHITE, 0.6));
     p.text(&day_count(d.stats.streak(today)), right(101.0, 26.0), Font::Semibold, 18.0, Align::Right, WHITE);
     let most = (0..7).map(|i| d.stats.on(today - i)).max().unwrap_or(0).max(30) as f32;
     for i in 0..7 {
@@ -483,9 +485,9 @@ fn focus(p: &Painter, ui: &mut Ui, d: &Day) {
             let t = rect(cx - 16.0, 200.0 - h - 16.0, 32.0, 14.0);
             p.text(&min.to_string(), t, Font::Regular, 11.0, Align::Center, fade(WHITE, 0.75));
         }
-        let name: String = WEEK[weekday(day)].chars().take(2).collect();
+        let name = tr(SHORT[weekday(day)]);
         let t = rect(cx - 16.0, 203.0, 32.0, 16.0);
-        p.text(&name, t, Font::Regular, 11.5, Align::Center, fade(WHITE, if now { 1.0 } else { 0.55 }));
+        p.text(name, t, Font::Regular, 11.5, Align::Center, fade(WHITE, if now { 1.0 } else { 0.55 }));
     }
 }
 
@@ -500,11 +502,11 @@ pub fn live<'a>(reminders: &'a Reminders, run: Option<&Run>, now: i64) -> Option
         icon: if r.rest { icons::CUP } else { icons::TARGET },
         color: if r.rest { GREEN } else { VIOLET },
         text: if r.paused() {
-            "Pozastavené"
+            tr("Pozastavené")
         } else if r.rest {
-            "Prestávka"
+            tr("Prestávka")
         } else {
-            "Sústredenie"
+            tr("Sústredenie")
         },
         clock: Some(clock(r.left())),
     })
@@ -528,7 +530,7 @@ pub fn alert(p: &Painter, ui: &mut Ui, d: &Day, thumbs: &Thumbs) {
             title(&r.text, 190.0);
             let more = d.reminders.ringing(d.now).filter(|x| x.id != *id).count();
             let t = about(r, d.now);
-            sub(&if more > 0 { format!("{t} · čaká ešte {more}") } else { t }, 196.0);
+            sub(&if more > 0 { tf("{} · čaká ešte {}", &[&t, &more]) } else { t }, 196.0);
             answers(p, ui, *id, w - 28.0, 31.0);
         }
         Some(Alert::Focus(rest)) => {
@@ -538,15 +540,22 @@ pub fn alert(p: &Painter, ui: &mut Ui, d: &Day, thumbs: &Thumbs) {
             let today = long(d.stats.on(d.now.div_euclid(DAY)));
             let right = w - 28.0;
             if *rest {
-                title("Prestávka skončila", 230.0);
-                sub(&format!("Dnes sústredene {today}"), 230.0);
-                button(p, ui, rect(right - 118.0, 31.0, 118.0, 30.0), "Sústrediť sa", true, Action::FocusStart(d.len));
+                title(tr("Prestávka skončila"), 230.0);
+                sub(&tf("Dnes sústredene {}", &[&today]), 230.0);
+                button(
+                    p,
+                    ui,
+                    rect(right - 118.0, 31.0, 118.0, 30.0),
+                    tr("Sústrediť sa"),
+                    true,
+                    Action::FocusStart(d.len),
+                );
             } else {
-                title("Hotovo, oddýchni si", 220.0);
-                sub(&format!("Dnes sústredene {today}"), 220.0);
+                title(tr("Hotovo, oddýchni si"), 220.0);
+                sub(&tf("Dnes sústredene {}", &[&today]), 220.0);
                 let a = Action::FocusRest;
-                button(p, ui, rect(right - 124.0, 31.0, 124.0, 30.0), "Prestávka 5 min", true, a);
-                button(p, ui, rect(right - 200.0, 31.0, 70.0, 30.0), "Znova", false, Action::FocusStart(d.len));
+                button(p, ui, rect(right - 124.0, 31.0, 124.0, 30.0), tr("Prestávka 5 min"), true, a);
+                button(p, ui, rect(right - 200.0, 31.0, 70.0, 30.0), tr("Znova"), false, Action::FocusStart(d.len));
             }
         }
         Some(Alert::Note(n)) => {
@@ -576,8 +585,9 @@ mod tests {
     #[test]
     fn chips_are_understood() {
         let now = days(2026, 12, 22) * DAY + 720;
-        for (i, c) in CHIPS.iter().enumerate() {
-            let d = plan::read(c, now);
+        let all = (0..lang::LANGS.len()).flat_map(|l| CHIPS.iter().enumerate().map(move |(i, c)| (l, i, c)));
+        for (l, i, c) in all {
+            let d = plan::read_in(l, lang::tr_in(l, c), now);
             assert!(d.text.is_empty() && d.at.is_some_and(|t| t > now), "{c}");
             assert_eq!(d.repeat != Repeat::Never, i >= 4, "{c}");
         }

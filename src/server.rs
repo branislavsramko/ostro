@@ -3,6 +3,7 @@
 //! S ostrovom hovorí po riadkoch cez vstup a výstup, položky delí tabulátor.
 use crate::clips::name;
 use crate::lan::{self, Net};
+use crate::lang::{self, tr};
 use crate::{net, volume};
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -211,10 +212,14 @@ fn answer(mut c: TcpStream, shared: &Mutex<Shared>) -> io::Result<()> {
 }
 
 fn send(c: &mut TcpStream, full: bool, path: &str, reply: Reply) -> io::Result<()> {
+    // Jazyk sa mohol zmeniť, odkedy proces beží. Stav si mobil pýta stále, v ňom texty nie sú.
+    if !matches!(reply, Reply::State(_)) {
+        lang::load();
+    }
     match reply {
         Reply::Files(f) => page(c, full, "text/html", &files_page(path, &f)),
         Reply::File(p) => file(c, full, &p),
-        Reply::Deck => page(c, full, "text/html", include_str!("../assets/deck.html")),
+        Reply::Deck => page(c, full, "text/html", &lang::page(include_str!("../assets/deck.html"))),
         Reply::State(s) => {
             // Hlasitosť mohla zmeniť aj klávesnica, preto sa číta až teraz.
             let v = (volume::get().unwrap_or(0.0) * 100.0).round();
@@ -229,7 +234,7 @@ fn send(c: &mut TcpStream, full: bool, path: &str, reply: Reply) -> io::Result<(
             page(c, full, "text/plain", "")
         }
         Reply::Missing => {
-            let text = "Táto adresa už neplatí. Naskenuj v Ostre nový kód.";
+            let text = tr("Táto adresa už neplatí. Naskenuj v Ostre nový kód.");
             start_reply(c, "404 Not Found", "text/plain", text.len() as u64, "")?;
             c.write_all(text.as_bytes())
         }
@@ -255,7 +260,7 @@ fn page(c: &mut TcpStream, full: bool, kind: &str, body: &str) -> io::Result<()>
 fn file(c: &mut TcpStream, full: bool, p: &PathBuf) -> io::Result<()> {
     let open = || File::open(p).and_then(|f| f.metadata().map(|m| (f, m)));
     let Some((f, m)) = open().ok().filter(|x| x.1.is_file()) else {
-        let text = "Súbor sa už nenašiel.";
+        let text = tr("Súbor sa už nenašiel.");
         start_reply(c, "404 Not Found", "text/plain", text.len() as u64, "")?;
         return c.write_all(text.as_bytes());
     };
@@ -278,8 +283,8 @@ fn size(n: u64) -> String {
     match n {
         ..1e3 => format!("{n} B"),
         ..1e6 => format!("{:.0} kB", n / 1e3),
-        ..1e9 => format!("{:.1} MB", n / 1e6).replace('.', ","),
-        _ => format!("{:.1} GB", n / 1e9).replace('.', ","),
+        ..1e9 => lang::decimal(format!("{:.1} MB", n / 1e6)),
+        _ => lang::decimal(format!("{:.1} GB", n / 1e9)),
     }
 }
 
@@ -291,12 +296,12 @@ fn files_page(path: &str, files: &[PathBuf]) -> String {
             Ok(m) if m.is_file() => {
                 format!("<li><a href=\"{base}/{i}\" download><b>{n}</b><span>{}</span></a>", size(m.len()))
             }
-            Ok(_) => format!("<li><p><b>{n}</b><span>Priečinok sa poslať nedá</span></p>"),
-            Err(_) => format!("<li><p><b>{n}</b><span>Súbor sa nenašiel</span></p>"),
+            Ok(_) => format!("<li><p><b>{n}</b><span>{}</span></p>", tr("Priečinok sa poslať nedá")),
+            Err(_) => format!("<li><p><b>{n}</b><span>{}</span></p>", tr("Súbor sa nenašiel")),
         }
     };
     let list: String = files.iter().enumerate().map(row).collect();
-    include_str!("../assets/subory.html").replace("{{zoznam}}", &list)
+    lang::page(include_str!("../assets/subory.html")).replace("{{zoznam}}", &list)
 }
 
 #[cfg(test)]

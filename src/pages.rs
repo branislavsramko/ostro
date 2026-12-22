@@ -1,10 +1,11 @@
 //! Stránky karty: história schránky a polica.
-use crate::card::{Action, Ui, W, mix, rounded_image};
+use crate::card::{Action, Ui, W, mix};
 use crate::clips::{Clip, Data, Kind, count, name, now};
 use crate::day::Day;
 use crate::files::{Seen, Thumbs, ext};
 use crate::gfx::*;
 use crate::icons;
+use crate::lang::{tf, tr};
 use crate::panels::Panel;
 use crate::theme::*;
 use crate::{agents, phone, web, widgets};
@@ -65,7 +66,7 @@ pub fn page_step(shelf: bool) -> f32 {
 pub fn ago(at: u64, now: u64) -> String {
     let min = now.saturating_sub(at) / 60_000;
     match min {
-        0 => "teraz".into(),
+        0 => tr("teraz").into(),
         1..60 => format!("{min} min"),
         60..1440 => format!("{} h", min / 60),
         _ => format!("{} d", min / 1440),
@@ -105,17 +106,17 @@ pub fn arrows(p: &Painter, ui: &mut Ui, d: &Desk, y: f32) {
 pub fn clips(p: &Painter, ui: &mut Ui, d: &Desk) {
     let mut x = X;
     for (i, f) in FILTERS.iter().enumerate() {
-        x = pill(p, ui, x, f.0, i == d.filter, Action::Filter(i));
+        x = pill(p, ui, x, tr(f.0), i == d.filter, Action::Filter(i));
     }
     if d.clips.iter().any(|c| !c.pinned) {
         let r = rect(W - 104.0, 41.0, 80.0, 31.0);
         let hot = ui.hot(r, Action::ClipsClear);
-        p.text("Vymazať", r, Font::Semibold, 14.0, Align::Right, fade(WHITE, if hot { 1.0 } else { 0.62 }));
+        p.text(tr("Vymazať"), r, Font::Semibold, 14.0, Align::Right, fade(WHITE, if hot { 1.0 } else { 0.62 }));
     }
     let shown: Vec<_> = d.clips.iter().filter(|c| FILTERS[d.filter].1(c)).collect();
     if shown.is_empty() {
         let r = rect(X, 160.0, W - 2.0 * X, 30.0);
-        p.text("Nič tu nie je", r, Font::Regular, 16.0, Align::Center, fade(WHITE, 0.55));
+        p.text(tr("Nič tu nie je"), r, Font::Regular, 16.0, Align::Center, fade(WHITE, 0.55));
     }
     for (i, c) in shown.into_iter().enumerate() {
         let x = X + CLIP.1 * i as f32 - d.scroll;
@@ -128,16 +129,16 @@ pub fn clips(p: &Painter, ui: &mut Ui, d: &Desk) {
 
 fn clip(p: &Painter, ui: &mut Ui, d: &Desk, c: &Clip, r: Rect) {
     let (icon, title, accent) = match (&c.data, c.kind) {
-        (_, Kind::Text) => (icons::TEXT, "Text", rgb(0x86b8f5)),
-        (_, Kind::Link) => (icons::LINK, "Odkaz", rgb(0xbca4ff)),
-        (_, Kind::Image) => (icons::IMAGE, "Obrázok", rgb(0x6fd79a)),
-        (Data::Files(f), _) if f.len() > 1 => (icons::PAGE, "Súbory", rgb(0xf0ab52)),
-        _ => (icons::PAGE, "Súbor", rgb(0xf0ab52)),
+        (_, Kind::Text) => (icons::TEXT, tr("Text"), rgb(0x86b8f5)),
+        (_, Kind::Link) => (icons::LINK, tr("Odkaz"), rgb(0xbca4ff)),
+        (_, Kind::Image) => (icons::IMAGE, tr("Obrázok"), rgb(0x6fd79a)),
+        (Data::Files(f), _) if f.len() > 1 => (icons::PAGE, tr("Súbory"), rgb(0xf0ab52)),
+        _ => (icons::PAGE, tr("Súbor"), rgb(0xf0ab52)),
     };
     let hot = ui.hot(r, Action::Clip(c.id));
     p.fill(r, 16.0, if hot { rgb(0x2a2a2d) } else { rgb(0x1d1d1f) });
     // Farebná hlavička: horné rohy má zaoblené, dolné rovné.
-    let head = mix(rgb(0x1d1d1f), accent, if hot { 0.28 } else { 0.2 });
+    let head = mix(p.tone(rgb(0x1d1d1f)), accent, if hot { 0.28 } else { 0.2 });
     p.fill(rect(r.left, r.top, CLIP.0, 33.0), 16.0, head);
     p.fill(rect(r.left, r.top + 17.0, CLIP.0, 16.0), 0.0, head);
     p.icon(icon, r.left + 20.0, r.top + 16.5, 16.0, 2.0, accent);
@@ -205,7 +206,7 @@ fn tile(p: &Painter, d: &Desk, path: &Path, r: Rect) {
     p.fill(rect(r.left - 2.0, r.top - 2.0, 48.0, 48.0), 13.0, rgb(0x1d1d1f));
     let (x, y) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
     match d.thumbs.get(path) {
-        Seen::Picture(b) => return rounded_image(p, &b, r, 11.0),
+        Seen::Picture(b) => return p.rounded_image(&b, r, 11.0),
         Seen::Folder => p.fill(r, 11.0, rgb(0xc9962e)),
         _ => p.fill(r, 11.0, color(&ext(path))),
     }
@@ -225,8 +226,8 @@ fn shorten(s: &str, max: usize) -> String {
 }
 
 pub fn shelf(p: &Painter, ui: &mut Ui, d: &Desk) {
-    p.text("Polica", rect(X + 3.0, 42.0, 80.0, 28.0), Font::Semibold, 18.0, Align::Left, WHITE);
-    let r = rect(X + 66.0, 43.0, 160.0, 28.0);
+    p.text(tr("Polica"), rect(X + 3.0, 42.0, 80.0, 28.0), Font::Semibold, 18.0, Align::Left, WHITE);
+    let r = rect(X + 9.0 + p.width(tr("Polica"), Font::Semibold, 18.0), 43.0, 160.0, 28.0);
     p.text(&format!("· {}", count(d.shelf.len())), r, Font::Regular, 15.0, Align::Left, fade(WHITE, 0.62));
     let r = rect(W - 60.0, 40.0, 34.0, 34.0);
     let hot = ui.hot(r, Action::ShelfClear);
@@ -234,12 +235,12 @@ pub fn shelf(p: &Painter, ui: &mut Ui, d: &Desk) {
     p.icon(icons::TRASH, W - 43.0, 57.0, 21.0, 1.8, fade(WHITE, if hot { 1.0 } else { 0.7 }));
     let mut x = W - 68.0;
     if d.shelf.len() > 1 {
-        x -= p.width("Potiahnuť všetko", Font::Semibold, 14.0) + 24.0;
-        pill(p, ui, x, "Potiahnuť všetko", true, Action::ShelfAll);
+        x -= p.width(tr("Potiahnuť všetko"), Font::Semibold, 14.0) + 24.0;
+        pill(p, ui, x, tr("Potiahnuť všetko"), true, Action::ShelfAll);
         x -= 6.0;
     }
-    x -= p.width("Do mobilu", Font::Semibold, 14.0) + 24.0;
-    pill(p, ui, x, "Do mobilu", false, Action::Send);
+    x -= p.width(tr("Do mobilu"), Font::Semibold, 14.0) + 24.0;
+    pill(p, ui, x, tr("Do mobilu"), false, Action::Send);
     for (i, path) in d.shelf.iter().enumerate() {
         let x = X + ITEM * i as f32 - d.scroll;
         if x < -ITEM || x > W {
@@ -252,7 +253,7 @@ pub fn shelf(p: &Painter, ui: &mut Ui, d: &Desk) {
         let (cx, cy) = (x + ITEM / 2.0 - 2.0, 138.0);
         let seen = d.thumbs.get(path);
         art(p, path, &seen, cx, cy);
-        let label = if matches!(seen, Seen::Missing) { "nenašiel sa".into() } else { shorten(&name(path), 13) };
+        let label = if matches!(seen, Seen::Missing) { tr("nenašiel sa").into() } else { shorten(&name(path), 13) };
         let r = rect(x + 2.0, 194.0, ITEM - 8.0, 22.0);
         p.text(&label, r, Font::Regular, 14.0, Align::Center, fade(WHITE, if hot { 1.0 } else { 0.8 }));
         if hot {
@@ -265,11 +266,11 @@ pub fn shelf(p: &Painter, ui: &mut Ui, d: &Desk) {
 /// Polica počas posielania do mobilu.
 pub fn send(p: &Painter, ui: &mut Ui, d: &Desk) {
     let Some(v) = &d.send else { return };
-    let title = format!("Naskenuj mobilom · {}", count(d.shelf.len()));
+    let title = tf("Naskenuj mobilom · {}", &[&count(d.shelf.len())]);
     let hint =
-        "Mobil musí byť na rovnakej Wi\u{2011}Fi. Kartu môžeš zavrieť, posielanie sa skončí samo po 10 minútach.";
+        tr("Mobil musí byť na rovnakej Wi\u{2011}Fi. Kartu môžeš zavrieť, posielanie sa skončí samo po 10 minútach.");
     phone::draw(p, ui, (X + 6.0, 48.0), W - 2.0 * X - 12.0, v, (&title, hint));
-    phone::button(p, ui, rect(W - 30.0 - 96.0, 188.0, 96.0, 32.0), "Ukončiť", Action::SendEnd);
+    phone::button(p, ui, rect(W - 30.0 - 96.0, 188.0, 96.0, 32.0), tr("Ukončiť"), Action::SendEnd);
 }
 
 /// Kresba súboru podľa druhu.
@@ -278,7 +279,7 @@ fn art(p: &Painter, path: &Path, seen: &Seen, x: f32, y: f32) {
     match (seen, ext.as_str()) {
         (Seen::Picture(b), _) => {
             p.fill(rect(x - 44.0, y - 36.0, 88.0, 72.0), 7.0, rgb(0xf4f3ef));
-            rounded_image(p, b, rect(x - 40.0, y - 32.0, 80.0, 64.0), 4.0);
+            p.rounded_image(b, rect(x - 40.0, y - 32.0, 80.0, 64.0), 4.0);
         }
         (Seen::Missing, _) => p.icon(icons::PAGE, x, y, 80.0, 0.6, fade(WHITE, 0.45)),
         (Seen::Folder, _) => p.icon(icons::FOLDER, x, y, 86.0, 0.0, rgb(0xd9a441)),

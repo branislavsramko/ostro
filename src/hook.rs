@@ -1,6 +1,7 @@
 //! Pomocný proces `ostro.exe --agent <kto>`: spúšťa ho sám AI agent, keď začne, skončí alebo potrebuje povolenie.
 //! Ostrovu pošle jeden riadok. Ak Ostro nebeží, hneď skončí a agent pokračuje, akoby tu nebol.
 use crate::json::Json;
+use crate::lang::{tf, tr};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
@@ -149,16 +150,16 @@ fn tool(name: &str, input: Option<&Json>) -> (String, String, bool) {
     let known = match name {
         "Bash" | "PowerShell" | "shell" | "exec_command" => {
             let title = if input.is_true("dangerouslyDisableSandbox") {
-                "Spustiť príkaz mimo ochrany"
+                tr("Spustiť príkaz mimo ochrany")
             } else {
-                "Spustiť príkaz"
+                tr("Spustiť príkaz")
             };
             field(&["command", "cmd"]).map(|c| (title, c))
         }
-        _ if edits => field(&["file_path", "notebook_path"]).map(|f| ("Zmeniť súbor, zmeny vidno v appke", f)),
-        "Read" => field(&["file_path"]).map(|f| ("Prečítať súbor", f)),
-        "WebFetch" => field(&["url"]).map(|u| ("Otvoriť stránku", u)),
-        "WebSearch" => field(&["query"]).map(|q| ("Hľadať na webe", q)),
+        _ if edits => field(&["file_path", "notebook_path"]).map(|f| (tr("Zmeniť súbor, zmeny vidno v appke"), f)),
+        "Read" => field(&["file_path"]).map(|f| (tr("Prečítať súbor"), f)),
+        "WebFetch" => field(&["url"]).map(|u| (tr("Otvoriť stránku"), u)),
+        "WebSearch" => field(&["query"]).map(|q| (tr("Hľadať na webe"), q)),
         _ => None,
     };
     let (title, text, named) = match known {
@@ -167,7 +168,7 @@ fn tool(name: &str, input: Option<&Json>) -> (String, String, bool) {
             let n = name.strip_prefix("mcp__").unwrap_or(name).replace("__", " · ");
             let short = line(&n, 60);
             let named = short == n;
-            (format!("Použiť {short}"), if *input == empty { String::new() } else { input.compact() }, named)
+            (tf("Použiť {}", &[&short]), if *input == empty { String::new() } else { input.compact() }, named)
         }
     };
     let (text, whole) = exact(&text);
@@ -206,7 +207,7 @@ pub fn read(agent: &str, j: &Json) -> Option<News> {
         "PostToolUse" => asks(&mut n, Kind::Busy),
         "PreToolUse" | "PermissionRequest" if QUESTIONS.contains(&j.at("tool_name").as_str()) => {
             n.kind = Kind::Wait;
-            n.tool = if j.at("tool_name") == QUESTIONS[0] { "Má otázku" } else { "Má hotový plán" }.into();
+            n.tool = if j.at("tool_name") == QUESTIONS[0] { tr("Má otázku") } else { tr("Má hotový plán") }.into();
         }
         "PermissionRequest" => asks(&mut n, Kind::Ask),
         // Antigravity hlási aj to, že skončil iba kus práce a zvyšok beží na pozadí.
@@ -227,7 +228,7 @@ pub fn read(agent: &str, j: &Json) -> Option<News> {
         "PreInvocation" => n.task = task(&j.at("lastUserInput")),
         "pre_llm_call" => n.task = task(&extra.at("user_message")),
         "pre_approval_request" => {
-            (n.kind, n.tool) = (Kind::Wait, "Spustiť príkaz".into());
+            (n.kind, n.tool) = (Kind::Wait, tr("Spustiť príkaz").into());
             (n.text, n.whole) = exact(&extra.at("command"));
         }
         "post_approval_response" => n.kind = Kind::Busy,
@@ -243,8 +244,13 @@ pub fn read(agent: &str, j: &Json) -> Option<News> {
     Some(n)
 }
 
+/// Stavy, ktoré môže vlastný agent napísať aj po anglicky.
+const ENGLISH: [(&str, &str); 5] =
+    [("working", "pracuje"), ("waiting", "caka"), ("done", "hotovo"), ("error", "chyba"), ("stopped", "prerusene")];
+
 /// Vlastný agent: `ostro.exe --agent Meno pracuje "text"`.
 fn custom(agent: &str, state: &str, text: &str) -> Option<News> {
+    let state = ENGLISH.iter().find(|e| e.0 == state).map_or(state, |e| e.1);
     let kind = KINDS.iter().find(|k| k.1 == state).map(|k| k.0).filter(|k| *k != Kind::Ask)?;
     let cwd = std::env::current_dir().unwrap_or_default().to_string_lossy().into_owned();
     let (task, text) =
@@ -318,19 +324,20 @@ fn ask(view: HWND, line: &str) -> windows::core::Result<Answer> {
 }
 
 /// Bez rozhodnutia nevypíše nič, agent sa potom opýta sám.
-fn reply(agent: &str, n: Option<&News>, a: Answer) -> &'static str {
-    match a {
+fn reply(agent: &str, n: Option<&News>, a: Answer) -> String {
+    let text = match a {
         Answer::Allow => {
             r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#
         }
         Answer::Deny => {
-            r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Používateľ to zamietol."}}}"#
+            r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"{0}"}}}"#
         }
         // Antigravity odpoveď vyžaduje vždy, pri konci aj s rozhodnutím.
         Answer::Later if agent != "antigravity" => "",
         Answer::Later if n.is_some_and(|n| n.kind != Kind::Work) => r#"{"decision":"stop"}"#,
         Answer::Later => "{}",
-    }
+    };
+    text.replace("{0}", tr("Používateľ to zamietol."))
 }
 
 /// Telo pomocného procesu.
@@ -428,9 +435,10 @@ mod tests {
         assert_eq!(n.kind, Kind::Fail);
         assert_eq!(reply("hermes", Some(&n), Answer::Later), "");
         assert_eq!(custom("Môj", "hotovo", "a\tb").unwrap().text, "a b");
+        assert_eq!(custom("Môj", "waiting", ""), custom("Môj", "caka", ""));
         assert!(custom("Môj", "povolenie", "").is_none() && custom("Môj", "nic", "").is_none());
         for a in [Answer::Allow, Answer::Deny] {
-            assert!(Json::parse(reply("claude", None, a)).is_some());
+            assert!(Json::parse(&reply("claude", None, a)).is_some());
         }
     }
 }

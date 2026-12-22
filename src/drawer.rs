@@ -1,6 +1,7 @@
 //! Panel s webom pod ostrovom. Beží v druhom Ostre (`--web`), takže WebView2 zaberá pamäť, iba kým je otvorený.
 use crate::card::{Action, Ui};
 use crate::gfx::*;
+use crate::lang::{tf, tr};
 use crate::settings::{self, Settings};
 use crate::theme::*;
 use crate::{apps, icons, web};
@@ -207,7 +208,7 @@ fn runtime() -> Option<PathBuf> {
 
 /// To isté, čo robí WebView2Loader.dll od Microsoftu, bez toho, aby ho bolo treba pribaliť.
 fn create(hwnd: HWND, url: String) -> Result<()> {
-    let missing = || Error::new(E_FAIL, "Chýba WebView2 Runtime od Microsoftu, bez neho sa panel nedá otvoriť.");
+    let missing = || Error::new(E_FAIL, tr("Chýba WebView2 Runtime od Microsoftu, bez neho sa panel nedá otvoriť."));
     let dll = runtime().ok_or_else(missing)?;
     let data = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Ostro\\web");
     type Create = unsafe extern "system" fn(bool, i32, PCWSTR, *mut c_void, *mut c_void) -> HRESULT;
@@ -236,7 +237,7 @@ fn create(hwnd: HWND, url: String) -> Result<()> {
 
 fn failed(hr: HRESULT) {
     with(|p| {
-        p.note = format!("Web sa nepodarilo otvoriť. {}", Error::from(hr).message());
+        p.note = tf("Web sa nepodarilo otvoriť. {}", &[&Error::from(hr).message()]);
         p.paint();
     });
 }
@@ -419,7 +420,7 @@ struct Panel {
     island: HWND,
     k: f32,
     size: (f32, f32),
-    theme: &'static Theme,
+    theme: Theme,
     ctl: Option<IUnknown>,
     web: Option<IUnknown>,
     shown: bool,
@@ -444,6 +445,7 @@ impl Panel {
         let ui = &mut self.ui;
         // Pod lištou je okno WebView2, tam musí ostať priehľadné miesto.
         p.fill(rect(0.0, 0.0, w, if self.shown { BAR } else { h }), 0.0, self.theme.bg);
+        p.wear(Some(&self.theme));
         let pinned = web::load().iter().any(|s| s.url == self.url);
         let gold = rgb(0xf0c04a);
         let load = if self.loading { icons::CLOSE } else { icons::RELOAD };
@@ -462,7 +464,7 @@ impl Panel {
         }
         // Názov si určuje stránka sama, preto je prvá a výraznejšia adresa. Skracuje sa zľava, koniec prezradí majiteľa.
         let (x, room) = (94.0, w - 98.0 - 26.0 - 94.0);
-        let mark = if self.url.starts_with("http://") { "Nezabezpečené" } else { "" };
+        let mark = if self.url.starts_with("http://") { tr("Nezabezpečené") } else { "" };
         let mw = if mark.is_empty() { 0.0 } else { p.width(mark, Font::Semibold, 13.0) + 10.0 };
         p.text(mark, rect(x, 2.0, mw, 38.0), Font::Semibold, 13.0, Align::Left, rgb(0xe0913a));
         let host = elide(web::host(&self.url), |s| p.width(s, Font::Semibold, 13.5) <= room - mw);
@@ -474,7 +476,7 @@ impl Panel {
             p.text(&self.title, r, Font::Regular, 13.0, Align::Left, fade(WHITE, 0.5));
         }
         if !self.shown {
-            let t = if self.note.is_empty() { "Načítavam…" } else { &self.note };
+            let t = if self.note.is_empty() { tr("Načítavam…") } else { &self.note };
             let r = rect(40.0, h / 2.0 - 30.0, w - 80.0, 60.0);
             p.text(t, r, Font::Regular, 16.0, Align::Center, fade(WHITE, 0.6));
         }
@@ -504,7 +506,7 @@ fn act(a: Action) {
         (Action::WebReload, Some(w)) => _ = call!(w, if busy { STOP } else { RELOAD }),
         (Action::WebPin, _) => {
             if let Err(e) = web::toggle(&url, &title) {
-                let t = HSTRING::from(format!("Stránku sa nepodarilo pripnúť: {e}"));
+                let t = HSTRING::from(tf("Stránku sa nepodarilo pripnúť: {}", &[&e]));
                 unsafe { MessageBoxW(Some(hwnd), &t, w!("Ostro"), MB_ICONWARNING) };
             }
             save_icon();
@@ -590,7 +592,7 @@ pub fn serve(args: &[String]) {
     };
     let r = RECT { left: *l as i32, top: *t as i32, right: *r as i32, bottom: *b as i32 };
     if let Err(e) = run(url, HWND(*island as _), r) {
-        let t = HSTRING::from(format!("Panel s webom sa nedá otvoriť. {}", e.message()));
+        let t = HSTRING::from(tf("Panel s webom sa nedá otvoriť. {}", &[&e.message()]));
         unsafe { MessageBoxW(None, &t, w!("Ostro"), MB_ICONWARNING | MB_SETFOREGROUND) };
     }
 }
@@ -618,7 +620,7 @@ fn run(url: &str, island: HWND, r: RECT) -> Result<()> {
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), 4);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
         let k = GetDpiForWindow(hwnd) as f32 / 96.0;
-        let g = Gfx::new()?;
+        let g = Gfx::new(false)?;
         PANEL.set(Some(Panel {
             surf: Surface::new(&g, hwnd, w as u32, h as u32)?,
             g,
@@ -627,7 +629,7 @@ fn run(url: &str, island: HWND, r: RECT) -> Result<()> {
             island,
             k,
             size: (w as f32 / k, h as f32 / k),
-            theme: &THEMES[Settings::load().theme],
+            theme: Settings::load().theme(),
             ctl: None,
             web: None,
             shown: false,

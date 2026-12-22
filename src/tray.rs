@@ -151,6 +151,7 @@ struct Catch {
 thread_local!(static CATCH: RefCell<Option<Catch>> = const { RefCell::new(None) });
 
 /// Okno je na vlastnom vlákne, aby pomalý ostrov nezdržal cudzie appky.
+#[derive(Default)]
 pub struct Tray {
     hwnd: isize,
     list: Arc<Mutex<Vec<Icon>>>,
@@ -269,6 +270,21 @@ extern "system" fn catcher(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         _ => {}
     }
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+}
+
+#[cfg(test)]
+pub fn sample(px: Arc<Pixels>) -> Icon {
+    Icon {
+        hwnd: 0,
+        id: 0,
+        guid: None,
+        app: String::new(),
+        call: 0,
+        version: 0,
+        hidden: false,
+        tip: "Skúšobná".into(),
+        px: Some(px),
+    }
 }
 
 #[cfg(test)]

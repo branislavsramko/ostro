@@ -17,6 +17,7 @@ mod icons;
 mod install;
 mod json;
 mod lan;
+mod lang;
 mod links;
 mod lyrics;
 mod media;
@@ -43,7 +44,7 @@ mod web;
 mod widgets;
 
 use agents::{Jobs, Tell};
-use anim::{Spring, smooth};
+use anim::{Spring, Swipe, smooth};
 use apps::Apps;
 use card::{AGENTS, APPS, Action, BELL, CALL, CLIPS, CONTROLS, Lyric, Page, SHELF, Track, Ui, View, WEB, WIDGETS};
 use clips::{Clipboard, Clips};
@@ -52,6 +53,7 @@ use day::{Alert, Day};
 use files::{Shelf, Thumbs};
 use gfx::*;
 use icons::Seg;
+use lang::tr;
 use lyrics::Lyrics;
 use media::{Cmd, Media, Now};
 use mic::{Call, Mic, Mute};
@@ -59,7 +61,7 @@ use notes::{Inbox, Notes};
 use obs::Obs;
 use panels::Live;
 use plan::{Reminders, Run, Stats};
-use settings::{Edge, Motion, Settings};
+use settings::{Edge, Look, Motion, Settings};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -83,6 +85,7 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, Result, w};
@@ -125,6 +128,7 @@ const T_OBS: usize = 14;
 const T_AGENTS: usize = 15;
 const T_GAME: usize = 16;
 const T_PANEL: usize = 17;
+// 18 a 19 sú `taskbar::T_PEEK` a `T_BIG`.
 
 /// Kto práve klikal inam, nesmie omylom potvrdiť otázku, ktorá sa mu pod myšou objavila.
 const THINK: Duration = Duration::from_millis(700);
@@ -145,6 +149,8 @@ struct SettingsWindow {
     sample: Option<Track>,
     previews: Vec<ID2D1Bitmap1>,
     section: usize,
+    /// Farba, ktorá sa práve upravuje.
+    part: usize,
     k: f32,
     drag: Option<Action>,
     dirty: bool,
@@ -192,6 +198,7 @@ struct App {
     dot: Spring,
     page_in: Spring,
     page: Page,
+    leaving: Option<card::Leaving>,
     ui: Ui,
 
     demo: bool,
@@ -214,6 +221,9 @@ struct App {
     dropping: bool,
     /// Stlačený súbor na polici, z ktorého sa pohybom stane ťahanie.
     press: Option<(Action, (f32, f32))>,
+    swipe: Swipe,
+    /// Po prepnutí potiahnutím drží okno aj miesto pod myšou, hoci je nová karta nižšia. Inak by sa ostrov zavrel.
+    held: bool,
     drag_out: Vec<PathBuf>,
 
     /// Hlavná hlasitosť 0..1.
@@ -300,6 +310,7 @@ struct App {
 }
 
 fn main() -> Result<()> {
+    lang::load();
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--agent") {
         hook::serve(&args[1..]);
@@ -324,10 +335,6 @@ fn main() -> Result<()> {
     if arg("--brana-prec") {
         return lan::remove();
     }
-    if arg("--straz") {
-        taskbar::guard();
-        return Ok(());
-    }
     if arg("--web") {
         drawer::serve(&std::env::args().skip_while(|a| a != "--web").skip(1).collect::<Vec<_>>());
         return Ok(());
@@ -338,6 +345,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
     unsafe { _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    if arg("--straz") {
+        taskbar::guard();
+        return Ok(());
+    }
     if arg("--odinstaluj") {
         install::uninstall();
         return Ok(());
@@ -362,7 +373,7 @@ fn main() -> Result<()> {
         }
         let app = App::new(arg("--ukazka"), arg("--otvorene")).inspect_err(|e| {
             // Bez okna by sa inak zdalo, že sa po dvojkliku nič nestalo.
-            let text = windows::core::HSTRING::from(format!("Ostro sa nepodarilo spustiť: {e}"));
+            let text = windows::core::HSTRING::from(lang::tf("Ostro sa nepodarilo spustiť: {}", &[&e]));
             MessageBoxW(None, &text, w!("Ostro"), MB_ICONERROR);
         })?;
         let view = app.view;
@@ -429,7 +440,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     if msg == WM_NCRBUTTONUP
         && let Some(kind) = with(|a| a.desk.iter().find(|t| t.hwnd == hwnd).map(|t| t.kind)).flatten()
     {
-        if popup(hwnd, &[(1, w!("Odstrániť z plochy"))]) == 1 {
+        let name = windows::core::HSTRING::from(tr("Odstrániť z plochy"));
+        if popup(hwnd, &[(1, PCWSTR(name.as_ptr()))]) == 1 {
             with(|a| a.act(Action::Pin(kind)));
         }
         return LRESULT(0);
@@ -454,7 +466,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
 }
 
 fn tray_menu(hwnd: HWND) {
-    match popup(hwnd, &[(1, w!("Nastavenia")), (0, PCWSTR::null()), (2, w!("Ukončiť Ostro"))]) {
+    let [a, b] = [tr("Nastavenia"), tr("Ukončiť Ostro")].map(windows::core::HSTRING::from);
+    match popup(hwnd, &[(1, PCWSTR(a.as_ptr())), (0, PCWSTR::null()), (2, PCWSTR(b.as_ptr()))]) {
         1 => unsafe { _ = PostMessageW(Some(hwnd), MSG_SETTINGS, WPARAM(0), LPARAM(0)) },
         2 => unsafe { PostQuitMessage(0) },
         _ => {}
@@ -615,7 +628,8 @@ impl App {
             // Takmer nulová, ale nie nulová: úplne priehľadné okno by myš nedostalo.
             SetLayeredWindowAttributes(input, COLORREF(0), 1, LWA_ALPHA)?;
 
-            let g = Gfx::new()?;
+            let settings = Settings::load();
+            let g = Gfx::new(settings.theme().glass)?;
             let surf = Surface::new(&g, view, 8, 8)?;
             let s = |x| Spring::new(x, 0.38, 0.8);
             Ok(Self {
@@ -623,7 +637,7 @@ impl App {
                 view,
                 input,
                 surf,
-                settings: Settings::load(),
+                settings,
                 dpi: 1.0,
                 hz: 60,
                 mon: Default::default(),
@@ -637,8 +651,9 @@ impl App {
                 r: s(1.0),
                 o: Spring::new(0.0, 0.34, 1.0),
                 dot: Spring::new(card::tab_x(0), 0.3, 0.8),
-                page_in: Spring::new(1.0, 0.26, 1.0),
+                page_in: Spring::new(1.0, 0.4, 1.0),
                 page: Page::Tab(0),
+                leaving: None,
                 ui: Ui::default(),
                 demo,
                 media: None,
@@ -656,6 +671,8 @@ impl App {
                 scroll: Spring::new(0.0, 0.3, 1.0),
                 dropping: false,
                 press: None,
+                swipe: Swipe::default(),
+                held: false,
                 drag_out: Vec::new(),
                 level: 0.0,
                 controls: None,
@@ -758,13 +775,13 @@ impl App {
             self.bar = None;
         } else if self.bar.is_none() {
             // Bez vlastného panela ostane ten od Windows.
-            match taskbar::Bar::new(&self.g, self.view, MSG_PANEL, &self.mon.1, self.dpi) {
-                Ok(b) => {
+            match taskbar::Bar::new(&self.g, self.view, MSG_PANEL, &self.mon.1, self.dpi, self.settings.dock) {
+                Ok(mut b) => {
                     b.show(!self.hidden);
                     self.bar = Some(b);
-                    self.refresh_bar();
-                    // Názvy a pripnuté appky pozná iba ponuka Štart.
+                    // Názvy a pripnuté appky pozná iba Windows.
                     self.apps.load(self.view, MSG_APPS);
+                    self.refresh_bar();
                     self.timer(T_TRIM, 4000);
                 }
                 Err(e) => eprintln!("panel úloh: {e:?}"),
@@ -772,9 +789,18 @@ impl App {
         }
     }
 
+    fn place_bar(&mut self) {
+        if let Some(b) = &mut self.bar {
+            b.place(&self.mon.1, self.dpi, self.settings.dock);
+        }
+    }
+
     fn refresh_bar(&mut self) {
         if let Some(b) = &mut self.bar {
-            b.refresh(&self.apps.all);
+            b.refresh(&self.apps);
+            if self.apps.outdated() {
+                self.apps.load(self.view, MSG_APPS);
+            }
         }
     }
 
@@ -785,7 +811,7 @@ impl App {
     }
 
     fn bar_click(&mut self, hwnd: HWND, m: (f32, f32), left: bool) -> Option<taskbar::Menu> {
-        self.bar.as_ref().filter(|b| b.owns(hwnd)).map(|b| b.click(m, left))
+        self.bar.as_mut().filter(|b| b.owns(hwnd)).map(|b| b.click(hwnd, m, left))
     }
 
     fn bar_pick(&mut self, p: Pick) {
@@ -794,10 +820,15 @@ impl App {
             Pick::Launch(path) => apps::launch(path),
             Pick::Show(h) => taskbar::raise(h),
             Pick::Close(wins) => taskbar::close(&wins),
-            Pick::Pin(path) => {
-                if let Some(i) = self.apps.all.iter().position(|a| a.path == path) {
-                    self.act(Action::AppPin(i));
-                }
+            Pick::Pin(path, on) => {
+                let r = self.apps.dock_pin(&path, on);
+                self.pins_changed(r);
+            }
+            Pick::Add => {
+                self.set_page(Page::Tab(APPS));
+                self.set_open(true);
+                // Kým sa píše, karta sa nezavrie, hoci je myš ešte dole.
+                self.start_typing();
             }
             // Celá cesta: podľa mena by Windows hľadal aj v aktuálnom priečinku, napríklad v Stiahnutých.
             Pick::Tasks => apps::launch(apps::system_dir().join("taskmgr.exe")),
@@ -806,12 +837,26 @@ impl App {
         }
     }
 
-    fn bar_message(&mut self, msg: u32, lp: LPARAM) -> Option<isize> {
+    fn pins_changed(&mut self, r: std::io::Result<()>) {
+        self.stored(r);
+        self.tell_deck();
+        self.refresh_bar();
+    }
+
+    fn bar_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> {
+        if !self.busy() {
+            self.last = Instant::now();
+        }
+        if msg == WM_MOUSELEAVE {
+            self.timer(T_TRIM, 2000);
+        }
         let b = self.bar.as_mut()?;
         match msg {
-            WM_MOUSEMOVE => b.hover(Some(mouse(lp))),
-            WM_MOUSELEAVE => b.hover(None),
-            WM_LBUTTONDBLCLK => b.double_click(mouse(lp)),
+            WM_MOUSEMOVE => b.hover(hwnd, Some(mouse(lp))),
+            WM_MOUSELEAVE => b.hover(hwnd, None),
+            WM_LBUTTONDBLCLK => b.double_click(hwnd, mouse(lp)),
+            WM_ACTIVATE if wp.0 as u32 & 0xffff == WA_INACTIVE => b.deactivated(),
+            WM_KEYDOWN if wp.0 as u16 == VK_ESCAPE.0 => b.escape(),
             // Windows sem dá platnú štruktúru, kým trvá správa.
             WM_NOTIFY if b.place_tip(unsafe { &*(lp.0 as *const _) }) => return Some(1),
             WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as isize),
@@ -1006,7 +1051,7 @@ impl App {
             weather: &self.weather,
             track: self.track.as_ref(),
             reminders: &self.reminders,
-            theme: &THEMES[self.settings.theme],
+            theme: &self.settings.theme(),
         };
         for t in self.desk.iter_mut().filter(|t| t.dirty) {
             t.dirty = false;
@@ -1101,8 +1146,7 @@ impl App {
         self.month = (y, m);
         if self.page == Page::Tab(BELL) {
             self.scroll.snap(0.0);
-            self.page_in.snap(0.0);
-            self.page_in.target = 1.0;
+            self.fade_in();
             self.page_shown();
             self.retarget();
         } else {
@@ -1203,8 +1247,7 @@ impl App {
         self.redraw_desk();
         self.tell_deck();
         if !same_song && self.open && self.page == Page::Tab(0) {
-            self.page_in.snap(0.0);
-            self.page_in.target = 1.0;
+            self.fade_in();
         }
         self.find_lyrics();
         self.retarget();
@@ -1704,13 +1747,14 @@ impl App {
     }
 
     fn goal(&self) -> (f32, f32, f32) {
+        let round = self.settings.theme().round;
         if self.open {
             let k = self.open_k();
-            (self.card_width() * k, self.card_height() * k, OPEN_RADIUS * k)
+            (self.card_width() * k, self.card_height() * k, OPEN_RADIUS * k * round)
         } else {
             let k = self.rest_k();
             let (w, h, r) = if self.on_side() { card::REST_SIDE } else { card::REST };
-            (w * k, h * k, r * k)
+            (w * k, h * k, r * k * round)
         }
     }
 
@@ -1748,9 +1792,7 @@ impl App {
             Edge::Left => (m.left, m.top + (m.bottom - m.top - h) / 2),
             Edge::Right => (m.right - w, m.top + (m.bottom - m.top - h) / 2),
         };
-        if let Some(b) = &mut self.bar {
-            b.place(&self.mon.1, self.dpi);
-        }
+        self.place_bar();
         let (x, y) = self.origin;
         unsafe {
             let _ = SetWindowPos(self.view, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
@@ -1779,7 +1821,7 @@ impl App {
 
     fn start_glass(&mut self) {
         self.glass = None;
-        let on = THEMES[self.settings.theme].glass;
+        let on = self.settings.theme().glass;
         unsafe {
             // Ostrov nesmie snímať sám seba, preto ho sklo skrýva aj pred screenshotmi.
             let hide = on && !glass_test();
@@ -1798,10 +1840,17 @@ impl App {
     fn place_input(&mut self) {
         let (w, h, _) = self.goal();
         let (x, y) = self.spot(w, h);
-        self.input_at = (x as i32, y as i32);
-        let (x, y) = (self.origin.0 + x as i32, self.origin.1 + y as i32);
+        let mut r = RECT { left: x as i32, top: y as i32, right: x as i32 + w as i32, bottom: y as i32 + h as i32 };
+        if let Some((x, y)) = self.ui.mouse.filter(|_| self.held && self.open) {
+            r.left = r.left.min(x as i32);
+            r.top = r.top.min(y as i32);
+            r.right = r.right.max(x as i32 + 1);
+            r.bottom = r.bottom.max(y as i32 + 1);
+        }
+        self.input_at = (r.left, r.top);
+        let (x, y, w, h) = (self.origin.0 + r.left, self.origin.1 + r.top, r.right - r.left, r.bottom - r.top);
         unsafe {
-            let _ = SetWindowPos(self.input, Some(HWND_TOPMOST), x, y, w as i32, h as i32, SWP_NOACTIVATE);
+            let _ = SetWindowPos(self.input, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
         }
     }
 
@@ -1828,8 +1877,17 @@ impl App {
             self.ui.focus = None;
             self.timer(T_TRIM, 2000);
         }
+        self.watch_fingers(open);
         self.page_shown();
         self.retarget();
+    }
+
+    /// Otvorená karta chce vedieť, kedy sa prsty položia na touchpad. Bez touchpadu nič nepríde.
+    fn watch_fingers(&self, on: bool) {
+        // Stránka 0x0D, použitie 5 je v norme HID presný touchpad.
+        let (flags, target) = if on { (RIDEV_INPUTSINK, self.view) } else { (RIDEV_REMOVE, HWND::default()) };
+        let pad = RAWINPUTDEVICE { usUsagePage: 0x0d, usUsage: 5, dwFlags: flags, hwndTarget: target };
+        unsafe { _ = RegisterRawInputDevices(&[pad], size_of::<RAWINPUTDEVICE>() as u32) };
     }
 
     /// Hlasitosť môže zmeniť aj klávesnica, preto sa pri otvorenej karte občas prečíta.
@@ -1848,15 +1906,31 @@ impl App {
         if self.page == page {
             return;
         }
+        let old = self.page;
+        // O koľko je doterajšia strana ešte mimo svojho miesta, nová na ňu nadviaže bez skoku.
+        let off = self.leaving.map_or(0.0, |l| (1.0 - self.page_in.x) * l.dir);
+        let scroll_max = self.scroll_max();
         self.page = page;
+        if self.open && old != Page::Alert && page != Page::Alert {
+            let dir = if page.order() > old.order() { 1.0 } else { -1.0 };
+            self.leaving = Some(card::Leaving { page: old, scroll: self.scroll.x, scroll_max, dir });
+            (self.page_in.x, self.page_in.target) = (-dir * off, 1.0);
+        } else {
+            self.fade_in();
+        }
         self.scroll.snap(0.0);
         if let Page::Tab(i) = page {
             self.dot.target = card::tab_x(i);
         }
-        self.page_in.snap(0.0);
-        self.page_in.target = 1.0;
         self.page_shown();
         self.retarget();
+    }
+
+    /// Obsah sa iba rozsvieti na mieste.
+    fn fade_in(&mut self) {
+        self.leaving = None;
+        self.page_in.snap(0.0);
+        self.page_in.target = 1.0;
     }
 
     // --- Kreslenie ---
@@ -1871,7 +1945,7 @@ impl App {
 
     fn busy(&mut self) -> bool {
         let win = self.win.as_ref().is_some_and(|w| w.dirty) || self.desk.iter().any(|t| t.dirty);
-        let win = win || self.bar.as_ref().is_some_and(|b| b.dirty);
+        let win = win || self.bar.as_ref().is_some_and(|b| b.busy());
         win || (!self.hidden && (self.dirty || self.springs().iter().any(|s| s.moving())))
     }
 
@@ -1906,8 +1980,11 @@ impl App {
         }
         let r = self.render_desk();
         self.check(r);
+        if let Some(b) = &mut self.bar {
+            b.step(dt, still);
+        }
         if let Some(b) = self.bar.as_mut().filter(|b| b.dirty) {
-            let r = b.render(&self.g, &THEMES[self.settings.theme], self.sys.battery);
+            let r = b.render(&self.g, &self.settings.theme(), self.sys.battery);
             self.check(r);
         }
         let r = self.render_settings();
@@ -1942,7 +2019,8 @@ impl App {
         self.track = None;
         self.thumbs.clear();
         self.desk.clear();
-        self.g = Gfx::new()?;
+        self.g = Gfx::new(self.settings.theme().glass)?;
+        self.surf.detach();
         self.surf = Surface::new(&self.g, self.view, 8, 8)?;
         if let Some(b) = &mut self.bar {
             b.new_graphics(&self.g)?;
@@ -1950,6 +2028,10 @@ impl App {
         self.refresh_bar();
         if let Some(w) = self.win.take() {
             unsafe { DestroyWindow(w.hwnd)? };
+            self.open_settings()?;
+            if let Some(new) = &mut self.win {
+                (new.section, new.part) = (w.section, w.part);
+            }
         }
         self.stop(T_RECOVER);
         // Pod appkou na celej obrazovke ostane skrytý.
@@ -1961,7 +2043,7 @@ impl App {
     }
 
     fn render(&mut self) -> Result<()> {
-        let th = &THEMES[self.settings.theme];
+        let th = &self.settings.theme();
         let (rk, ok) = (self.rest_k(), self.open_k());
         let o = self.o.x.clamp(0.0, 1.0);
         let (w, h, r) = (self.w.x, self.h.x, self.r.x);
@@ -1970,7 +2052,14 @@ impl App {
         let (l, t) = self.spot(w, h);
         let shoulder = (9.0 * rk) * (1.0 - o) + (14.0 * ok) * o;
         let time = self.born.elapsed().as_secs_f32();
-        let fresh = self.page_in.x.clamp(0.0, 1.0);
+        let fresh = self.page_in.x;
+        // Obal ako pozadie patrí iba k hudbe, pri prechode sa rozsvieti alebo zhasne.
+        let music = |page| page == Page::Tab(0);
+        let cover_in = match self.leaving {
+            _ if music(self.page) => fresh.clamp(0.0, 1.0),
+            Some(l) if music(l.page) => (1.0 - fresh).clamp(0.0, 1.0),
+            _ => 0.0,
+        };
         let (card_w, card_h) = (self.card_width(), self.card_height());
         let now = plan::now();
         let scroll_max = self.scroll_max();
@@ -1986,7 +2075,8 @@ impl App {
         }
 
         let bounds = rect(l, t, w, h);
-        let geo = self.g.path(&shape(bounds, r, shoulder, edge), true)?;
+        let outline = shape(bounds, r, shoulder, edge);
+        let geo = self.g.path(&outline, true)?;
         let (sx, sy) = if side { (0.0, shoulder) } else { (shoulder, 0.0) };
         let all = rect(l - sx, t - sy, w + 2.0 * sx, h + 2.0 * sy);
         let p = self.surf.begin(&self.g);
@@ -1995,17 +2085,18 @@ impl App {
             if let Some(gl) = &mut self.glass {
                 glass_ok = gl.draw(&p, bounds, r.min(h / 2.0).min(w / 2.0), edge, rk);
                 // Stmavenie drží biely text čitateľný aj na bielom pozadí.
-                p.fill(all, 0.0, fade(th.bg, 0.66));
+                p.fill(all, 0.0, fade(th.bg, 0.66 * th.alpha));
             } else {
-                p.fill(all, 0.0, th.bg);
+                p.fill(all, 0.0, fade(th.bg, th.alpha));
             }
             if th.cover
-                && self.page == Page::Tab(0)
+                && cover_in > 0.0
                 && let Some((_, cover)) = self.track.as_ref().and_then(|t| t.art.as_ref())
             {
-                p.image(cover, all, smooth(0.3, 1.0, o) * fresh);
+                p.backdrop(cover, all, smooth(0.3, 1.0, o) * cover_in * th.alpha);
             }
 
+            p.wear(Some(th));
             let rest = 1.0 - smooth(0.0, 0.3, o);
             if rest > 0.0 {
                 let call = self.call.is_some() || self.notice;
@@ -2021,7 +2112,7 @@ impl App {
                 let (rw, rh, _) = if side { card::REST_SIDE } else { card::REST };
                 let y = if side { t + (h - rh * rk) / 2.0 } else { t };
                 p.place(l + (w - rw * rk) / 2.0, y, rk);
-                card::rest(&p, side, self.track.as_ref(), live, dot, th, time);
+                card::rest(&p, side, self.track.as_ref(), live, dot, self.sys.battery, th, time);
             }
             self.ui.hits.clear();
             let full = smooth(0.45, 0.95, o);
@@ -2045,15 +2136,16 @@ impl App {
                             [line(at.and_then(|i| i.checked_sub(1))), line(at), line(Some(at.map_or(0, |i| i + 1)))];
                         Lyric { lines, t: t.pos - at.map_or(0.0, |i| l.lines[i].0) }
                     });
-                let v = View {
+                let mut v = View {
                     page: self.page,
-                    theme: self.settings.theme,
+                    theme: th,
                     track: self.track.as_ref(),
                     dot: self.dot.x,
                     phase: if self.still { 0.0 } else { time * 2.2 },
                     lyric,
                     scrub: self.drag.filter(|d| d.0 == Action::Seek).map(|d| d.1),
                     height: card_h,
+                    leaving: self.leaving,
                     desk: Some(pages::Desk {
                         clips: &self.clips.items,
                         filter: self.filter,
@@ -2118,12 +2210,19 @@ impl App {
                         recording,
                     }),
                 };
-                card::draw(&p, &mut self.ui, &v, fresh);
+                card::draw(&p, &mut self.ui, &mut v, fresh);
             }
             p.alpha.set(1.0);
         });
         p.place(0.0, 0.0, 1.0);
-        if self.glass.is_some() {
+        if let Some((c, width)) = th.edge {
+            // Notch pri okraji obrazovky čiaru nemá, vychádza z neho.
+            let line = if edge.is_some() { &outline[..outline.len() - 1] } else { &outline[..] };
+            let line = self.g.path(line, false)?;
+            if width > 0.0 {
+                unsafe { p.dc.DrawGeometry(&line, p.ink(c), width * self.dpi, None) };
+            }
+        } else if self.glass.is_some() {
             glass_ok = glass_ok.and(p.rim(&geo, bounds, 1.5 * self.dpi));
         } else {
             unsafe { p.dc.DrawGeometry(&geo, p.ink(fade(WHITE, 0.1)), self.dpi.max(1.0), None) };
@@ -2148,6 +2247,7 @@ impl App {
         let st = settings_ui::State {
             settings: &self.settings,
             section: win.section,
+            part: win.part,
             autostart: settings::autostart(),
             sample: win.sample.as_ref(),
             previews: &win.previews,
@@ -2179,7 +2279,34 @@ impl App {
                     w.section = i;
                 }
             }
-            Action::SetTheme(i) => self.settings.theme = i,
+            Action::SetTheme(i) => {
+                self.settings.theme = i;
+                self.settings.look.on = false;
+            }
+            Action::Language(i) => {
+                self.settings.language = i;
+                lang::set(i);
+                if let Some(w) = &self.win {
+                    let _ =
+                        unsafe { SetWindowTextW(w.hwnd, &windows::core::HSTRING::from(tr("Ostro – nastavenia"))) };
+                }
+            }
+            Action::Look => {
+                let s = &mut self.settings;
+                if s.look == Settings::default().look {
+                    s.look = Look::of(&THEMES[s.theme]);
+                }
+                s.look.on = !s.look.on;
+            }
+            Action::LookReset => self.settings.look = Look { on: true, ..Look::of(&THEMES[self.settings.theme]) },
+            Action::LookCover => self.settings.look.cover = !self.settings.look.cover,
+            Action::LookProgress(i) => self.settings.look.progress = i,
+            Action::LookPart(i) => {
+                if let Some(w) = &mut self.win {
+                    w.part = i;
+                }
+            }
+            Action::LookTone(_) | Action::LookEdge | Action::LookRound | Action::LookAlpha => {}
             Action::Shape(notch) => self.settings.notch = notch,
             Action::Motion(m) => self.settings.motion = [Motion::Fluid, Motion::Balanced, Motion::Saver][m as usize],
             Action::Autostart => settings::set_autostart(!settings::autostart()),
@@ -2258,9 +2385,7 @@ impl App {
             }
             Action::AppPin(i) => {
                 let r = self.apps.toggle_pin(i);
-                self.stored(r);
-                self.tell_deck();
-                self.refresh_bar();
+                self.pins_changed(r);
             }
             Action::Day(i) => self.show_day(i),
             Action::Notes => {
@@ -2288,7 +2413,7 @@ impl App {
                 let d = plan::read(&self.draft, plan::now());
                 // Nový čas nahradí starý, opakovanie sa iba pridá.
                 let old = if i < 4 { d.text.as_str() } else { self.draft.trim() };
-                self.draft = format!("{old} {}", day::CHIPS[i]).trim_start().into();
+                self.draft = format!("{old} {}", tr(day::CHIPS[i])).trim_start().into();
                 self.start_typing();
             }
             Action::RemindAdd => self.add_reminder(),
@@ -2464,7 +2589,15 @@ impl App {
                 self.settings.taskbar = !self.settings.taskbar;
                 self.sync_bar();
             }
-            Action::Bar(_) => {}
+            Action::DockHide => {
+                self.settings.dock.hide = !self.settings.dock.hide;
+                self.place_bar();
+            }
+            Action::DockDots => {
+                self.settings.dock.dots = !self.settings.dock.dots;
+                self.place_bar();
+            }
+            Action::DockSize | Action::DockZoom | Action::Bar(_) => {}
             Action::WebBack | Action::WebReload | Action::WebPin | Action::WebBrowser => {}
         }
         if self.settings != old {
@@ -2608,7 +2741,9 @@ impl App {
 
     fn changed(&mut self, only_theme: bool) {
         if only_theme {
-            self.start_glass()
+            self.start_glass();
+            // Vzhľad mení aj zaoblenie.
+            self.retarget()
         } else {
             self.layout()
         }
@@ -2616,11 +2751,15 @@ impl App {
         if let Some(w) = &mut self.win {
             w.dirty = true;
         }
+        // Sklo a ostatné témy kreslí iné zariadenie. Až z časovača, okno nastavení práve spracúva klik.
+        if self.settings.theme().glass != self.g.glass {
+            self.timer(T_RECOVER, 1);
+        }
     }
 
     fn save(&self) {
         if let Err(e) = self.settings.save() {
-            let text = windows::core::HSTRING::from(format!("Nastavenia sa nepodarilo uložiť: {e}"));
+            let text = windows::core::HSTRING::from(lang::tf("Nastavenia sa nepodarilo uložiť: {}", &[&e]));
             unsafe { MessageBoxW(None, &text, w!("Ostro"), MB_ICONWARNING) };
         }
     }
@@ -2644,7 +2783,7 @@ impl App {
             let hwnd = CreateWindowExW(
                 WS_EX_NOREDIRECTIONBITMAP,
                 w!("OstroSettings"),
-                w!("Ostro – nastavenia"),
+                &windows::core::HSTRING::from(tr("Ostro – nastavenia")),
                 style,
                 (m.left + m.right - w) / 2,
                 (m.top + m.bottom - h) / 2,
@@ -2668,6 +2807,7 @@ impl App {
                 sample,
                 previews,
                 section: 1,
+                part: 0,
                 k,
                 drag: None,
                 dirty: true,
@@ -2693,7 +2833,7 @@ impl App {
             return self.desk_message(i, msg, wp, lp);
         }
         if self.bar.as_ref().is_some_and(|b| b.owns(hwnd)) {
-            return self.bar_message(msg, lp);
+            return self.bar_message(hwnd, msg, wp, lp);
         }
         if msg == self.shell_hook {
             if self.bar.as_mut().is_some_and(|b| b.shell(wp.0 as u32, lp.0)) {
@@ -2712,6 +2852,11 @@ impl App {
             return Some(0);
         }
         match msg {
+            WM_INPUT => {
+                self.swipe.touch(unsafe { GetMessageTime() } as u32);
+                // Správu musí upratať Windows.
+                return None;
+            }
             MSG_TRAY if lp.0 as u32 & 0xffff == WM_LBUTTONUP => self.act(Action::OpenSettings),
             MSG_SETTINGS => self.act(Action::OpenSettings),
             // Pýta si to inštalátor, než vymení súbor.
@@ -2803,6 +2948,7 @@ impl App {
                 self.sys.read_battery();
                 self.redraw_desk();
                 self.redraw_bar();
+                self.wake();
                 return Some(1);
             }
             WM_HOTKEY if wp.0 == 2 => self.toggle_web(),
@@ -2811,7 +2957,13 @@ impl App {
             WM_DISPLAYCHANGE | WM_DPICHANGED => unsafe {
                 _ = PostMessageW(Some(self.view), MSG_LAYOUT, WPARAM(0), LPARAM(0));
             },
-            WM_SETTINGCHANGE => self.read_motion(),
+            WM_SETTINGCHANGE => {
+                self.read_motion();
+                if wp.0 as u32 == SPI_SETWORKAREA.0 && self.bar.is_some() {
+                    // Staré Ostro mohlo pri skončení vrátiť panel Windows až po štarte nového.
+                    taskbar::free_space();
+                }
+            }
             WM_TIMECHANGE => {
                 self.clock_timer();
                 self.ring();
@@ -2827,9 +2979,7 @@ impl App {
                     self.sys.read_battery();
                     self.redraw_desk();
                     self.redraw_bar();
-                    if (!self.open && !self.playing()) || matches!(self.page, Page::Tab(BELL | WIDGETS)) {
-                        self.wake();
-                    }
+                    self.wake();
                 }
                 T_STATS => {
                     self.sys.read();
@@ -2856,6 +3006,17 @@ impl App {
                 T_OBS => self.watch_obs(),
                 T_AGENTS => self.watch_agents(),
                 T_GAME => self.watch_game(),
+                taskbar::T_PEEK => {
+                    if let Some(b) = &mut self.bar {
+                        let r = b.peek(&self.g);
+                        self.check(r);
+                    }
+                }
+                taskbar::T_BIG => {
+                    if let Some(b) = &mut self.bar {
+                        b.show_big();
+                    }
+                }
                 T_PANEL => {
                     self.stop(T_PANEL);
                     self.refresh_bar();
@@ -2897,7 +3058,7 @@ impl App {
                         self.frame();
                     }
                 }
-                T_RECOVER => _ = self.recover(),
+                T_RECOVER => _ = self.recover().inspect_err(|e| eprintln!("obnova grafiky zlyhala: {e:?}")),
                 _ => return None,
             },
             _ => return None,
@@ -2915,7 +3076,7 @@ impl App {
             let _ = ShowWindow(self.view, show);
             let _ = ShowWindow(self.input, show);
         }
-        if let Some(b) = &self.bar {
+        if let Some(b) = &mut self.bar {
             b.show(!hidden);
         }
         self.ui.mouse = None;
@@ -2947,7 +3108,7 @@ impl App {
                 }
             }
         } else if let Some(s) = &mut self.strip {
-            let r = s.tick(&self.g, &THEMES[self.settings.theme]);
+            let r = s.tick(&self.g, &self.settings.theme());
             self.check(r);
         }
         // Nad videom stačí pozerať sa zriedkavejšie, či ho nevystriedala hra.
@@ -2990,7 +3151,13 @@ impl App {
                         self.timer(T_OPEN, 110);
                     }
                 }
+                // Zmena okna pošle správu aj bez pohybu myši.
+                let moved = self.ui.mouse != Some(m);
                 self.ui.mouse = Some(m);
+                if self.held && moved {
+                    self.held = false;
+                    self.place_input();
+                }
                 if before != over(&self.ui, self.ui.mouse) {
                     self.wake();
                 }
@@ -3017,7 +3184,21 @@ impl App {
                     .map(|h| (h.a, m))
                     .filter(|p| self.open && matches!(p.0, Action::ShelfItem(_) | Action::ShelfAll));
             }
-            WM_MOUSEWHEEL | WM_MOUSEHWHEEL if self.open => {
+            WM_MOUSEHWHEEL if self.open && self.drag.is_none() => {
+                let at = match self.page {
+                    Page::Tab(i) => i,
+                    Page::Themes => 0,
+                    Page::Alert => return Some(0),
+                };
+                let n = self.swipe.feed((wp.0 >> 16) as i16 as f32, unsafe { GetMessageTime() } as u32);
+                let to = at.saturating_add_signed(n).min(card::TABS.len() - 1);
+                if to != at {
+                    self.held = true;
+                    self.act(Action::Tab(to));
+                }
+            }
+            WM_MOUSEWHEEL if self.open => {
+                self.swipe.vertical(unsafe { GetMessageTime() } as u32);
                 let turn = (wp.0 >> 16) as i16 as f32 / 120.0;
                 let step = match self.page {
                     Page::Tab(APPS | WEB) => panels::APPS_STEP,
@@ -3025,7 +3206,7 @@ impl App {
                     Page::Tab(AGENTS) => agents::WHEEL,
                     _ => 184.0,
                 };
-                self.scroll_by(if msg == WM_MOUSEWHEEL { -turn } else { turn } * step);
+                self.scroll_by(-turn * step);
             }
             WM_LBUTTONUP if self.drag.is_some() => {
                 unsafe { _ = ReleaseCapture() };
@@ -3061,6 +3242,7 @@ impl App {
             WM_CLOSE => {
                 let w = self.win.take()?;
                 unsafe { _ = DestroyWindow(w.hwnd) };
+                self.timer(T_TRIM, 2000);
             }
             WM_DPICHANGED => {
                 win.k = (wp.0 & 0xffff) as f32 / 96.0;
@@ -3095,7 +3277,7 @@ impl App {
                 win.ui.focus = None;
                 win.dirty = true;
                 match win.ui.under(m).map(|h| h.a) {
-                    Some(a @ (Action::Size | Action::OpenSize)) => {
+                    Some(a) if settings_ui::range(a).is_some() => {
                         win.drag = Some(a);
                         unsafe { SetCapture(win.hwnd) };
                         self.slide(a, Some(m.0), 0.0);
@@ -3125,8 +3307,8 @@ impl App {
                         };
                         win.ui.focus = win.ui.hits.get(next).map(|h| h.a);
                     }
-                    (VK_LEFT | VK_RIGHT, Some(a @ (Action::Size | Action::OpenSize))) => {
-                        self.slide(a, None, if key == VK_LEFT { -0.05 } else { 0.05 });
+                    (VK_LEFT | VK_RIGHT, Some(a)) if settings_ui::range(a).is_some() => {
+                        self.slide(a, None, if key == VK_LEFT { -1.0 } else { 1.0 });
                         self.save();
                     }
                     (VK_RETURN | VK_SPACE, Some(a)) => self.act(a),
@@ -3138,18 +3320,37 @@ impl App {
         Some(0)
     }
 
-    /// Posuvník: buď na polohu myši, alebo o krok z klávesnice.
+    /// Posuvník: buď na polohu myši, alebo o `step` krokov z klávesnice.
     fn slide(&mut self, a: Action, x: Option<f32>, step: f32) {
         let Some(win) = &self.win else { return };
         let Some(hit) = win.ui.hits.iter().find(|h| h.a == a) else { return };
-        let now = if a == Action::Size { &mut self.settings.size } else { &mut self.settings.open_size };
+        let Some(range) = settings_ui::range(a) else { return };
+        let s = &mut self.settings;
+        let now = match a {
+            Action::DockSize => &mut s.dock.size,
+            Action::DockZoom => &mut s.dock.zoom,
+            Action::LookTone(i) => &mut s.look.colors[win.part][i],
+            Action::LookEdge => &mut s.look.edge,
+            Action::LookRound => &mut s.look.round,
+            Action::LookAlpha => &mut s.look.alpha,
+            Action::Size => &mut s.size,
+            _ => &mut s.open_size,
+        };
         let v = match x {
-            Some(x) => settings_ui::slider_value(&hit.r, x),
-            None => (*now + step).clamp(settings::SIZE.0, settings::SIZE.1),
+            Some(x) => settings_ui::slider_value(&hit.r, x, range),
+            None => (*now + step * range.2).clamp(range.0, range.1),
         };
         if v != *now {
             *now = v;
-            self.changed(false);
+            match a {
+                Action::DockSize | Action::DockZoom => self.place_bar(),
+                Action::Size | Action::OpenSize => self.changed(false),
+                _ => {
+                    self.retarget();
+                    self.redraw_desk();
+                    self.redraw_bar();
+                }
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ use crate::card::{Action, Ui, W, focus_ring};
 use crate::files::Thumbs;
 use crate::gfx::*;
 use crate::icons;
+use crate::lang::tr;
 use crate::pages::small;
 use crate::panels::{PER_PAGE, cell, field, spot};
 use crate::settings;
@@ -176,18 +177,18 @@ pub fn height(n: usize) -> f32 {
 
 pub fn page(p: &Painter, ui: &mut Ui, d: &Page, thumbs: &Thumbs, scroll: f32, typing: bool) {
     let r = rect(33.0, 46.0, 340.0, 34.0);
-    field(p, ui, r, icons::SEARCH, "Adresa alebo hľadanie", d.address, typing, 0.0, Action::Address);
+    field(p, ui, r, icons::SEARCH, tr("Adresa alebo hľadanie"), d.address, typing, 0.0, Action::Address);
     let r = rect(W - 173.0, 46.0, 140.0, 34.0);
     if d.open {
         let hot = ui.hot(r, Action::WebClose);
         p.fill(r, 17.0, fade(WHITE, if hot { 0.22 } else { 0.13 }));
-        p.text("Zavrieť panel", r, Font::Semibold, 13.5, Align::Center, WHITE);
+        p.text(tr("Zavrieť panel"), r, Font::Semibold, 13.5, Align::Center, WHITE);
         focus_ring(p, ui, r, 17.0, Action::WebClose);
     } else if d.hotkey {
-        p.text("Panel: Ctrl+Alt+T", r, Font::Regular, 13.0, Align::Right, fade(WHITE, 0.5));
+        p.text(tr("Panel: Ctrl+Alt+T"), r, Font::Regular, 13.0, Align::Right, fade(WHITE, 0.5));
     }
     if d.sites.is_empty() {
-        let text = "Otvor stránku a pripni ju špendlíkom v paneli.\nPotom ju nájdeš tu.";
+        let text = tr("Otvor stránku a pripni ju špendlíkom v paneli.\nPotom ju nájdeš tu.");
         p.text(text, rect(33.0, 106.0, W - 66.0, 50.0), Font::Regular, 15.0, Align::Center, fade(WHITE, 0.6));
     }
     for (n, s) in d.sites.iter().enumerate() {

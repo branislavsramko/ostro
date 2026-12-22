@@ -23,6 +23,8 @@ pub const CLOSE: &str = "M 6 6 L 18 18 M 18 6 L 6 18";
 pub const CHECK: &str = "M 5 12.6 L 10 17.4 L 19 7.4";
 pub const LEFT: &str = "M 14.5 5 L 7.5 12 L 14.5 19";
 pub const RIGHT: &str = "M 9.5 5 L 16.5 12 L 9.5 19";
+pub const UP: &str = "M 5 15.5 L 12 8.5 L 19 15.5";
+pub const DOWN: &str = "M 5 8.5 L 12 15.5 L 19 8.5";
 pub const TEXT: &str = "M 4 6 L 20 6 M 4 12 L 20 12 M 4 18 L 13 18";
 pub const LINK: &str = "M 10 14 C 12 16 14.5 15.8 16.2 14.2 L 19 11.4 C 23 6.8 17 1.4 12.8 5 L 11.4 6.4 M 14 10 C 12 8 9.5 8.2 7.8 9.8 L 5 12.6 C 1 17.2 7 22.6 11.2 19 L 12.6 17.6";
 pub const IMAGE: &str = "R 3 4 18 16 3 O 8.5 9.5 1.6 M 4 17.5 L 9.5 13 L 13 16 L 16.5 12 L 20.4 16";
@@ -47,6 +49,7 @@ pub const SNOW: &str = "M 7 15 C 1.6 15 1.4 7.6 6 7.4 C 6.4 0.40000000000000036 
 pub const STORM: &str = "M 7 15 C 1.6 15 1.4 7.6 6 7.4 C 6.4 0.40000000000000036 14.6 -1 16 5.199999999999999 C 21.8 4.800000000000001 22.4 15 17.4 15 Z M 12.8 13.4 L 9.8 17.8 L 13.6 17.8 L 11 22";
 pub const FOG: &str = "M 4 7 L 16 7 M 8 11 L 20.5 11 M 3.5 15 L 15 15 M 7 19 L 18 19";
 pub const DESKTOP: &str = "R 3 4 18 12.6 2.4 M 12 16.6 L 12 20.4 M 8 20.4 L 16 20.4";
+pub const DOCK: &str = "R 3 4 18 16 2.6 M 7.6 16.2 L 16.4 16.2";
 pub const SEARCH: &str = "O 10.6 10.6 6.4 M 15.4 15.4 L 20.4 20.4";
 pub const RELOAD: &str = "A 12 12 7.6 -40 270 M 18.4 3.6 L 18.2 7.6 L 14.2 7.4";
 pub const OPEN: &str = "M 13.6 4.4 L 19.6 4.4 L 19.6 10.4 M 19.6 4.4 L 11 13 M 10 5 L 6.6 5 C 5.4 5 4.4 6 4.4 7.2 L 4.4 17.4 C 4.4 18.6 5.4 19.6 6.6 19.6 L 16.8 19.6 C 18 19.6 19 18.6 19 17.4 L 19 14";
@@ -131,7 +134,7 @@ mod tests {
             MUSIC, GLOBE, BELL, RELOAD, OPEN, RECORD, FOLDER, CLIPBOARD, GRID, SLIDERS, DOTS, HEADSET, GEAR, PALETTE,
             SPEAKER, INFO, PREV, NEXT, PLAY, PAUSE, HEART, PIN, TRASH, CLOSE, CHECK, LEFT, RIGHT, TEXT, LINK, IMAGE,
             PAGE, SHEET, FOLD, WIFI, BLUETOOTH, SUN, NIGHT, MOON, LEAF, GAUGE, BOLT, MIC, MIC_OFF, SEARCH, TARGET, CUP,
-            CLOUD, RAIN, SNOW, STORM, FOG, DESKTOP, PHONE, BOT,
+            CLOUD, RAIN, SNOW, STORM, FOG, DESKTOP, PHONE, BOT, UP, DOWN,
         ] {
             let segs = parse(p);
             assert!(matches!(segs[0], Seg::Move(..)));

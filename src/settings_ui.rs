@@ -3,9 +3,10 @@
 use crate::card::{self, Action, Page, Track, Ui, View};
 use crate::gfx::*;
 use crate::icons;
+use crate::lang::{self, LANGS, tf, tr};
 use crate::links::{self, AGENTS, Status};
 use crate::phone;
-use crate::settings::{Edge, Motion, SIZE, Settings};
+use crate::settings::{ALPHA, DOCK_SIZE, DOCK_ZOOM, EDGE, Edge, Motion, PARTS, PROGRESS, ROUND, SIZE, Settings};
 use crate::theme::*;
 use crate::wallpaper::{KINDS, VIDEO};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
@@ -18,6 +19,8 @@ const SIDE: f32 = 200.0;
 pub struct State<'a> {
     pub settings: &'a Settings,
     pub section: usize,
+    /// Farba, ktorá sa práve upravuje, poradie v `PARTS`.
+    pub part: usize,
     pub autostart: bool,
     pub sample: Option<&'a Track>,
     pub k: f32,
@@ -36,12 +39,14 @@ pub fn draw(p: &Painter, ui: &mut Ui, s: &State) {
     p.fill(rect(0.0, 0.0, W, H), 0.0, BG);
     p.fill(rect(0.0, 0.0, SIDE, H), 0.0, rgb(0x111113));
     for (i, (icon, name)) in [
-        (icons::SLIDERS, "Všeobecné"),
-        (icons::PALETTE, "Vzhľad"),
-        (icons::DESKTOP, "Plocha"),
-        (icons::PHONE, "Mobil"),
-        (icons::BOT, "Agenti"),
-        (icons::INFO, "O appke"),
+        (icons::SLIDERS, tr("Všeobecné")),
+        (icons::PALETTE, tr("Vzhľad")),
+        (icons::RECORD, tr("Farby a okraj")),
+        (icons::DESKTOP, tr("Plocha")),
+        (icons::DOCK, tr("Dock")),
+        (icons::PHONE, tr("Mobil")),
+        (icons::BOT, tr("Agenti")),
+        (icons::INFO, tr("O appke")),
     ]
     .into_iter()
     .enumerate()
@@ -77,15 +82,17 @@ pub fn draw(p: &Painter, ui: &mut Ui, s: &State) {
     match s.section {
         0 => general(p, ui, s),
         1 => look(p, ui, s),
-        2 => desktop(p, ui, s),
-        3 => mobile(p, ui, s),
+        2 => colors(p, ui, s),
+        3 => desktop(p, ui, s),
+        4 => dock(p, ui, s),
+        5 => mobile(p, ui, s),
         AGENTS_AT => agents(p, ui, s),
         _ => about(p),
     }
 }
 
 /// Poradie sekcie s agentmi.
-pub const AGENTS_AT: usize = 4;
+pub const AGENTS_AT: usize = 6;
 const X: f32 = SIDE + 32.0;
 const CW: f32 = W - SIDE - 64.0;
 
@@ -99,32 +106,36 @@ fn row(p: &Painter, y: f32, name: &str, hint: &str) {
 }
 
 fn general(p: &Painter, ui: &mut Ui, s: &State) {
-    heading(p, "Všeobecné", 20.0);
-    row(p, 76.0, "Spúšťať s Windows", "Ostrov sa zobrazí hneď po prihlásení.");
+    heading(p, tr("Všeobecné"), 20.0);
+    row(p, 76.0, tr("Spúšťať s Windows"), tr("Ostrov sa zobrazí hneď po prihlásení."));
     switch(p, ui, 82.0, s.autostart, Action::Autostart);
     p.fill(rect(X, 130.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 146.0, "Texty piesní", "Názov skladby a interpret sa pošlú službe lrclib.net.");
+    row(p, 146.0, tr("Texty piesní"), tr("Názov skladby a interpret sa pošlú službe lrclib.net."));
     switch(p, ui, 152.0, s.settings.lyrics, Action::Lyrics);
     p.fill(rect(X, 200.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 216.0, "História schránky", "Ostáva v tomto PC. Po ukončení ostane iba pripnuté.");
+    row(p, 216.0, tr("História schránky"), tr("Ostáva v tomto PC. Po ukončení ostane iba pripnuté."));
     switch(p, ui, 222.0, s.settings.clipboard, Action::KeepClips);
     p.fill(rect(X, 270.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 286.0, "Notifikácie", "Číta ich z Windows, ostávajú v tomto PC.");
+    row(p, 286.0, tr("Notifikácie"), tr("Číta ich z Windows, ostávajú v tomto PC."));
     switch(p, ui, 292.0, s.settings.notes, Action::Notes);
     p.fill(rect(X, 340.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 356.0, "Appky na celú obrazovku", "Pri hre alebo videu sa ostrov sám skryje.");
+    row(p, 356.0, tr("Appky na celú obrazovku"), tr("Pri hre alebo videu sa ostrov sám skryje."));
     p.fill(rect(X, 410.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 426.0, "Herný pás", "FPS, CPU, GPU a RAM hore nad hrou.");
+    row(p, 426.0, tr("Herný pás"), tr("FPS, CPU, GPU a RAM hore nad hrou."));
     segments(
         p,
         ui,
         429.0,
-        &[("Vypnutý", Action::Game(0)), ("Pri hrách", Action::Game(1)), ("Vždy", Action::Game(2))],
+        &[(tr("Vypnutý"), Action::Game(0)), (tr("Pri hrách"), Action::Game(1)), (tr("Vždy"), Action::Game(2))],
         s.settings.game as usize,
     );
-    let more = "Vždy znamená aj nad videom a nad hrou, ktorú Windows nepozná. Hra musí bežať v okne bez okrajov, \
-                vo výhradnom režime celej obrazovky pás nevidno. FPS nemusia ísť pri hrách s ochranou proti podvádzaniu.";
+    let more = tr("Vždy znamená aj nad videom a nad hrou, ktorú Windows nepozná. Hra musí bežať v okne bez okrajov, \
+                vo výhradnom režime celej obrazovky pás nevidno. FPS nemusia ísť pri hrách s ochranou proti podvádzaniu.");
     p.text(more, rect(X, 474.0, CW, 54.0), Font::Regular, 12.5, Align::Left, fade(WHITE, 0.55));
+    p.fill(rect(X, 540.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+    p.text(tr("Jazyk"), rect(X, 554.0, 260.0, 20.0), Font::Semibold, 14.5, Align::Left, WHITE);
+    let all: Vec<_> = LANGS.iter().enumerate().map(|(i, l)| (l.1, Action::Language(i))).collect();
+    segments(p, ui, 586.0, &all, s.settings.language);
 }
 
 fn switch(p: &Painter, ui: &mut Ui, y: f32, on: bool, a: Action) {
@@ -135,29 +146,30 @@ fn switch(p: &Painter, ui: &mut Ui, y: f32, on: bool, a: Action) {
     card::focus_ring(p, ui, rect(r.left - 4.0, r.top - 4.0, 54.0, 34.0), 17.0, a);
 }
 
-fn look(p: &Painter, ui: &mut Ui, s: &State) {
-    // Živý náhľad: tá istá karta, aká sa kreslí na ostrove.
+/// Živý náhľad: tá istá karta, aká sa kreslí na ostrove.
+fn preview(p: &Painter, s: &State) {
     let box_ = rect(X, 20.0, CW, 172.0);
     p.fill(box_, 18.0, rgb(0x35506b));
     p.circle(X + 70.0, 128.0, 48.0, rgb(0x5c7f8f));
     p.circle(X + CW - 90.0, 92.0, 62.0, rgb(0x8a6f86));
-    let th = &THEMES[s.settings.theme];
+    let th = &s.settings.theme();
     let k = 0.66;
     let (w, h) = (card::W * k, 225.0 * k);
     let (l, t) = (X + (CW - w) / 2.0, if s.settings.notch { 20.0 } else { 30.0 });
-    let geo = p.g.path(&crate::shape(rect(l, t, w, h), 33.0, 9.0, s.settings.notch.then_some(Edge::Top)), true);
-    if let (Ok(geo), Some(track)) = (geo, s.sample) {
+    let mut outline = crate::shape(rect(l, t, w, h), 33.0 * th.round, 9.0, s.settings.notch.then_some(Edge::Top));
+    if let (Ok(geo), Some(track)) = (p.g.path(&outline, true), s.sample) {
         p.clip(&geo, || {
-            p.fill(rect(l - 20.0, t, w + 40.0, h), 0.0, if th.glass { fade(th.bg, 0.55) } else { th.bg });
+            p.fill(rect(l - 20.0, t, w + 40.0, h), 0.0, fade(th.bg, th.alpha * if th.glass { 0.55 } else { 1.0 }));
             if th.cover
                 && let Some((_, cover)) = &track.art
             {
-                p.image(cover, rect(l - 12.0, t, w + 24.0, h), 1.0);
+                p.backdrop(cover, rect(l - 12.0, t, w + 24.0, h), th.alpha);
             }
             p.place(l * s.k, t * s.k, k * s.k);
-            let v = View {
+            p.wear(Some(th));
+            let mut v = View {
                 page: Page::Tab(0),
-                theme: s.settings.theme,
+                theme: th,
                 track: Some(track),
                 dot: card::tab_x(0),
                 phase: 0.0,
@@ -165,46 +177,126 @@ fn look(p: &Painter, ui: &mut Ui, s: &State) {
                 scrub: None,
                 desk: None,
                 height: 225.0,
+                leaving: None,
             };
-            card::draw(p, &mut Ui::default(), &v, 1.0);
+            card::draw(p, &mut Ui::default(), &mut v, 1.0);
+            p.wear(None);
             p.place(0.0, 0.0, s.k);
         });
+        if let Some((c, width)) = th.edge.filter(|e| e.1 > 0.0) {
+            if s.settings.notch {
+                outline.pop();
+            }
+            if let Ok(line) = p.g.path(&outline, false) {
+                unsafe { p.dc.DrawGeometry(&line, p.ink(c), width, None) };
+            }
+        }
     }
+}
 
+/// Farba, hrúbka a ostatné úpravy, ktoré prekryjú tému.
+fn colors(p: &Painter, ui: &mut Ui, s: &State) {
+    let l = &s.settings.look;
+    preview(p, s);
+    row(p, 208.0, tr("Vlastný vzhľad"), tr("Prekryje farby témy. Výber inej témy ho vypne."));
+    switch(p, ui, 214.0, l.on, Action::Look);
+    p.fill(rect(X, 260.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+    if !l.on {
+        let more = tr("Zapni ho a zmeň farbu pozadia, akcentu, textu aj okraja, hrúbku okraja, zaoblenie rohov, \
+                    priehľadnosť a priebeh skladby. Platí pre ostrov, dock, widgety, herný pás aj panel s webom. \
+                    Úpravy ostanú uložené, aj keď ho vypneš.");
+        p.text(more, rect(X, 276.0, CW, 80.0), Font::Regular, 13.5, Align::Left, fade(WHITE, 0.6));
+        return;
+    }
+    let name = |t: &str, y: f32| p.text(t, rect(X, y, 200.0, 28.0), Font::Semibold, 14.5, Align::Left, WHITE);
+    name(tr("Farba"), 275.0);
+    let parts = [0, 1, 2, 3].map(|i| (tr(PARTS[i].1), Action::LookPart(i)));
+    segments(p, ui, 272.0, &parts, s.part);
+    for (i, t) in [tr("Odtieň"), tr("Sýtosť"), tr("Jas")].into_iter().enumerate() {
+        let y = 314.0 + 32.0 * i as f32;
+        name(t, y);
+        color_slider(p, ui, y, l.colors[s.part], i);
+    }
+    p.fill(rect(X, 416.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+    for (i, (t, v, a)) in [
+        (tr("Hrúbka okraja"), l.edge, Action::LookEdge),
+        (tr("Zaoblenie rohov"), l.round, Action::LookRound),
+        (tr("Krytie pozadia"), l.alpha, Action::LookAlpha),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = 426.0 + 34.0 * i as f32;
+        name(t, y);
+        slider(p, ui, y, v, a);
+    }
+    name(tr("Priebeh skladby"), 533.0);
+    let lines = [0, 1, 2, 3].map(|i| (tr(PROGRESS[i].1), Action::LookProgress(i)));
+    segments(p, ui, 530.0, &lines, l.progress);
+    name(tr("Farby podľa obalu skladby"), 573.0);
+    switch(p, ui, 574.0, l.cover, Action::LookCover);
+    phone::button(p, ui, rect(X, 614.0, 196.0, 32.0), tr("Prevziať farby z témy"), Action::LookReset);
+}
+
+/// Posuvník jednej zložky farby. Pozadie ukazuje, čo z posunutia vznikne.
+fn color_slider(p: &Painter, ui: &mut Ui, y: f32, c: Hsv, i: usize) {
+    const N: usize = 48;
+    let a = Action::LookTone(i);
+    let (w, x) = (384.0, X + CW - 384.0);
+    ui.hot(rect(x, y, w, 28.0), a);
+    let step = w / N as f32;
+    for n in 0..N {
+        let mut shade = if i == 0 { [0.0, 0.85, 0.95] } else { c };
+        shade[i] = n as f32 / (N - 1) as f32;
+        // Presah zakryje svetlé škáry medzi dielikmi.
+        let over = if n + 1 < N { 0.6 } else { 0.0 };
+        p.fill(rect(x + step * n as f32, y + 8.0, step + over, 12.0), 0.0, from_hsv(shade));
+    }
+    p.stroke(rect(x - 0.5, y + 7.5, w + 1.0, 13.0), 2.0, 1.0, fade(WHITE, 0.25));
+    let at = x + w * c[i];
+    p.circle(at, y + 14.0, 10.0, WHITE);
+    p.circle(at, y + 14.0, 7.5, from_hsv(c));
+    card::focus_ring(p, ui, rect(x - 12.0, y, w + 24.0, 28.0), 10.0, a);
+}
+
+fn look(p: &Painter, ui: &mut Ui, s: &State) {
+    preview(p, s);
     let mut y = 212.0;
-    p.text("Téma", rect(X, y, 200.0, 20.0), Font::Semibold, 14.5, Align::Left, WHITE);
+    p.text(tr("Téma"), rect(X, y, 200.0, 20.0), Font::Semibold, 14.5, Align::Left, WHITE);
+    let th = s.settings.theme();
     let step = (CW + 10.0) / THEMES.len() as f32;
     for i in 0..THEMES.len() {
-        card::swatch(p, ui, rect(X + step * i as f32, y + 28.0, step - 10.0, 40.0), i, s.settings.theme);
+        card::swatch(p, ui, rect(X + step * i as f32, y + 28.0, step - 10.0, 40.0), i, &th);
     }
 
     y = 326.0;
-    row(p, y, "Poloha", "Na boku stojí ostrov na výšku.");
+    row(p, y, tr("Poloha"), tr("Na boku stojí ostrov na výšku."));
     let at = [Edge::Top, Edge::Left, Edge::Right];
-    let names = [("Hore", Action::Edge(at[0])), ("Vľavo", Action::Edge(at[1])), ("Vpravo", Action::Edge(at[2]))];
+    let names =
+        [(tr("Hore"), Action::Edge(at[0])), (tr("Vľavo"), Action::Edge(at[1])), (tr("Vpravo"), Action::Edge(at[2]))];
     segments(p, ui, y + 3.0, &names, at.iter().position(|e| *e == s.settings.edge).unwrap_or(0));
     y += 62.0;
-    row(p, y, "Tvar", "Notch vychádza z okraja, ostrov pláva pri ňom.");
+    row(p, y, tr("Tvar"), tr("Notch vychádza z okraja, ostrov pláva pri ňom."));
     segments(
         p,
         ui,
         y + 3.0,
-        &[("Ostrov", Action::Shape(false)), ("Notch", Action::Shape(true))],
+        &[(tr("Ostrov"), Action::Shape(false)), (tr("Notch"), Action::Shape(true))],
         s.settings.notch as usize,
     );
     y += 62.0;
-    row(p, y, "Veľkosť v pokoji", "Malý ostrov s hodinami.");
+    row(p, y, tr("Veľkosť v pokoji"), tr("Malý ostrov s hodinami."));
     slider(p, ui, y + 6.0, s.settings.size, Action::Size);
     y += 62.0;
-    row(p, y, "Veľkosť po otvorení", "Karta, text aj tlačidlá naraz.");
+    row(p, y, tr("Veľkosť po otvorení"), tr("Karta, text aj tlačidlá naraz."));
     slider(p, ui, y + 6.0, s.settings.open_size, Action::OpenSize);
     y += 62.0;
-    row(p, y, "Pohyb", "Šetrný režim kreslí najviac 30 snímok.");
+    row(p, y, tr("Pohyb"), tr("Šetrný režim kreslí najviac 30 snímok."));
     segments(
         p,
         ui,
         y + 3.0,
-        &[("Plynulý", Action::Motion(0)), ("Vyvážený", Action::Motion(1)), ("Šetrný", Action::Motion(2))],
+        &[(tr("Plynulý"), Action::Motion(0)), (tr("Vyvážený"), Action::Motion(1)), (tr("Šetrný"), Action::Motion(2))],
         match s.settings.motion {
             Motion::Fluid => 0,
             Motion::Balanced => 1,
@@ -214,8 +306,8 @@ fn look(p: &Painter, ui: &mut Ui, s: &State) {
 }
 
 fn desktop(p: &Painter, ui: &mut Ui, s: &State) {
-    heading(p, "Plocha", 20.0);
-    row(p, 76.0, "Živá tapeta", "Stojí, keď ju zakryje okno alebo je obrazovka zamknutá.");
+    heading(p, tr("Plocha"), 20.0);
+    row(p, 76.0, tr("Živá tapeta"), tr("Stojí, keď ju zakryje okno alebo je obrazovka zamknutá."));
     let step = (CW + 12.0) / 3.0;
     for (i, (_, name)) in KINDS.iter().enumerate() {
         let r = rect(X + step * (i % 3) as f32, 128.0 + 128.0 * (i / 3) as f32, step - 12.0, 92.0);
@@ -223,7 +315,7 @@ fn desktop(p: &Painter, ui: &mut Ui, s: &State) {
         let hot = ui.hot(Rect { bottom: r.bottom + 26.0, ..r }, a);
         let on = i == s.settings.wallpaper;
         match s.previews.get(i.wrapping_sub(1)) {
-            Some(b) => card::rounded_image(p, b, r, 14.0),
+            Some(b) => p.rounded_image(b, r, 14.0),
             None => {
                 p.fill(r, 14.0, fade(WHITE, 0.07));
                 let icon = if i == VIDEO { icons::PLAY } else { icons::CLOSE };
@@ -241,51 +333,69 @@ fn desktop(p: &Painter, ui: &mut Ui, s: &State) {
         p.stroke(r, 14.0, if on { 2.0 } else { 1.0 }, fade(WHITE, edge));
         card::focus_ring(p, ui, rect(r.left - 4.0, r.top - 4.0, r.right - r.left + 8.0, 100.0), 17.0, a);
         let t = rect(r.left, r.bottom + 5.0, r.right - r.left, 20.0);
-        p.text(name, t, Font::Regular, 13.0, Align::Center, fade(WHITE, if on { 1.0 } else { 0.65 }));
+        p.text(tr(name), t, Font::Regular, 13.0, Align::Center, fade(WHITE, if on { 1.0 } else { 0.65 }));
     }
 
     let video = std::path::Path::new(&s.settings.video);
     let name =
-        video.file_name().map_or("Zatiaľ žiadne nie je vybraté.".into(), |n| n.to_string_lossy().into_owned());
-    row(p, 396.0, "Vlastné video", &name);
-    phone::button(p, ui, rect(X + CW - 100.0, 399.0, 100.0, 32.0), "Vybrať…", Action::PickVideo);
+        video.file_name().map_or(tr("Zatiaľ žiadne nie je vybraté.").into(), |n| n.to_string_lossy().into_owned());
+    row(p, 396.0, tr("Vlastné video"), &name);
+    phone::button(p, ui, rect(X + CW - 100.0, 399.0, 100.0, 32.0), tr("Vybrať…"), Action::PickVideo);
     p.fill(rect(X, 450.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 466.0, "Tapeta aj na batérii", "Vypnuté šetrí batériu, tapeta bez zásuvky stojí.");
+    row(p, 466.0, tr("Tapeta aj na batérii"), tr("Vypnuté šetrí batériu, tapeta bez zásuvky stojí."));
     switch(p, ui, 472.0, s.settings.on_battery, Action::OnBattery);
     p.fill(rect(X, 520.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 536.0, "Widgety na ploche", "Pripni ich špendlíkom na karte Widgety.");
-    p.fill(rect(X, 590.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 606.0, "Panel úloh od Ostra", "Dole namiesto panela Windows, ten sa iba skryje.");
-    switch(p, ui, 612.0, s.settings.taskbar, Action::Taskbar);
+    row(p, 536.0, tr("Widgety na ploche"), tr("Pripni ich špendlíkom na karte Widgety."));
+}
+
+fn dock(p: &Painter, ui: &mut Ui, s: &State) {
+    let d = &s.settings.dock;
+    heading(p, tr("Dock"), 20.0);
+    row(p, 76.0, tr("Dock namiesto panela Windows"), tr("Leží nad appkami. Panel Windows sa iba skryje."));
+    switch(p, ui, 82.0, s.settings.taskbar, Action::Taskbar);
+    p.fill(rect(X, 130.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+    row(p, 146.0, tr("Veľkosť"), tr("Celý dock v pokoji."));
+    slider(p, ui, 152.0, d.size, Action::DockSize);
+    p.fill(rect(X, 200.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+    row(p, 216.0, tr("Zväčšenie pod myšou"), tr("O koľko ikona narastie. Nula ho vypne."));
+    slider(p, ui, 222.0, d.zoom, Action::DockZoom);
+    p.fill(rect(X, 270.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+    row(p, 286.0, tr("Automaticky skrývať"), tr("Ukáže sa, keď myšou prídeš na spodný okraj."));
+    switch(p, ui, 292.0, d.hide, Action::DockHide);
+    p.fill(rect(X, 340.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+    row(p, 356.0, tr("Bodky pod otvorenými appkami"), tr("Appku, ktorá ťa volá, označí oranžová aj bez nich."));
+    switch(p, ui, 362.0, d.dots, Action::DockDots);
 }
 
 fn mobile(p: &Painter, ui: &mut Ui, s: &State) {
-    heading(p, "Mobil", 20.0);
-    row(p, 76.0, "PC Deck", "Mobil ako ovládač: hudba, hlasitosť, mikrofón, appky.");
+    heading(p, tr("Mobil"), 20.0);
+    row(p, 76.0, "PC Deck", tr("Mobil ako ovládač: hudba, hlasitosť, mikrofón, appky."));
     switch(p, ui, 82.0, s.deck.is_some(), Action::Deck);
     p.fill(rect(X, 130.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
     if let Some(v) = &s.deck {
-        let hint = "Mobil musí byť na rovnakej Wi\u{2011}Fi. Stránku si v ňom ulož na plochu, kód potom netreba. Neukazuj ho nikomu, komu nechceš dať ovládanie počítača.";
-        phone::draw(p, ui, (X, 150.0), CW, v, ("Naskenuj mobilom", hint));
+        let hint = tr(
+            "Mobil musí byť na rovnakej Wi\u{2011}Fi. Stránku si v ňom ulož na plochu, kód potom netreba. Neukazuj ho nikomu, komu nechceš dať ovládanie počítača.",
+        );
+        phone::draw(p, ui, (X, 150.0), CW, v, (tr("Naskenuj mobilom"), hint));
         p.fill(rect(X, 340.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
     }
     let y = if s.deck.is_some() { 356.0 } else { 146.0 };
-    row(p, y, "Appky v PC Decku", "Sú to tie, ktoré máš pripnuté v Spúšťači.");
-    row(p, y + 60.0, "Súbory do mobilu", "Daj ich na policu a klikni na Do mobilu.");
+    row(p, y, tr("Appky v PC Decku"), tr("Sú to tie, ktoré máš pripnuté v Spúšťači."));
+    row(p, y + 60.0, tr("Súbory do mobilu"), tr("Daj ich na policu a klikni na Do mobilu."));
 }
 
 fn agents(p: &Painter, ui: &mut Ui, s: &State) {
-    heading(p, "Agenti", 20.0);
+    heading(p, tr("Agenti"), 20.0);
     let mut y = 76.0;
     for (i, (a, status)) in AGENTS.iter().zip(s.links).enumerate() {
         let file = links::file(i).file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let off = format!("Pridá záznam do jeho {file}, pôvodný odloží.");
+        let off = tf("Pridá záznam do jeho {}, pôvodný odloží.", &[&file]);
         let (hint, button) = match status {
-            Status::Missing => ("Na tomto počítači nie je.", None),
-            Status::Off => (off.as_str(), Some("Pripojiť")),
-            Status::On => (a.after, Some("Odpojiť")),
-            Status::Old => ("Záznam je starý alebo vedie na iné Ostro.", Some("Opraviť")),
-            Status::Broken(why) => (*why, Some("Skúsiť znova")),
+            Status::Missing => (tr("Na tomto počítači nie je."), None),
+            Status::Off => (off.as_str(), Some(tr("Pripojiť"))),
+            Status::On => (tr(a.after), Some(tr("Odpojiť"))),
+            Status::Old => (tr("Záznam je starý alebo vedie na iné Ostro."), Some(tr("Opraviť"))),
+            Status::Broken(why) => (tr(why), Some(tr("Skúsiť znova"))),
         };
         row(p, y, a.name, hint);
         if let Some(b) = button {
@@ -295,14 +405,14 @@ fn agents(p: &Painter, ui: &mut Ui, s: &State) {
         p.fill(rect(X, y, CW, 1.0), 0.0, fade(WHITE, 0.08));
         y += 14.0;
     }
-    row(p, y, "Povoľovať z ostrova", "Vypnuté: Ostro iba ukáže, že agent čaká.");
+    row(p, y, tr("Povoľovať z ostrova"), tr("Vypnuté: Ostro iba ukáže, že agent čaká."));
     switch(p, ui, y + 6.0, s.settings.approve, Action::AgentApprove);
     y += 54.0;
     p.fill(rect(X, y, CW, 1.0), 0.0, fade(WHITE, 0.08));
     y += 14.0;
-    row(p, y, "Vlastný agent", "Nech spustí: ostro.exe --agent Meno pracuje \"úloha\"");
-    phone::button(p, ui, rect(X + CW - 116.0, y + 4.0, 116.0, 32.0), "Kopírovať", Action::AgentCopy);
-    let more = "Namiesto pracuje môže byť caka, hotovo alebo chyba.";
+    row(p, y, tr("Vlastný agent"), tr("Nech spustí: ostro.exe --agent Meno pracuje \"úloha\""));
+    phone::button(p, ui, rect(X + CW - 116.0, y + 4.0, 116.0, 32.0), tr("Kopírovať"), Action::AgentCopy);
+    let more = tr("Namiesto pracuje môže byť caka, hotovo alebo chyba.");
     p.text(more, rect(X, y + 39.0, CW, 18.0), Font::Regular, 12.5, Align::Left, fade(WHITE, 0.55));
 }
 
@@ -320,31 +430,52 @@ fn segments(p: &Painter, ui: &mut Ui, y: f32, items: &[(&str, Action)], current:
     }
 }
 
+/// Rozsah posuvníka a jeho krok. Iné akcie ho nemajú.
+pub fn range(a: Action) -> Option<(f32, f32, f32)> {
+    let ((min, max), step) = match a {
+        Action::Size | Action::OpenSize => (SIZE, 0.05),
+        Action::DockSize => (DOCK_SIZE, 0.05),
+        Action::DockZoom => (DOCK_ZOOM, 0.05),
+        Action::LookTone(_) => ((0.0, 1.0), 0.005),
+        Action::LookEdge => (EDGE, 0.5),
+        Action::LookRound => (ROUND, 0.05),
+        Action::LookAlpha => (ALPHA, 0.05),
+        _ => return None,
+    };
+    Some((min, max, step))
+}
+
 fn slider(p: &Painter, ui: &mut Ui, y: f32, value: f32, a: Action) {
+    let Some((min, max, _)) = range(a) else { return };
     let (w, x) = (170.0, X + CW - 226.0);
     let r = rect(x, y, w, 28.0);
     ui.hot(r, a);
-    let at = x + w * (value - SIZE.0) / (SIZE.1 - SIZE.0);
+    let at = x + w * (value - min) / (max - min);
     p.fill(rect(x, y + 11.5, w, 5.0), 2.5, fade(WHITE, 0.16));
     p.fill(rect(x, y + 11.5, at - x, 5.0), 2.5, WHITE);
     p.circle(at, y + 14.0, 8.5, WHITE);
-    let pct = format!("{:.0} %", value * 100.0);
+    let pct =
+        if a == Action::LookEdge { lang::decimal(format!("{value:.1} px")) } else { format!("{:.0} %", value * 100.0) };
     p.text(&pct, rect(X + CW - 56.0, y, 56.0, 28.0), Font::Mono, 13.0, Align::Right, fade(WHITE, 0.75));
     card::focus_ring(p, ui, rect(x - 12.0, y, w + 24.0, 28.0), 10.0, a);
 }
 
 fn about(p: &Painter) {
     heading(p, "Ostro", 20.0);
-    let v = concat!("Verzia ", env!("CARGO_PKG_VERSION"), ", fáza 11");
+    let v = &tf("Verzia {}, fáza 11", &[&env!("CARGO_PKG_VERSION")]);
     p.text(v, rect(X, 58.0, CW, 22.0), Font::Regular, 14.0, Align::Left, fade(WHITE, 0.6));
-    let lines = "Nastavenia sú v priečinku %APPDATA%\\Ostro. Na internet ide iba názov skladby a interpret, ak si zapneš texty piesní, mesto, ak si zapneš počasie, a stránky, ktoré si sám otvoríš v paneli. Súbory do mobilu a PC Deck idú iba po domácej sieti. Čo robia AI agenti, Ostro neukladá ani nikam neposiela. Počasie: Open-Meteo.com (CC BY 4.0).";
+    let lines = tr(
+        "Nastavenia sú v priečinku %APPDATA%\\Ostro. Na internet ide iba názov skladby a interpret, ak si zapneš texty piesní, mesto, ak si zapneš počasie, a stránky, ktoré si sám otvoríš v paneli. Súbory do mobilu a PC Deck idú iba po domácej sieti. Čo robia AI agenti, Ostro neukladá ani nikam neposiela. Počasie: Open-Meteo.com (CC BY 4.0).",
+    );
     p.text(lines, rect(X, 98.0, CW, 160.0), Font::Regular, 14.0, Align::Left, fade(WHITE, 0.8));
 }
 
-/// Hodnota posuvníka z polohy myši, zaokrúhlená na 5 %.
-pub fn slider_value(r: &Rect, x: f32) -> f32 {
+/// Hodnota posuvníka z polohy myši, zaokrúhlená na krok.
+pub fn slider_value(r: &Rect, x: f32, (min, max, step): (f32, f32, f32)) -> f32 {
     let t = ((x - r.left) / (r.right - r.left)).clamp(0.0, 1.0);
-    ((SIZE.0 + t * (SIZE.1 - SIZE.0)) * 20.0).round() / 20.0
+    // Cez prevrátenú hodnotu, aby z 1,1 nebolo 1,1000001.
+    let n = 1.0 / step;
+    ((min + t * (max - min)) * n).round() / n
 }
 
 #[cfg(test)]
@@ -354,8 +485,10 @@ mod tests {
     #[test]
     fn slider_ends_and_steps() {
         let r = rect(100.0, 0.0, 200.0, 10.0);
-        assert_eq!(slider_value(&r, 0.0), SIZE.0);
-        assert_eq!(slider_value(&r, 900.0), SIZE.1);
-        assert_eq!(slider_value(&r, 200.0), 1.1);
+        let size = range(Action::Size).unwrap();
+        assert_eq!(slider_value(&r, 0.0, size), SIZE.0);
+        assert_eq!(slider_value(&r, 900.0, size), SIZE.1);
+        assert_eq!(slider_value(&r, 200.0, size), 1.1);
+        assert_eq!(slider_value(&r, 151.0, range(Action::LookEdge).unwrap()), 1.5);
     }
 }

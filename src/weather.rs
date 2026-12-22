@@ -114,7 +114,7 @@ impl Weather {
 }
 
 fn find(city: &str) -> Result<Option<Place>> {
-    let path = format!("/v1/search?count=1&language=sk&name={}", encode(city));
+    let path = format!("/v1/search?count=1&language={}&name={}", crate::lang::code(), encode(city));
     parse_place(&get("geocoding-api.open-meteo.com", &path)?)
 }
 

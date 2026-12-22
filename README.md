@@ -1,7 +1,18 @@
 # Ostro
 
 Ostrov (notch) na hornom okraji obrazovky pre Windows: hudba, schránka, polica na súbory, rýchle ovládanie,
-pripomienky, widgety, spúšťač appiek a ďalšie. Appka je v slovenčine.
+pripomienky, widgety, spúšťač appiek a ďalšie.
+
+Appka je po anglicky. Slovenčinu, češtinu, nemčinu, španielčinu alebo francúzštinu si vyberieš v nastaveniach
+(**Settings → General**, úplne dole).
+
+## Čo je nové vo verzii 1.1.0
+
+- Notch ukazuje batériu, na počítači bez batérie sa nezobrazí.
+- Stránky sa prepínajú potiahnutím dvoma prstami do strany a prechod cez hudbu už neseká.
+- Vlastné farby, okraj a zaoblenie, šesť jazykov.
+- Dock dole má náhľady okien, vlastné pripnuté appky a nastavenie veľkosti, zväčšenia a skrývania.
+- Nižšia spotreba pamäte.
 
 ## Inštalácia
 

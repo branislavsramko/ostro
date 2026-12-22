@@ -1,4 +1,5 @@
 //! História schránky. Číta sa na vlastnom vlákne, lebo appka, ktorá kopírovala, môže odpovedať pomaly.
+use crate::lang::{tf, tr};
 use crate::picture;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
@@ -62,9 +63,9 @@ pub fn now() -> u64 {
 
 pub fn count(n: usize) -> String {
     match n {
-        1 => "1 súbor".into(),
-        2..=4 => format!("{n} súbory"),
-        _ => format!("{n} súborov"),
+        1 => tr("1 súbor").into(),
+        2..=4 => tf("{} súbory", &[&n]),
+        _ => tf("{} súborov", &[&n]),
     }
 }
 

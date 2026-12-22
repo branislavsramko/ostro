@@ -1,0 +1,412 @@
+# Slovenský text z kódu | English | Čeština | Deutsch | Español | Français
+# {} dopĺňa hodnoty v poradí. V dátumoch je {0} deň v týždni, {1} deň, {2} mesiac číslom, {3} rok, {4} mesiac tromi písmenami.
+# Apostrof píš ako ’, texty idú aj do stránok pre mobil.
+
+# Dni, mesiace a čas
+pondelok | Monday | pondělí | Montag | lunes | lundi
+utorok | Tuesday | úterý | Dienstag | martes | mardi
+streda | Wednesday | středa | Mittwoch | miércoles | mercredi
+štvrtok | Thursday | čtvrtek | Donnerstag | jueves | jeudi
+piatok | Friday | pátek | Freitag | viernes | vendredi
+sobota | Saturday | sobota | Samstag | sábado | samedi
+nedeľa | Sunday | neděle | Sonntag | domingo | dimanche
+po | Mon | po | Mo | lun | lun
+ut | Tue | út | Di | mar | mar
+st | Wed | st | Mi | mié | mer
+št | Thu | čt | Do | jue | jeu
+pi | Fri | pá | Fr | vie | ven
+so | Sat | so | Sa | sáb | sam
+ne | Sun | ne | So | dom | dim
+Január | January | Leden | Januar | Enero | Janvier
+Február | February | Únor | Februar | Febrero | Février
+Marec | March | Březen | März | Marzo | Mars
+Apríl | April | Duben | April | Abril | Avril
+Máj | May | Květen | Mai | Mayo | Mai
+Jún | June | Červen | Juni | Junio | Juin
+Júl | July | Červenec | Juli | Julio | Juillet
+August | August | Srpen | August | Agosto | Août
+September | September | Září | September | Septiembre | Septembre
+Október | October | Říjen | Oktober | Octubre | Octobre
+November | November | Listopad | November | Noviembre | Novembre
+December | December | Prosinec | Dezember | Diciembre | Décembre
+{0} {1}. {2}. | {0}, {4} {1} | {0} {1}. {2}. | {0}, {1}.{2}. | {0} {1}/{2} | {0} {1}/{2}
+{1}. {2}. | {4} {1} | {1}. {2}. | {1}.{2}. | {1}/{2} | {1}/{2}
+{1}. {2}. {3} | {4} {1}, {3} | {1}. {2}. {3} | {1}.{2}.{3} | {1}/{2}/{3} | {1}/{2}/{3}
+Včera {} | Yesterday {} | Včera {} | Gestern {} | Ayer {} | Hier {}
+Dnes {} | Today {} | Dnes {} | Heute {} | Hoy {} | Aujourd’hui {}
+Zajtra {} | Tomorrow {} | Zítra {} | Morgen {} | Mañana {} | Demain {}
+Dnes | Today | Dnes | Heute | Hoy | Ce jour
+teraz | now | teď | jetzt | ahora | maintenant
+1 deň | 1 day | 1 den | 1 Tag | 1 día | 1 jour
+{} dni | {} days | {} dny | {} Tage | {} días | {} jours
+{} dní | {} days | {} dní | {} Tage | {} días | {} jours
+1 súbor | 1 file | 1 soubor | 1 Datei | 1 archivo | 1 fichier
+{} súbory | {} files | {} soubory | {} Dateien | {} archivos | {} fichiers
+{} súborov | {} files | {} souborů | {} Dateien | {} archivos | {} fichiers
+
+# Agenti
+Čaká na teba | Waiting for you | Čeká na tebe | Wartet auf dich | Te espera | Vous attend
+Nikto nepracuje | Nobody is working | Nikdo nepracuje | Niemand arbeitet | Nadie está trabajando | Personne ne travaille
+Keď dáš agentovi prácu, objaví sa tu | Give an agent a task and it shows up here | Když dáš agentovi práci, objeví se tady | Gib einem Agenten eine Aufgabe, dann erscheint sie hier | Da una tarea a un agente y aparecerá aquí | Donnez une tâche à un agent, elle apparaîtra ici
+AI agenti | AI agents | AI agenti | KI-Agenten | Agentes de IA | Agents IA
+Uvidíš, kto pracuje, skončil alebo čaká na teba | See who is working, done or waiting for you | Uvidíš, kdo pracuje, skončil nebo čeká na tebe | Sieh, wer arbeitet, fertig ist oder auf dich wartet | Mira quién trabaja, terminó o te espera | Voyez qui travaille, a fini ou vous attend
+Pripojiť | Connect | Připojit | Verbinden | Conectar | Connecter
+Zobraziť | Show | Zobrazit | Anzeigen | Ver | Afficher
+Pracuje {} | Working {} | Pracuje {} | Arbeitet {} | Trabaja {} | Travaille {}
+Hotovo | Done | Hotovo | Fertig | Hecho | Terminé
+Chyba | Error | Chyba | Fehler | Error | Erreur
+Prerušené | Stopped | Přerušeno | Abgebrochen | Detenido | Interrompu
+{} skončil | {} is done | {} skončil | {} ist fertig | {} ha terminado | {} a terminé
+{} skončil s chybou | {} failed | {} skončil s chybou | {} ist fehlgeschlagen | {} ha fallado | {} a échoué
+{} čaká na teba | {} is waiting for you | {} čeká na tebe | {} wartet auf dich | {} te espera | {} vous attend
+{} žiada povolenie | {} asks for permission | {} žádá o povolení | {} bittet um Erlaubnis | {} pide permiso | {} demande l’autorisation
+ďalšie: {} | {} more | další: {} | {} weitere | {} más | {} de plus
+Povoliť | Allow | Povolit | Erlauben | Permitir | Autoriser
+Celé to uvidíš iba v appke | See all of it in the app | Celé to uvidíš jen v appce | Vollständig nur in der App | Completo solo en la app | Complet dans l’appli
+Zamietnuť | Deny | Zamítnout | Ablehnen | Denegar | Refuser
+Riešiť v appke | Open in app | Řešit v appce | In der App | En la app | Dans l’appli
+Spustiť príkaz mimo ochrany | Run a command outside the sandbox | Spustit příkaz mimo ochranu | Befehl ohne Schutz ausführen | Ejecutar sin protección | Exécuter hors protection
+Spustiť príkaz | Run a command | Spustit příkaz | Befehl ausführen | Ejecutar un comando | Exécuter une commande
+Zmeniť súbor, zmeny vidno v appke | Edit a file, see the changes in the app | Změnit soubor, změny jsou vidět v appce | Datei ändern, Details in der App | Editar un archivo, cambios en la app | Modifier un fichier, détails dans l’appli
+Prečítať súbor | Read a file | Přečíst soubor | Datei lesen | Leer un archivo | Lire un fichier
+Otvoriť stránku | Open a page | Otevřít stránku | Seite öffnen | Abrir una página | Ouvrir une page
+Hľadať na webe | Search the web | Hledat na webu | Im Web suchen | Buscar en la web | Chercher sur le web
+Použiť {} | Use {} | Použít {} | {} verwenden | Usar {} | Utiliser {}
+Má otázku | Has a question | Má otázku | Hat eine Frage | Tiene una pregunta | A une question
+Má hotový plán | Has a plan ready | Má hotový plán | Hat einen Plan fertig | Tiene un plan listo | A un plan prêt
+Pripojené. Platí hneď, aj v appke Claude. | Connected. Works right away, also in the Claude app. | Připojeno. Platí hned, i v appce Claude. | Verbunden. Gilt sofort, auch in der Claude-App. | Conectado. Funciona ya, también en la app Claude. | Connecté. Actif de suite, aussi dans l’appli Claude.
+Pripojené. V Codexe to ešte potvrď cez /hooks. | Connected. Confirm it in Codex with /hooks. | Připojeno. V Codexu to ještě potvrď přes /hooks. | Verbunden. In Codex noch mit /hooks bestätigen. | Conectado. Confírmalo en Codex con /hooks. | Connecté. Confirmez dans Codex avec /hooks.
+Pripojené. Antigravity treba reštartovať. | Connected. Antigravity needs a restart. | Připojeno. Antigravity je třeba restartovat. | Verbunden. Antigravity bitte neu starten. | Conectado. Hay que reiniciar Antigravity. | Connecté. Il faut redémarrer Antigravity.
+Pripojené. Hermes si pri spustení vypýta súhlas. | Connected. Hermes asks for consent when it starts. | Připojeno. Hermes si při spuštění vyžádá souhlas. | Verbunden. Hermes fragt beim Start um Zustimmung. | Conectado. Hermes pedirá permiso al iniciarse. | Connecté. Hermes demandera l’accord au lancement.
+Jeho nastaveniam nerozumiem, nič som nezmenil. | Its settings can’t be read, nothing was changed. | Jeho nastavení nerozumím, nic jsem nezměnil. | Einstellungen nicht lesbar, nichts geändert. | No se entiende su configuración, sin cambios. | Réglages illisibles, rien n’a été modifié.
+Má už vlastné hooks, tie Ostro neprepíše. | It has its own hooks, Ostro won’t overwrite them. | Má už vlastní hooks, ty Ostro nepřepíše. | Hat eigene Hooks, Ostro überschreibt sie nicht. | Ya tiene sus hooks, Ostro no los sobrescribe. | Il a déjà ses hooks, Ostro n’y touche pas.
+Súbor s nastaveniami sa nepodarilo zapísať. | The settings file could not be written. | Soubor s nastavením se nepodařilo zapsat. | Einstellungsdatei konnte nicht geschrieben werden. | No se pudo escribir el archivo de configuración. | Impossible d’écrire le fichier de réglages.
+--agent \"Môj agent\" pracuje \"Názov úlohy\" | --agent \"My agent\" working \"Task name\" | --agent \"Můj agent\" working \"Název úkolu\" | --agent \"Mein Agent\" working \"Aufgabe\" | --agent \"Mi agente\" working \"Tarea\" | --agent \"Mon agent\" working \"Tâche\"
+
+# Karta
+Hudba | Music | Hudba | Musik | Música | Musique
+Spusti hudbu alebo video v hocijakej appke | Play music or a video in any app | Pusť hudbu nebo video v jakékoli appce | Spiele Musik oder ein Video in einer beliebigen App | Reproduce música o un vídeo en cualquier app | Lancez de la musique ou une vidéo dans une appli
+Web | Web | Web | Web | Web | Web
+Notifikácie | Notifications | Oznámení | Mitteilungen | Avisos | Notifications
+Polica | Shelf | Police | Ablage | Estante | Étagère
+Pretiahni sem súbory a neskôr si ich odtiaľto zober | Drag files here and pick them up later | Přetáhni sem soubory a později si je odtud vezmi | Zieh Dateien hierher und hol sie später wieder ab | Arrastra archivos aquí y recógelos más tarde | Glissez des fichiers ici et reprenez-les plus tard
+Schránka | Clipboard | Schránka | Zwischenablage | Portapapeles | Presse-papiers
+Čo skopíruješ, objaví sa tu | Whatever you copy shows up here | Co zkopíruješ, objeví se tady | Was du kopierst, erscheint hier | Lo que copies aparecerá aquí | Ce que vous copiez apparaît ici
+Widgety | Widgets | Widgety | Widgets | Widgets | Widgets
+Ovládanie | Controls | Ovládání | Steuerung | Controles | Contrôles
+Spúšťač | Launcher | Spouštěč | Starter | Lanzador | Lanceur
+Hovor | Call | Hovor | Anruf | Llamada | Appel
+Agenti | Agents | Agenti | Agenten | Agentes | Agents
+Pusti súbory sem | Drop files here | Pusť soubory sem | Dateien hier ablegen | Suelta los archivos aquí | Déposez les fichiers ici
+Nič nehrá | Nothing playing | Nic nehraje | Keine Wiedergabe | Nada sonando | Aucune lecture
+Vzhľad | Appearance | Vzhled | Aussehen | Apariencia | Apparence
+Čierna | Black | Černá | Schwarz | Negro | Noir
+Grafit | Graphite | Grafit | Graphit | Grafito | Graphite
+Sklo | Glass | Sklo | Glas | Cristal | Verre
+Ruža | Rose | Růže | Rose | Rosa | Rose
+Mäta | Mint | Máta | Minze | Menta | Menthe
+Levanduľa | Lavender | Levandule | Lavendel | Lavanda | Lavande
+Piesok | Sand | Písek | Sand | Arena | Sable
+Obloha | Sky | Obloha | Himmel | Cielo | Ciel
+
+# Notifikácie, pripomienky, kalendár, sústredenie
+Pripomienky | Reminders | Připomínky | Erinnerungen | Recordatorios | Rappels
+Kalendár | Calendar | Kalendář | Kalender | Calendario | Calendrier
+Sústredenie | Focus | Soustředění | Fokus | Enfoque | Focus
+za 10 min | in 10 min | za 10 min | in 10 min | en 10 min | dans 10 min
+za hodinu | in an hour | za hodinu | in 1 Stunde | en 1 hora | dans 1 h
+dnes 18:00 | today 18:00 | dnes 18:00 | heute 18:00 | hoy 18:00 | ce soir 18:00
+zajtra 9:00 | tomorrow 9:00 | zítra 9:00 | morgen 9:00 | mañana 9:00 | demain 9:00
+každý deň | every day | každý den | jeden Tag | cada día | chaque jour
+každý týždeň | every week | každý týden | jede Woche | cada semana | chaque semaine
+v pracovné dni | on weekdays | v pracovní dny | werktags | entre semana | en semaine
+každý mesiac | every month | každý měsíc | jeden Monat | cada mes | chaque mois
+každý rok | every year | každý rok | jedes Jahr | cada año | chaque année
+Notifikácie sú vypnuté | Notifications are off | Oznámení jsou vypnutá | Mitteilungen sind aus | Los avisos están desactivados | Les notifications sont désactivées
+Ostro ich iba číta z Windows, ostávajú v tomto PC | Ostro only reads them from Windows, they stay on this PC | Ostro je jen čte z Windows, zůstávají v tomto PC | Ostro liest sie nur aus Windows, sie bleiben auf diesem PC | Ostro solo los lee de Windows, se quedan en este PC | Ostro les lit dans Windows, elles restent sur ce PC
+Zapnúť | Turn on | Zapnout | Einschalten | Activar | Activer
+Windows ich nedovolil čítať | Windows did not allow reading them | Windows je nedovolil číst | Windows erlaubt das Lesen nicht | Windows no permite leerlos | Windows ne permet pas de les lire
+Povoľ prístup k oznámeniam a zapni ich znova | Allow notification access and turn them on again | Povol přístup k oznámením a zapni je znovu | Erlaube den Zugriff auf Mitteilungen und schalte sie erneut ein | Permite el acceso a los avisos y actívalos de nuevo | Autorisez l’accès aux notifications et réactivez-les
+Otvoriť | Open | Otevřít | Öffnen | Abrir | Ouvrir
+Žiadne notifikácie | No notifications | Žádná oznámení | Keine Mitteilungen | Sin avisos | Aucune notification
+Nové sa ukážu tu | New ones show up here | Nová se ukážou tady | Neue erscheinen hier | Los nuevos aparecerán aquí | Les nouvelles apparaîtront ici
+Načítavam… | Loading… | Načítám… | Wird geladen… | Cargando… | Chargement…
+Vymazať | Clear | Vymazat | Löschen | Borrar | Effacer
+Napríklad: zajtra 9:00 zubár | Try: tomorrow 9:00 dentist | Například: zítra 9:00 zubař | Etwa: morgen 9:00 Zahnarzt | Ej.: mañana 9:00 dentista | Ex. : demain 9:00 dentiste
+Kedy? | When? | Kdy? | Wann? | ¿Cuándo? | Quand ?
+Tento čas už bol | That time has passed | Tento čas už byl | Zeit ist schon vorbei | Esa hora ya pasó | Heure déjà passée
+Pridať | Add | Přidat | Neu | Añadir | Ajouter
+Žiadne pripomienky | No reminders | Žádné připomínky | Keine Erinnerungen | Sin recordatorios | Aucun rappel
+Napíš hore, čo a kedy ti má Ostro pripomenúť | Type above what to remember and when | Napiš nahoru, co a kdy ti má Ostro připomenout | Schreib oben, woran und wann Ostro dich erinnern soll | Escribe arriba qué recordarte y cuándo | Écrivez ci-dessus quoi vous rappeler et quand
+Odložiť 10 min | Snooze 10 min | Odložit 10 min | In 10 min | Posponer 10 min | Dans 10 min
+a ďalšie: {} | and {} more | a další: {} | und {} weitere | y {} más | et {} de plus
+Nič naplánované | Nothing planned | Nic naplánovaného | Nichts geplant | Nada previsto | Rien de prévu
+Pridať pripomienku | Add a reminder | Přidat připomínku | Erinnerung hinzufügen | Añadir recordatorio | Ajouter un rappel
+Pripomienka | Reminder | Připomínka | Erinnerung | Recordatorio | Rappel
+pripravené | ready | připraveno | bereit | listo | prêt
+pozastavené | paused | pozastaveno | pausiert | en pausa | en pause
+prestávka | break | přestávka | Pause | descanso | pause
+sústredenie | focus | soustředění | Fokus | enfoque | focus
+Začať | Start | Začít | Starten | Empezar | Démarrer
+Pokračovať | Resume | Pokračovat | Fortsetzen | Continuar | Reprendre
+Pozastaviť | Pause | Pozastavit | Pausieren | Pausar | Pause
+Ukončiť | Stop | Ukončit | Beenden | Terminar | Arrêter
+Dni po sebe | Day streak | Dny po sobě | Tage in Folge | Días seguidos | Jours de suite
+Pozastavené | Paused | Pozastaveno | Pausiert | En pausa | En pause
+Prestávka | Break | Přestávka | Pause | Descanso | Pause
+{} · čaká ešte {} | {} · {} more waiting | {} · čeká ještě {} | {} · {} weitere | {} · {} más | {} · {} de plus
+Prestávka skončila | Break is over | Přestávka skončila | Pause vorbei | Fin del descanso | Pause terminée
+Dnes sústredene {} | Focused today: {} | Dnes soustředěně {} | Heute fokussiert: {} | Enfoque de hoy: {} | Focus du jour : {}
+Sústrediť sa | Focus | Soustředit se | Weiter | Seguir | Reprendre
+Hotovo, oddýchni si | Done, take a break | Hotovo, odpočiň si | Fertig, mach Pause | Listo, descansa | Terminé, reposez-vous
+Prestávka 5 min | 5 min break | Přestávka 5 min | 5 min Pause | Descanso 5 min | Pause 5 min
+Znova | Again | Znovu | Nochmal | Otra vez | Encore
+
+# Schránka a polica
+Všetko | All | Vše | Alle | Todo | Tout
+Text | Text | Text | Text | Texto | Texte
+Odkazy | Links | Odkazy | Links | Enlaces | Liens
+Obrázky | Images | Obrázky | Bilder | Imágenes | Images
+Súbory | Files | Soubory | Dateien | Archivos | Fichiers
+Pripnuté | Pinned | Připnuté | Angeheftet | Fijados | Épinglés
+Nič tu nie je | Nothing here | Nic tu není | Hier ist nichts | No hay nada | Rien ici
+Odkaz | Link | Odkaz | Link | Enlace | Lien
+Obrázok | Image | Obrázek | Bild | Imagen | Image
+Súbor | File | Soubor | Datei | Archivo | Fichier
+Potiahnuť všetko | Drag all | Přetáhnout vše | Alle ziehen | Arrastrar todo | Tout glisser
+Do mobilu | To phone | Do mobilu | Aufs Handy | Al móvil | Vers le mobile
+nenašiel sa | not found | nenalezen | fehlt | no está | introuvable
+Naskenuj mobilom · {} | Scan with your phone · {} | Naskenuj mobilem · {} | Mit dem Handy scannen · {} | Escanea con el móvil · {} | Scannez avec le mobile · {}
+Mobil musí byť na rovnakej Wi‑Fi. Kartu môžeš zavrieť, posielanie sa skončí samo po 10 minútach. | The phone must be on the same Wi‑Fi. You can close the card, sharing ends by itself after 10 minutes. | Mobil musí být na stejné Wi‑Fi. Kartu můžeš zavřít, posílání skončí samo po 10 minutách. | Das Handy muss im selben WLAN sein. Du kannst die Karte schließen, das Senden endet nach 10 Minuten von selbst. | El móvil debe estar en la misma Wi‑Fi. Puedes cerrar la tarjeta, el envío termina solo a los 10 minutos. | Le mobile doit être sur le même Wi‑Fi. Vous pouvez fermer la carte, l’envoi s’arrête seul après 10 minutes.
+
+# Ovládanie a hovor
+Nočné svetlo | Night light | Noční světlo | Nachtlicht | Luz nocturna | Mode nuit
+Nerušiť | Do not disturb | Nerušit | Nicht stören | No molestar | Silence
+Zapnuté | On | Zapnuto | An | Activado | Activé
+Vypnuté | Off | Vypnuto | Aus | Desactivado | Désactivé
+Nedostupné | Unavailable | Nedostupné | Fehlt | No disponible | Indisponible
+nedostupné | unavailable | nedostupné | nicht da | no disponible | indisponible
+Úspora | Saver | Úspora | Sparen | Ahorro | Économie
+Vyvážený | Balanced | Vyvážený | Ausgewogen | Equilibrado | Équilibré
+Výkon | Performance | Výkon | Leistung | Rendimiento | Performance
+Nie je stlmené všetko | Not everything is muted | Není ztlumeno vše | Nicht alles ist stumm | No todo está silenciado | Tout n’est pas coupé
+Mikrofón sa nedá ovládať | Microphone can’t be controlled | Mikrofon nelze ovládat | Mikrofon nicht steuerbar | No se puede controlar el micrófono | Micro impossible à contrôler
+Mikrofón je stlmený | Microphone is muted | Mikrofon je ztlumený | Mikrofon ist stumm | Micrófono silenciado | Micro coupé
+Mikrofón je zapnutý | Microphone is on | Mikrofon je zapnutý | Mikrofon ist an | Micrófono activado | Micro activé
+Niektorý mikrofón sa nedá stlmiť, môže ťa byť počuť | One microphone can’t be muted, you may be heard | Některý mikrofon nejde ztlumit, můžeš být slyšet | Ein Mikrofon bleibt an, man könnte dich hören | Un micrófono no se silencia, podrían oírte | Un micro reste actif, on peut vous entendre
+Skratku Ctrl+Alt+M už používa iná appka | Another app already uses Ctrl+Alt+M | Zkratku Ctrl+Alt+M už používá jiná appka | Strg+Alt+M wird schon von einer App benutzt | Otra app ya usa Ctrl+Alt+M | Une autre appli utilise déjà Ctrl+Alt+M
+Mikrofón je stlmený, zapne ho Ctrl+Alt+M | Microphone is muted, Ctrl+Alt+M turns it on | Mikrofon je ztlumený, zapne ho Ctrl+Alt+M | Mikrofon ist stumm, Strg+Alt+M schaltet es ein | Silenciado, Ctrl+Alt+M lo activa | Micro coupé, Ctrl+Alt+M l’active
+Mikrofón je zapnutý, stlmí ho Ctrl+Alt+M | Microphone is on, Ctrl+Alt+M mutes it | Mikrofon je zapnutý, ztlumí ho Ctrl+Alt+M | Mikrofon ist an, Strg+Alt+M schaltet es stumm | Activado, Ctrl+Alt+M lo silencia | Micro activé, Ctrl+Alt+M le coupe
+Ctrl+Alt+M ho znova zapne | Ctrl+Alt+M turns it back on | Ctrl+Alt+M ho znovu zapne | Strg+Alt+M schaltet es wieder ein | Ctrl+Alt+M lo vuelve a activar | Ctrl+Alt+M le réactive
+Ctrl+Alt+M ho stlmí vo všetkých appkách | Ctrl+Alt+M mutes it in all apps | Ctrl+Alt+M ho ztlumí ve všech appkách | Strg+Alt+M schaltet es in allen Apps stumm | Ctrl+Alt+M lo silencia en todas las apps | Ctrl+Alt+M le coupe dans toutes les applis
+Nestlmené všetko | Not all muted | Neztlumeno vše | Nicht alles stumm | No todo mudo | Pas tout coupé
+Stlmený | Muted | Ztlumený | Stumm | Silenciado | Coupé
+Mikrofón stlmený | Mic muted | Mikrofon ztlumen | Mikrofon stumm | Micro silenciado | Micro coupé
+Mikrofón zapnutý | Mic on | Mikrofon zapnutý | Mikrofon an | Micro activado | Micro activé
+Nahráva sa | Recording | Nahrává se | Aufnahme | Grabando | Enregistre
+Mikrofón | Microphone | Mikrofon | Mikrofon | Micrófono | Micro
+Hľadať appku | Search apps | Hledat appku | App suchen | Buscar app | Chercher une appli
+Načítavam appky… | Loading apps… | Načítám appky… | Apps werden geladen… | Cargando apps… | Chargement des applis…
+Nič sa nenašlo | Nothing found | Nic se nenašlo | Nichts gefunden | Sin resultados | Aucun résultat
+Appku sa nepodarilo spustiť. Možno je už odinštalovaná. | The app could not be started. It may have been uninstalled. | Appku se nepodařilo spustit. Možná už je odinstalovaná. | Die App konnte nicht gestartet werden. Vielleicht wurde sie deinstalliert. | No se pudo iniciar la app. Quizá ya esté desinstalada. | Impossible de lancer l’appli. Elle a peut-être été désinstallée.
+
+# Mobil
+Pripravujem spojenie… | Preparing the connection… | Připravuji spojení… | Verbindung wird vorbereitet… | Preparando la conexión… | Préparation de la connexion…
+Počítač nie je v domácej sieti | The PC is not on a home network | Počítač není v domácí síti | Der PC ist nicht im Heimnetz | El PC no está en una red doméstica | Le PC n’est pas sur un réseau domestique
+Pripoj ho na rovnakú Wi‑Fi ako mobil, kód sa potom ukáže sám. | Connect it to the same Wi‑Fi as the phone and the code shows up by itself. | Připoj ho na stejnou Wi‑Fi jako mobil, kód se pak ukáže sám. | Verbinde ihn mit demselben WLAN wie das Handy, dann erscheint der Code von selbst. | Conéctalo a la misma Wi‑Fi que el móvil y el código aparecerá solo. | Connectez-le au même Wi‑Fi que le mobile, le code apparaîtra tout seul.
+Táto sieť je označená ako verejná | This network is marked as public | Tato síť je označená jako veřejná | Dieses Netzwerk ist als öffentlich markiert | Esta red está marcada como pública | Ce réseau est marqué comme public
+Mobil sa na nej k počítaču nepripojí. Ak si doma, vyber v nastaveniach siete súkromnú sieť, kód sa potom ukáže sám. V kaviarni či hoteli ju nechaj verejnú. | Phones can’t reach the PC on it. At home, choose private network in the network settings and the code shows up. In a café or hotel, leave it public. | Mobil se na ní k počítači nepřipojí. Jsi-li doma, vyber v nastavení sítě privátní síť, kód se pak ukáže sám. V kavárně či hotelu ji nech veřejnou. | Handys erreichen den PC darin nicht. Wähle zu Hause in den Netzwerkeinstellungen das private Netzwerk, dann erscheint der Code. Im Café oder Hotel bleibt es öffentlich. | El móvil no puede conectar al PC. En casa, elige red privada en los ajustes de red y aparecerá el código. En un café u hotel, déjala pública. | Le mobile n’y atteint pas le PC. Chez vous, choisissez réseau privé dans les réglages et le code apparaîtra. Au café ou à l’hôtel, laissez-le public.
+Nastavenia siete | Network settings | Nastavení sítě | Netzwerkeinstellungen | Ajustes de red | Réglages réseau
+Brána Windows mobil nepustí | Windows Firewall blocks the phone | Brána Windows mobil nepustí | Die Windows-Firewall blockiert das Handy | El firewall de Windows bloquea el móvil | Le pare-feu Windows bloque le mobile
+Povolenie platí iba pre Ostro a iba v súkromnej sieti. Windows si vypýta potvrdenie správcu. | The permission is only for Ostro and only on private networks. Windows will ask for administrator approval. | Povolení platí jen pro Ostro a jen v privátní síti. Windows si vyžádá potvrzení správce. | Die Erlaubnis gilt nur für Ostro und nur im privaten Netzwerk. Windows fragt nach der Bestätigung des Administrators. | El permiso vale solo para Ostro y solo en redes privadas. Windows pedirá confirmación de administrador. | L’autorisation ne vaut que pour Ostro et sur réseau privé. Windows demandera l’accord de l’administrateur.
+Spojenie používa iná appka | Another app uses the connection | Spojení používá jiná appka | Eine andere App nutzt die Verbindung | Otra app usa la conexión | Une autre appli utilise la connexion
+Zavri druhé Ostro alebo appku, ktorá má port 47800. | Close the other Ostro or the app using port 47800. | Zavři druhé Ostro nebo appku, která má port 47800. | Schließe das andere Ostro oder die App mit Port 47800. | Cierra el otro Ostro o la app que usa el puerto 47800. | Fermez l’autre Ostro ou l’appli qui utilise le port 47800.
+Spojenie sa nepodarilo spustiť | The connection could not be started | Spojení se nepodařilo spustit | Verbindung konnte nicht gestartet werden | No se pudo iniciar la conexión | Impossible de démarrer la connexion
+Skús to vypnúť a zapnúť znova. | Try turning it off and on again. | Zkus to vypnout a zapnout znovu. | Schalte es aus und wieder ein. | Prueba a apagarlo y encenderlo de nuevo. | Essayez de l’éteindre et de le rallumer.
+Táto adresa už neplatí. Naskenuj v Ostre nový kód. | This address no longer works. Scan a new code in Ostro. | Tato adresa už neplatí. Naskenuj v Ostru nový kód. | Diese Adresse gilt nicht mehr. Scanne in Ostro einen neuen Code. | Esta dirección ya no sirve. Escanea un código nuevo en Ostro. | Cette adresse n’est plus valable. Scannez un nouveau code dans Ostro.
+Súbor sa už nenašiel. | The file is no longer there. | Soubor už se nenašel. | Die Datei ist nicht mehr da. | El archivo ya no está. | Le fichier n’est plus là.
+Priečinok sa poslať nedá | Folders can’t be sent | Složku poslat nelze | Ordner können nicht gesendet werden | No se pueden enviar carpetas | Impossible d’envoyer un dossier
+Súbor sa nenašiel | File not found | Soubor se nenašel | Datei nicht gefunden | Archivo no encontrado | Fichier introuvable
+súbory | files | soubory | Dateien | archivos | fichiers
+Súbory z počítača | Files from your PC | Soubory z počítače | Dateien vom PC | Archivos del PC | Fichiers du PC
+Ťuknutím sa súbor stiahne do mobilu. | Tap a file to download it to your phone. | Klepnutím se soubor stáhne do mobilu. | Tippe auf eine Datei, um sie zu laden. | Toca un archivo para descargarlo al móvil. | Touchez un fichier pour le télécharger.
+Počítač neodpovedá. Zapni ho alebo skontroluj Wi‑Fi. | The PC is not responding. Turn it on or check the Wi‑Fi. | Počítač neodpovídá. Zapni ho nebo zkontroluj Wi‑Fi. | Der PC antwortet nicht. Schalte ihn ein oder prüfe das WLAN. | El PC no responde. Enciéndelo o revisa la Wi‑Fi. | Le PC ne répond pas. Allumez-le ou vérifiez le Wi‑Fi.
+Predošlá | Previous | Předchozí | Zurück | Anterior | Précédent
+Prehrať alebo pozastaviť | Play or pause | Přehrát nebo pozastavit | Wiedergabe oder Pause | Reproducir o pausar | Lecture ou pause
+Ďalšia | Next | Další | Weiter | Siguiente | Suivant
+Hlasitosť počítača | PC volume | Hlasitost počítače | PC-Lautstärke | Volumen del PC | Volume du PC
+Appky si pripni špendlíkom v Spúšťači na počítači, potom ich spustíš aj odtiaľto. | Pin apps in the Launcher on your PC, then you can start them from here too. | Appky si připni špendlíkem ve Spouštěči na počítači, pak je spustíš i odtud. | Hefte Apps im Starter am PC an, dann kannst du sie auch hier starten. | Fija apps en el Lanzador del PC y podrás abrirlas también desde aquí. | Épinglez des applis dans le Lanceur du PC pour les ouvrir aussi d’ici.
+
+# Panel s webom
+Adresa alebo hľadanie | Address or search | Adresa nebo hledání | Adresse oder Suche | Dirección o búsqueda | Adresse ou recherche
+Zavrieť panel | Close panel | Zavřít panel | Panel schließen | Cerrar panel | Fermer le panneau
+Panel: Ctrl+Alt+T | Panel: Ctrl+Alt+T | Panel: Ctrl+Alt+T | Panel: Strg+Alt+T | Panel: Ctrl+Alt+T | Panneau : Ctrl+Alt+T
+Otvor stránku a pripni ju špendlíkom v paneli.\nPotom ju nájdeš tu. | Open a page and pin it in the panel.\nThen you’ll find it here. | Otevři stránku a připni ji špendlíkem v panelu.\nPak ji najdeš tady. | Öffne eine Seite und hefte sie im Panel an.\nDann findest du sie hier. | Abre una página y fíjala en el panel.\nLuego la encontrarás aquí. | Ouvrez une page et épinglez-la dans le panneau.\nVous la retrouverez ici.
+Chýba WebView2 Runtime od Microsoftu, bez neho sa panel nedá otvoriť. | Microsoft’s WebView2 Runtime is missing, the panel can’t open without it. | Chybí WebView2 Runtime od Microsoftu, bez něj panel nejde otevřít. | Die WebView2 Runtime von Microsoft fehlt, ohne sie öffnet sich das Panel nicht. | Falta WebView2 Runtime de Microsoft, sin él no se abre el panel. | Il manque WebView2 Runtime de Microsoft, le panneau ne peut pas s’ouvrir.
+Web sa nepodarilo otvoriť. {} | The page could not be opened. {} | Web se nepodařilo otevřít. {} | Die Seite konnte nicht geöffnet werden. {} | No se pudo abrir la página. {} | Impossible d’ouvrir la page. {}
+Nezabezpečené | Not secure | Nezabezpečené | Nicht sicher | No seguro | Non sécurisé
+Stránku sa nepodarilo pripnúť: {} | The page could not be pinned: {} | Stránku se nepodařilo připnout: {} | Die Seite konnte nicht angeheftet werden: {} | No se pudo fijar la página: {} | Impossible d’épingler la page : {}
+Panel s webom sa nedá otvoriť. {} | The web panel can’t be opened. {} | Panel s webem nejde otevřít. {} | Das Webpanel lässt sich nicht öffnen. {} | No se puede abrir el panel web. {} | Impossible d’ouvrir le panneau web. {}
+
+# Dock a ponuky
+Štart | Start | Start | Start | Inicio | Démarrer
+Skryť | Hide | Skrýt | Ausblenden | Ocultar | Masquer
+Zobraziť skryté ikony | Show hidden icons | Zobrazit skryté ikony | Ausgeblendete Symbole anzeigen | Mostrar iconos ocultos | Afficher les icônes cachées
+Rýchle nastavenia | Quick settings | Rychlé nastavení | Schnelleinstellungen | Ajustes rápidos | Paramètres rapides
+Kalendár a notifikácie | Calendar and notifications | Kalendář a oznámení | Kalender und Mitteilungen | Calendario y avisos | Calendrier et notifications
+Pridať appku… | Add an app… | Přidat appku… | App hinzufügen… | Añadir app… | Ajouter une appli…
+Správca úloh | Task Manager | Správce úloh | Task-Manager | Administrador de tareas | Gestionnaire des tâches
+Nastavenia Ostra | Ostro settings | Nastavení Ostra | Ostro-Einstellungen | Ajustes de Ostro | Réglages d’Ostro
+Vrátiť panel Windows | Restore the Windows taskbar | Vrátit panel Windows | Windows-Taskleiste zurückholen | Volver a la barra de Windows | Rétablir la barre Windows
+Spustiť {} | Launch {} | Spustit {} | {} starten | Abrir {} | Lancer {}
+Odobrať z docku | Remove from dock | Odebrat z docku | Aus dem Dock entfernen | Quitar del dock | Retirer du dock
+Pridať na dock | Add to dock | Přidat na dock | Zum Dock hinzufügen | Añadir al dock | Ajouter au dock
+Zavrieť okno | Close window | Zavřít okno | Fenster schließen | Cerrar ventana | Fermer la fenêtre
+Zavrieť všetky okná | Close all windows | Zavřít všechna okna | Alle Fenster schließen | Cerrar todas las ventanas | Fermer toutes les fenêtres
+Odstrániť z plochy | Remove from desktop | Odstranit z plochy | Vom Desktop entfernen | Quitar del escritorio | Retirer du bureau
+Nastavenia | Settings | Nastavení | Einstellungen | Ajustes | Réglages
+Ukončiť Ostro | Quit Ostro | Ukončit Ostro | Ostro beenden | Salir de Ostro | Quitter Ostro
+Ostro – nastavenia | Ostro – Settings | Ostro – nastavení | Ostro – Einstellungen | Ostro – Ajustes | Ostro – Réglages
+Nastavenia sa nepodarilo uložiť: {} | Settings could not be saved: {} | Nastavení se nepodařilo uložit: {} | Einstellungen konnten nicht gespeichert werden: {} | No se pudieron guardar los ajustes: {} | Impossible d’enregistrer les réglages : {}
+
+# Tapety, počasie, widgety
+Vypnutá | Off | Vypnutá | Aus | Desactivado | Désactivé
+Žiara | Aurora | Záře | Polarlicht | Aurora | Aurore
+Sneh | Snow | Sníh | Schnee | Nieve | Neige
+Vlny | Waves | Vlny | Wellen | Olas | Vagues
+Vlastné video | Your own video | Vlastní video | Eigenes Video | Vídeo propio | Votre vidéo
+Video na živú tapetu | Video for the live wallpaper | Video na živou tapetu | Video für das Live-Hintergrundbild | Vídeo para el fondo animado | Vidéo pour le fond animé
+Živá tapeta sa nedá spustiť. {} | The live wallpaper can’t be started. {} | Živou tapetu nejde spustit. {} | Das Live-Hintergrundbild kann nicht gestartet werden. {} | No se puede iniciar el fondo animado. {} | Impossible de lancer le fond animé. {}
+Pracovná plocha Windows sa nenašla. | The Windows desktop was not found. | Plocha Windows se nenašla. | Der Windows-Desktop wurde nicht gefunden. | No se encontró el escritorio de Windows. | Le bureau Windows est introuvable.
+Video sa nedá prehrať, súbor chýba alebo má nepodporovaný formát. | The video can’t be played, the file is missing or its format is not supported. | Video nejde přehrát, soubor chybí nebo má nepodporovaný formát. | Das Video lässt sich nicht abspielen, die Datei fehlt oder das Format wird nicht unterstützt. | No se puede reproducir el vídeo, falta el archivo o su formato no es compatible. | Lecture impossible, le fichier manque ou son format n’est pas pris en charge.
+Prehrávanie videa zlyhalo. | Video playback failed. | Přehrávání videa selhalo. | Videowiedergabe fehlgeschlagen. | Falló la reproducción del vídeo. | La lecture de la vidéo a échoué.
+Počasie | Weather | Počasí | Wetter | Tiempo | Météo
+Počasie je teraz nedostupné, skús to neskôr | Weather is unavailable now, try again later | Počasí je teď nedostupné, zkus to později | Wetter gerade nicht verfügbar, versuch es später | El tiempo no está disponible, prueba más tarde | Météo indisponible, réessayez plus tard
+Také mesto sa nenašlo | No such city was found | Takové město se nenašlo | Diese Stadt wurde nicht gefunden | No se encontró esa ciudad | Ville introuvable
+Zadaj mesto | Enter a city | Zadej město | Stadt eingeben | Elige ciudad | Entrez une ville
+Hľadať | Search | Hledat | Suchen | Buscar | Chercher
+Hľadám… | Searching… | Hledám… | Suche läuft… | Buscando… | Recherche…
+Mesto a jeho poloha sa pošlú službe Open-Meteo.com.\nPočasie sa potom obnovuje každú pol hodinu. | The city and its location are sent to Open-Meteo.com.\nThe weather then refreshes every half hour. | Město a jeho poloha se pošlou službě Open-Meteo.com.\nPočasí se pak obnovuje každou půlhodinu. | Die Stadt und ihre Lage gehen an Open-Meteo.com.\nDas Wetter wird dann jede halbe Stunde aktualisiert. | La ciudad y su ubicación se envían a Open-Meteo.com.\nEl tiempo se actualiza cada media hora. | La ville et sa position sont envoyées à Open-Meteo.com.\nLa météo se met à jour toutes les demi-heures.
+Späť | Back | Zpět | Zurück | Atrás | Retour
+Vypnúť počasie | Turn off | Vypnout počasí | Ausschalten | Desactivar | Désactiver
+Disk | Disk | Disk | Disk | Disco | Disq.
+Bez batérie | No battery | Bez baterie | Kein Akku | Sin batería | Sans batterie
+Nabitá | Charged | Nabitá | Geladen | Cargada | Chargée
+V zásuvke | Plugged in | V zásuvce | Am Netz | Enchufado | Sur secteur
+Na batérii | On battery | Na baterii | Akkubetrieb | Con batería | Sur batterie
+{} · ešte {} | {} · {} more | {} · ještě {} | {} · {} weitere | {} · {} más | {} · {} de plus
+
+# Nastavenia
+Všeobecné | General | Obecné | Allgemein | General | Général
+Farby a okraj | Colors & border | Barvy a okraj | Farben & Rahmen | Colores y borde | Couleurs et bord
+Plocha | Desktop | Plocha | Desktop | Escritorio | Bureau
+Dock | Dock | Dock | Dock | Dock | Dock
+Mobil | Phone | Mobil | Handy | Móvil | Mobile
+O appke | About | O appce | Über Ostro | Acerca de | À propos
+Jazyk | Language | Jazyk | Sprache | Idioma | Langue
+Spúšťať s Windows | Start with Windows | Spouštět s Windows | Mit Windows starten | Iniciar con Windows | Lancer avec Windows
+Ostrov sa zobrazí hneď po prihlásení. | The island appears right after you sign in. | Ostrov se zobrazí hned po přihlášení. | Die Insel erscheint gleich nach der Anmeldung. | La isla aparece al iniciar sesión. | L’île s’affiche dès l’ouverture de session.
+Texty piesní | Lyrics | Texty písní | Songtexte | Letras de canciones | Paroles
+Názov skladby a interpret sa pošlú službe lrclib.net. | The song title and artist are sent to lrclib.net. | Název skladby a interpret se pošlou službě lrclib.net. | Titel und Interpret werden an lrclib.net gesendet. | El título y el artista se envían a lrclib.net. | Le titre et l’artiste sont envoyés à lrclib.net.
+História schránky | Clipboard history | Historie schránky | Zwischenablageverlauf | Historial del portapapeles | Historique du presse-papiers
+Ostáva v tomto PC. Po ukončení ostane iba pripnuté. | Stays on this PC. Only pinned items survive quitting. | Zůstává v tomto PC. Po ukončení zůstane jen připnuté. | Bleibt auf diesem PC. Angeheftetes bleibt erhalten. | Se queda en este PC. Al salir solo queda lo fijado. | Reste sur ce PC. Seuls les épinglés sont conservés.
+Číta ich z Windows, ostávajú v tomto PC. | Read from Windows, they stay on this PC. | Čte je z Windows, zůstávají v tomto PC. | Aus Windows gelesen, bleiben auf diesem PC. | Se leen de Windows y se quedan en este PC. | Lues dans Windows, elles restent sur ce PC.
+Appky na celú obrazovku | Full-screen apps | Appky na celou obrazovku | Vollbild-Apps | Apps a pantalla completa | Applis en plein écran
+Pri hre alebo videu sa ostrov sám skryje. | The island hides during a game or a video. | Při hře nebo videu se ostrov sám skryje. | Bei Spielen und Videos blendet sich die Insel aus. | La isla se oculta con un juego o un vídeo. | L’île se masque pendant un jeu ou une vidéo.
+Herný pás | Game bar | Herní pás | Spieleleiste | Barra de juego | Barre de jeu
+FPS, CPU, GPU a RAM hore nad hrou. | FPS, CPU, GPU and RAM above the game. | FPS, CPU, GPU a RAM nahoře nad hrou. | FPS, CPU, GPU und RAM über dem Spiel. | FPS, CPU, GPU y RAM sobre el juego. | FPS, CPU, GPU et RAM sur le jeu.
+Vypnutý | Off | Vypnutý | Aus | No | Désactivé
+Pri hrách | In games | Při hrách | In Spielen | En juegos | En jeu
+Vždy | Always | Vždy | Immer | Siempre | Toujours
+Vždy znamená aj nad videom a nad hrou, ktorú Windows nepozná. Hra musí bežať v okne bez okrajov, vo výhradnom režime celej obrazovky pás nevidno. FPS nemusia ísť pri hrách s ochranou proti podvádzaniu. | Always also covers videos and games Windows doesn’t recognize. The game must run in a borderless window, the bar is not visible in exclusive full screen. FPS may not work in games with anti-cheat. | Vždy znamená i nad videem a nad hrou, kterou Windows nezná. Hra musí běžet v okně bez okrajů, ve výhradním režimu celé obrazovky pás není vidět. FPS nemusí jít u her s ochranou proti podvádění. | Immer gilt auch für Videos und Spiele, die Windows nicht kennt. Das Spiel muss im randlosen Fenster laufen, im exklusiven Vollbild ist die Leiste nicht sichtbar. Mit Anti-Cheat gehen FPS eventuell nicht. | Siempre incluye vídeos y juegos que Windows no reconoce. El juego debe ir en ventana sin bordes, en pantalla completa exclusiva la barra no se ve. Los FPS pueden fallar en juegos con antitrampas. | Toujours inclut les vidéos et les jeux inconnus de Windows. Le jeu doit être en fenêtre sans bordure, la barre est invisible en plein écran exclusif. Les FPS peuvent manquer avec un anti-triche.
+Vlastný vzhľad | Custom look | Vlastní vzhled | Eigenes Aussehen | Aspecto propio | Apparence personnalisée
+Prekryje farby témy. Výber inej témy ho vypne. | Overrides the theme colors. Picking a theme turns it off. | Překryje barvy motivu. Výběr jiného motivu ho vypne. | Ersetzt die Designfarben. Ein anderes Design schaltet es aus. | Cambia los colores del tema. Elegir un tema lo desactiva. | Remplace les couleurs du thème. Choisir un thème l’arrête.
+Zapni ho a zmeň farbu pozadia, akcentu, textu aj okraja, hrúbku okraja, zaoblenie rohov, priehľadnosť a priebeh skladby. Platí pre ostrov, dock, widgety, herný pás aj panel s webom. Úpravy ostanú uložené, aj keď ho vypneš. | Turn it on to change the background, accent, text and border colors, border width, corner rounding, transparency and the song progress. It applies to the island, dock, widgets, game bar and web panel. Your changes are kept when you turn it off. | Zapni ho a změň barvu pozadí, akcentu, textu i okraje, tloušťku okraje, zaoblení rohů, průhlednost a průběh skladby. Platí pro ostrov, dock, widgety, herní pás i panel s webem. Úpravy zůstanou uložené, i když ho vypneš. | Schalte es ein und ändere Hintergrund-, Akzent-, Text- und Rahmenfarbe, Rahmenbreite, Eckenrundung, Transparenz und den Songfortschritt. Gilt für Insel, Dock, Widgets, Spieleleiste und Webpanel. Beim Ausschalten bleibt alles gespeichert. | Actívalo para cambiar los colores de fondo, acento, texto y borde, el grosor del borde, las esquinas, la transparencia y el progreso. Se aplica a la isla, el dock, los widgets, la barra de juego y el panel web. Los cambios se guardan aunque lo desactives. | Activez-la pour changer les couleurs du fond, de l’accent, du texte et du bord, l’épaisseur du bord, les coins, la transparence et la progression. Elle vaut pour l’île, le dock, les widgets, la barre de jeu et le panneau web. Vos choix sont conservés.
+Pozadie | Fill | Pozadí | Fläche | Fondo | Fond
+Akcent | Accent | Akcent | Akzent | Acento | Accent
+Okraj | Border | Okraj | Rahmen | Borde | Bord
+Farba | Color | Barva | Farbe | Color | Couleur
+Odtieň | Hue | Odstín | Farbton | Tono | Teinte
+Sýtosť | Saturation | Sytost | Sättigung | Saturación | Saturation
+Jas | Brightness | Jas | Helligkeit | Brillo | Luminosité
+Hrúbka okraja | Border width | Tloušťka okraje | Rahmenbreite | Grosor del borde | Épaisseur du bord
+Zaoblenie rohov | Corner rounding | Zaoblení rohů | Eckenrundung | Esquinas redondas | Coins arrondis
+Krytie pozadia | Background opacity | Krytí pozadí | Deckkraft | Opacidad del fondo | Opacité du fond
+Priebeh skladby | Song progress | Průběh skladby | Songfortschritt | Progreso | Progression
+Vlna | Wave | Vlna | Welle | Onda | Vague
+Čiara | Line | Čára | Linie | Línea | Ligne
+Korálky | Beads | Korálky | Perlen | Perlas | Perles
+Srdiečka | Hearts | Srdíčka | Herzen | Corazones | Cœurs
+Farby podľa obalu skladby | Colors from album art | Barvy podle obalu | Farben vom Cover | Colores de la carátula | Couleurs de la pochette
+Prevziať farby z témy | Copy theme colors | Převzít barvy z motivu | Designfarben laden | Copiar del tema | Copier le thème
+Téma | Theme | Motiv | Design | Tema | Thème
+Poloha | Position | Poloha | Position | Posición | Position
+Na boku stojí ostrov na výšku. | On a side the island stands upright. | Na boku stojí ostrov na výšku. | An der Seite steht die Insel hochkant. | En un lateral la isla se pone vertical. | Sur un côté, l’île est verticale.
+Hore | Top | Nahoře | Oben | Arriba | Haut
+Vľavo | Left | Vlevo | Links | Izquierda | Gauche
+Vpravo | Right | Vpravo | Rechts | Derecha | Droite
+Tvar | Shape | Tvar | Form | Forma | Forme
+Notch vychádza z okraja, ostrov pláva pri ňom. | A notch grows from the edge, an island floats near it. | Notch vychází z okraje, ostrov pluje u něj. | Die Notch wächst aus dem Rand, die Insel schwebt davor. | El notch sale del borde, la isla flota cerca. | L’encoche sort du bord, l’île flotte à côté.
+Ostrov | Island | Ostrov | Insel | Isla | Île
+Notch | Notch | Notch | Notch | Notch | Encoche
+Veľkosť v pokoji | Size at rest | Velikost v klidu | Größe in Ruhe | Tamaño en reposo | Taille au repos
+Malý ostrov s hodinami. | The small island with the clock. | Malý ostrov s hodinami. | Die kleine Insel mit der Uhr. | La isla pequeña con el reloj. | La petite île avec l’horloge.
+Veľkosť po otvorení | Size when open | Velikost po otevření | Größe geöffnet | Tamaño al abrirse | Taille ouverte
+Karta, text aj tlačidlá naraz. | The card, text and buttons together. | Karta, text i tlačítka najednou. | Karte, Text und Knöpfe zusammen. | Tarjeta, texto y botones a la vez. | La carte, le texte et les boutons.
+Pohyb | Motion | Pohyb | Bewegung | Movimiento | Mouvement
+Šetrný režim kreslí najviac 30 snímok. | Saver draws at most 30 frames. | Šetrný režim kreslí nejvýš 30 snímků. | Sparsam zeichnet höchstens 30 Bilder. | Ahorro dibuja como mucho 30 fotogramas. | Éco affiche au plus 30 images.
+Plynulý | Smooth | Plynulý | Flüssig | Fluido | Fluide
+Šetrný | Saver | Šetrný | Sparsam | Ahorro | Éco
+Živá tapeta | Live wallpaper | Živá tapeta | Live-Hintergrundbild | Fondo animado | Fond animé
+Stojí, keď ju zakryje okno alebo je obrazovka zamknutá. | Pauses when a window covers it or the screen is locked. | Stojí, když ji zakryje okno nebo je obrazovka zamčená. | Pausiert hinter Fenstern und bei gesperrtem PC. | Se detiene si una ventana lo tapa o la pantalla se bloquea. | S’arrête si une fenêtre le couvre ou si l’écran est verrouillé.
+Zatiaľ žiadne nie je vybraté. | None selected yet. | Zatím žádné není vybrané. | Noch keines ausgewählt. | Aún no hay ninguno. | Aucune pour l’instant.
+Vybrať… | Choose… | Vybrat… | Wählen… | Elegir… | Choisir…
+Tapeta aj na batérii | Wallpaper on battery | Tapeta i na baterii | Hintergrund auch im Akkubetrieb | Fondo también con batería | Fond animé sur batterie
+Vypnuté šetrí batériu, tapeta bez zásuvky stojí. | Off saves power, it pauses when unplugged. | Vypnuté šetří baterii, tapeta bez zásuvky stojí. | Aus spart Akku, ohne Netz steht das Bild still. | Desactivado ahorra batería, se detiene sin enchufe. | Désactivé, il s’arrête sans secteur et économise la batterie.
+Widgety na ploche | Desktop widgets | Widgety na ploše | Desktop-Widgets | Widgets en el escritorio | Widgets sur le bureau
+Pripni ich špendlíkom na karte Widgety. | Pin them on the Widgets card. | Připni je špendlíkem na kartě Widgety. | Hefte sie auf der Karte Widgets an. | Fíjalos en la tarjeta Widgets. | Épinglez-les sur la carte Widgets.
+Dock namiesto panela Windows | Dock instead of the taskbar | Dock místo panelu Windows | Dock statt Taskleiste | Dock en vez de la barra | Dock à la place de la barre
+Leží nad appkami. Panel Windows sa iba skryje. | It sits above apps. The Windows taskbar is only hidden. | Leží nad appkami. Panel Windows se jen skryje. | Liegt über den Apps. Die Taskleiste wird nur versteckt. | Queda sobre las apps. La barra de Windows solo se oculta. | Il passe au-dessus. La barre Windows est juste masquée.
+Veľkosť | Size | Velikost | Größe | Tamaño | Taille
+Celý dock v pokoji. | The whole dock at rest. | Celý dock v klidu. | Das ganze Dock in Ruhe. | Todo el dock en reposo. | Tout le dock au repos.
+Zväčšenie pod myšou | Magnification | Zvětšení pod myší | Vergrößerung | Ampliación | Agrandissement
+O koľko ikona narastie. Nula ho vypne. | How much an icon grows. Zero turns it off. | O kolik ikona naroste. Nula ho vypne. | Wie stark ein Symbol wächst. Null schaltet es aus. | Cuánto crece un icono. Cero lo desactiva. | De combien une icône grandit. Zéro l’arrête.
+Automaticky skrývať | Hide automatically | Automaticky skrývat | Automatisch ausblenden | Ocultar automáticamente | Masquer automatiquement
+Ukáže sa, keď myšou prídeš na spodný okraj. | Shows when the mouse reaches the bottom edge. | Ukáže se, když myší přijedeš na spodní okraj. | Erscheint, wenn die Maus den unteren Rand berührt. | Aparece al llevar el ratón al borde inferior. | Apparaît quand la souris touche le bord inférieur.
+Bodky pod otvorenými appkami | Dots under open apps | Tečky pod otevřenými appkami | Punkte unter offenen Apps | Puntos bajo las apps abiertas | Points sous les applis ouvertes
+Appku, ktorá ťa volá, označí oranžová aj bez nich. | An app calling for you gets an orange dot anyway. | Appku, která tě volá, označí oranžová i bez nich. | Ruft dich eine App, wird sie trotzdem orange markiert. | La app que te llama se marca en naranja igualmente. | Une appli qui vous appelle reste marquée en orange.
+Mobil ako ovládač: hudba, hlasitosť, mikrofón, appky. | Your phone as a remote: music, volume, microphone, apps. | Mobil jako ovladač: hudba, hlasitost, mikrofon, appky. | Das Handy als Fernbedienung: Musik, Ton, Mikrofon, Apps. | El móvil como mando: música, volumen, micrófono, apps. | Le mobile en télécommande : musique, volume, micro, applis.
+Mobil musí byť na rovnakej Wi‑Fi. Stránku si v ňom ulož na plochu, kód potom netreba. Neukazuj ho nikomu, komu nechceš dať ovládanie počítača. | The phone must be on the same Wi‑Fi. Save the page to its home screen and you won’t need the code again. Don’t show it to anyone you don’t want controlling your PC. | Mobil musí být na stejné Wi‑Fi. Stránku si v něm ulož na plochu, kód pak není třeba. Neukazuj ho nikomu, komu nechceš dát ovládání počítače. | Das Handy muss im selben WLAN sein. Lege die Seite auf den Startbildschirm, dann brauchst du den Code nicht mehr. Zeige ihn niemandem, der den PC nicht steuern soll. | El móvil debe estar en la misma Wi‑Fi. Guarda la página en su pantalla de inicio y no necesitarás el código. No lo enseñes a quien no deba controlar tu PC. | Le mobile doit être sur le même Wi‑Fi. Ajoutez la page à son écran d’accueil, le code ne sera plus utile. Ne le montrez à personne qui ne doit pas contrôler le PC.
+Naskenuj mobilom | Scan with your phone | Naskenuj mobilem | Mit dem Handy scannen | Escanea con el móvil | Scannez avec le mobile
+Appky v PC Decku | Apps in PC Deck | Appky v PC Decku | Apps im PC Deck | Apps en PC Deck | Applis dans PC Deck
+Sú to tie, ktoré máš pripnuté v Spúšťači. | The ones you pinned in the Launcher. | Jsou to ty, které máš připnuté ve Spouštěči. | Die, die du im Starter angeheftet hast. | Las que tienes fijadas en el Lanzador. | Celles que vous avez épinglées dans le Lanceur.
+Súbory do mobilu | Files to your phone | Soubory do mobilu | Dateien aufs Handy | Archivos al móvil | Fichiers vers le mobile
+Daj ich na policu a klikni na Do mobilu. | Put them on the Shelf and click To phone. | Dej je na polici a klikni na Do mobilu. | Leg sie in die Ablage und klicke auf Aufs Handy. | Ponlos en el Estante y pulsa Al móvil. | Mettez-les sur l’Étagère et cliquez sur Vers le mobile.
+Pridá záznam do jeho {}, pôvodný odloží. | Adds an entry to its {} and keeps a backup. | Přidá záznam do jeho {}, původní odloží. | Ergänzt {} und sichert das Original. | Añade una entrada a {} y guarda copia. | Ajoute une entrée à {} et garde une copie.
+Na tomto počítači nie je. | Not on this computer. | Na tomto počítači není. | Nicht auf diesem Computer. | No está en este equipo. | Absent de cet ordinateur.
+Odpojiť | Disconnect | Odpojit | Trennen | Desconectar | Déconnecter
+Záznam je starý alebo vedie na iné Ostro. | The entry is old or points to another Ostro. | Záznam je starý nebo vede na jiné Ostro. | Der Eintrag ist alt oder gehört zu einem anderen Ostro. | La entrada es antigua o apunta a otro Ostro. | L’entrée est ancienne ou vise un autre Ostro.
+Opraviť | Fix | Opravit | Reparieren | Reparar | Réparer
+Skúsiť znova | Try again | Zkusit znovu | Nochmal | Reintentar | Réessayer
+Povoľovať z ostrova | Approve from the island | Povolovat z ostrova | Auf der Insel erlauben | Autorizar desde la isla | Autoriser depuis l’île
+Vypnuté: Ostro iba ukáže, že agent čaká. | Off: Ostro only shows that an agent is waiting. | Vypnuto: Ostro jen ukáže, že agent čeká. | Aus: Ostro zeigt nur, dass ein Agent wartet. | Desactivado: Ostro solo muestra que espera. | Désactivé : Ostro montre juste qu’un agent attend.
+Vlastný agent | Custom agent | Vlastní agent | Eigener Agent | Agente propio | Agent personnalisé
+Nech spustí: ostro.exe --agent Meno pracuje \"úloha\" | Have it run: ostro.exe --agent Name working \"task\" | Ať spustí: ostro.exe --agent Jméno working \"úkol\" | Er startet: ostro.exe --agent Name working \"Aufgabe\" | Que ejecute: ostro.exe --agent Nombre working \"tarea\" | Il lance : ostro.exe --agent Nom working \"tâche\"
+Kopírovať | Copy | Kopírovat | Kopieren | Copiar | Copier
+Namiesto pracuje môže byť caka, hotovo alebo chyba. | Instead of working it can be waiting, done or error. | Místo working může být waiting, done nebo error. | Statt working geht auch waiting, done oder error. | En vez de working puede ser waiting, done o error. | Au lieu de working : waiting, done ou error.
+Verzia {}, fáza 11 | Version {} | Verze {} | Version {} | Versión {} | Version {}
+Nastavenia sú v priečinku %APPDATA%\\Ostro. Na internet ide iba názov skladby a interpret, ak si zapneš texty piesní, mesto, ak si zapneš počasie, a stránky, ktoré si sám otvoríš v paneli. Súbory do mobilu a PC Deck idú iba po domácej sieti. Čo robia AI agenti, Ostro neukladá ani nikam neposiela. Počasie: Open-Meteo.com (CC BY 4.0). | Settings are in %APPDATA%\\Ostro. Only these go online: the song title and artist if you turn on lyrics, your city if you turn on weather, and pages you open in the panel. Files to your phone and PC Deck stay on your home network. Ostro neither stores nor sends what AI agents do. Weather: Open-Meteo.com (CC BY 4.0). | Nastavení je ve složce %APPDATA%\\Ostro. Na internet jde jen název skladby a interpret, když si zapneš texty písní, město, když si zapneš počasí, a stránky, které si sám otevřeš v panelu. Soubory do mobilu a PC Deck jdou jen po domácí síti. Co dělají AI agenti, Ostro neukládá ani nikam neposílá. Počasí: Open-Meteo.com (CC BY 4.0). | Die Einstellungen liegen in %APPDATA%\\Ostro. Ins Internet gehen nur Titel und Interpret bei eingeschalteten Songtexten, die Stadt beim Wetter und Seiten, die du im Panel öffnest. Dateien aufs Handy und PC Deck bleiben im Heimnetz. Was KI-Agenten tun, speichert und sendet Ostro nicht. Wetter: Open-Meteo.com (CC BY 4.0). | Los ajustes están en %APPDATA%\\Ostro. A internet solo van el título y el artista si activas las letras, tu ciudad si activas el tiempo y las páginas que abras en el panel. Los archivos al móvil y PC Deck no salen de tu red doméstica. Ostro no guarda ni envía lo que hacen los agentes de IA. Tiempo: Open-Meteo.com (CC BY 4.0). | Les réglages sont dans %APPDATA%\\Ostro. Seuls partent sur internet le titre et l’artiste si vous activez les paroles, votre ville si vous activez la météo et les pages ouvertes dans le panneau. Les fichiers vers le mobile et PC Deck restent sur votre réseau. Ostro n’enregistre ni n’envoie l’activité des agents IA. Météo : Open-Meteo.com (CC BY 4.0).
+
+# Inštalátor
+Nainštalovať Ostro?\n\nSkopíruje sa do {}. Práva správcu netreba. | Install Ostro?\n\nIt will be copied to {}. No administrator rights are needed. | Nainstalovat Ostro?\n\nZkopíruje se do {}. Práva správce nejsou třeba. | Ostro installieren?\n\nEs wird nach {} kopiert. Administratorrechte sind nicht nötig. | ¿Instalar Ostro?\n\nSe copiará en {}. No hacen falta permisos de administrador. | Installer Ostro ?\n\nIl sera copié dans {}. Aucun droit d’administrateur n’est requis.
+Inštalácia sa nepodarila: {} | Installation failed: {} | Instalace se nezdařila: {} | Installation fehlgeschlagen: {} | La instalación falló: {} | L’installation a échoué : {}
+Ostro je nainštalované, ale chýba v ponuke Štart alebo v zozname appiek: {} | Ostro is installed but missing from the Start menu or the app list: {} | Ostro je nainstalované, ale chybí v nabídce Start nebo v seznamu appek: {} | Ostro ist installiert, fehlt aber im Startmenü oder in der App-Liste: {} | Ostro está instalado, pero falta en el menú Inicio o en la lista de apps: {} | Ostro est installé, mais absent du menu Démarrer ou de la liste des applis : {}
+Ostrov na okraji obrazovky | An island at the edge of your screen | Ostrov na okraji obrazovky | Eine Insel am Bildschirmrand | Una isla en el borde de la pantalla | Une île au bord de l’écran
+Toto Ostro nie je nainštalované, stačí zmazať jeho súbor. | This Ostro is not installed, just delete its file. | Toto Ostro není nainstalované, stačí smazat jeho soubor. | Dieses Ostro ist nicht installiert, lösche einfach die Datei. | Este Ostro no está instalado, basta con borrar su archivo. | Cet Ostro n’est pas installé, supprimez simplement son fichier.
+Odinštalovať Ostro? | Uninstall Ostro? | Odinstalovat Ostro? | Ostro deinstallieren? | ¿Desinstalar Ostro? | Désinstaller Ostro ?
+Zmazať aj tvoje dáta? Sú to nastavenia, pripomienky, štatistiky, pripnuté položky schránky, kópie na polici a prihlásenia v paneli s webom. Nedá sa to vrátiť. | Delete your data too? This means settings, reminders, statistics, pinned clipboard items, copies on the Shelf and sign-ins in the web panel. It can’t be undone. | Smazat i tvoje data? Jsou to nastavení, připomínky, statistiky, připnuté položky schránky, kopie na polici a přihlášení v panelu s webem. Nejde to vrátit. | Auch deine Daten löschen? Das sind Einstellungen, Erinnerungen, Statistiken, angeheftete Einträge der Zwischenablage, Kopien in der Ablage und Anmeldungen im Webpanel. Das lässt sich nicht rückgängig machen. | ¿Borrar también tus datos? Son los ajustes, recordatorios, estadísticas, elementos fijados del portapapeles, copias del Estante y sesiones del panel web. No se puede deshacer. | Supprimer aussi vos données ? Il s’agit des réglages, rappels, statistiques, éléments épinglés du presse-papiers, copies sur l’Étagère et connexions du panneau web. C’est irréversible.
+Ostro je odinštalované. | Ostro has been uninstalled. | Ostro je odinstalované. | Ostro wurde deinstalliert. | Ostro se ha desinstalado. | Ostro a été désinstallé.
+Zmazať sa nepodarilo, spravíš to ručne: | These could not be deleted, please do it by hand: | Smazat se nepodařilo, uděláš to ručně: | Konnte nicht gelöscht werden, bitte von Hand löschen: | No se pudo borrar, hazlo a mano: | Suppression impossible, faites-le à la main :
+Používateľ to zamietol. | The user denied it. | Uživatel to zamítl. | Der Benutzer hat es abgelehnt. | El usuario lo ha denegado. | L’utilisateur a refusé.
+Súbory do mobilu a PC Deck. Iba zariadenia v tej istej súkromnej sieti. | Files to your phone and PC Deck. Only devices on the same private network. | Soubory do mobilu a PC Deck. Jen zařízení ve stejné privátní síti. | Dateien aufs Handy und PC Deck. Nur Geräte im selben privaten Netzwerk. | Archivos al móvil y PC Deck. Solo dispositivos de la misma red privada. | Fichiers vers le mobile et PC Deck. Uniquement les appareils du même réseau privé.
+Ostro sa nepodarilo spustiť: {} | Ostro could not start: {} | Ostro se nepodařilo spustit: {} | Ostro konnte nicht gestartet werden: {} | No se pudo iniciar Ostro: {} | Impossible de démarrer Ostro : {}

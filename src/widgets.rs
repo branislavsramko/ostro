@@ -1,9 +1,10 @@
 //! Widgety. Tá istá dlaždica sa kreslí v karte aj vo vlastnom okne na ploche.
-use crate::card::{Action, Track, Ui, focus_ring, mix, rounded_image, tint};
+use crate::card::{Action, Track, Ui, focus_ring, mix, tint};
 use crate::gfx::*;
 use crate::icons;
+use crate::lang::{self, tf, tr};
 use crate::panels::field;
-use crate::plan::{DAY, Reminders, WEEK, date, weekday, when};
+use crate::plan::{DAY, Reminders, date, weekday, when};
 use crate::theme::*;
 use crate::weather::{Place, Weather};
 use windows::Win32::Foundation::FILETIME;
@@ -71,7 +72,7 @@ pub struct Sys {
     pub ram: f32,
     disk: Option<f32>,
     /// Percentá a či je v zásuvke. Stolný počítač batériu nemá.
-    pub battery: Option<(u8, bool)>,
+    pub battery: Option<crate::card::Charge>,
     last: Option<(u64, u64)>,
 }
 
@@ -163,24 +164,24 @@ pub fn page(p: &Painter, ui: &mut Ui, d: &Page, typing: bool) {
 
 fn city_page(p: &Painter, ui: &mut Ui, d: &Page, city: &str, typing: bool) {
     let w = d.data.weather;
-    p.text("Počasie", rect(X, 52.0, 300.0, 32.0), Font::Semibold, 21.0, Align::Left, WHITE);
-    field(p, ui, rect(X - 9.0, 94.0, 430.0, 38.0), icons::SEARCH, "Zadaj mesto", city, typing, 0.0, Action::City);
+    p.text(tr("Počasie"), rect(X, 52.0, 300.0, 32.0), Font::Semibold, 21.0, Align::Left, WHITE);
+    field(p, ui, rect(X - 9.0, 94.0, 430.0, 38.0), icons::SEARCH, tr("Zadaj mesto"), city, typing, 0.0, Action::City);
     let button = |ui: &mut Ui, r: Rect, t: &str, main: bool, a: Action| {
         let hot = ui.hot(r, a);
         p.fill(r, 18.0, if main { rgb(0xf2f1ed) } else { fade(WHITE, if hot { 0.22 } else { 0.13 }) });
         p.text(t, r, Font::Semibold, 13.5, Align::Center, if main { rgb(0x111111) } else { WHITE });
     };
-    button(ui, rect(X + 431.0, 95.0, 112.0, 36.0), "Hľadať", true, Action::CityFind);
+    button(ui, rect(X + 431.0, 95.0, 112.0, 36.0), tr("Hľadať"), true, Action::CityFind);
     let note = match () {
-        _ if w.searching => "Hľadám…",
-        _ if !w.note.is_empty() => w.note,
-        _ => "Mesto a jeho poloha sa pošlú službe Open-Meteo.com.\nPočasie sa potom obnovuje každú pol hodinu.",
+        _ if w.searching => tr("Hľadám…"),
+        _ if !w.note.is_empty() => tr(w.note),
+        _ => tr("Mesto a jeho poloha sa pošlú službe Open-Meteo.com.\nPočasie sa potom obnovuje každú pol hodinu."),
     };
     let c = if w.note.is_empty() { fade(WHITE, 0.62) } else { rgb(0xe0913a) };
     p.text(note, rect(X, 144.0, 520.0, 44.0), Font::Regular, 14.0, Align::Left, c);
-    button(ui, rect(X - 9.0, 206.0, 92.0, 36.0), "Späť", false, Action::CityClose);
+    button(ui, rect(X - 9.0, 206.0, 92.0, 36.0), tr("Späť"), false, Action::CityClose);
     if d.data.place.is_some() {
-        button(ui, rect(X + 91.0, 206.0, 140.0, 36.0), "Vypnúť počasie", false, Action::CityOff);
+        button(ui, rect(X + 91.0, 206.0, 140.0, 36.0), tr("Vypnúť počasie"), false, Action::CityOff);
     }
 }
 
@@ -193,15 +194,14 @@ pub fn tile(p: &Painter, ui: &mut Ui, kind: Kind, d: &Data, (x, y): (f32, f32)) 
         Kind::Clock => {
             let t = format!("{}:{:02}", d.now.rem_euclid(DAY) / 60, d.now.rem_euclid(60));
             let day = d.now.div_euclid(DAY);
-            let (_, m, dd) = date(day);
             p.text(&t, at(14.0, 14.0, wide, 44.0), Font::Semibold, 38.0, Align::Left, WHITE);
-            let t = format!("{} {dd}. {m}.", WEEK[weekday(day)]);
+            let t = lang::date("{0} {1}. {2}.", date(day), weekday(day));
             p.text(&t, at(14.0, 62.0, wide, 20.0), Font::Regular, 14.0, Align::Left, dim);
         }
         Kind::Weather => {
             let (Some(place), sky) = (d.place, d.weather.sky()) else {
                 p.icon(icons::CLOUD, x + 32.0, y + 34.0, 34.0, 1.6, fade(WHITE, 0.75));
-                p.text("Zadaj mesto", at(14.0, 62.0, wide, 20.0), Font::Regular, 14.0, Align::Left, dim);
+                p.text(tr("Zadaj mesto"), at(14.0, 62.0, wide, 20.0), Font::Regular, 14.0, Align::Left, dim);
                 return;
             };
             let deg = |t: f32| format!("{}°", t.round() as i32);
@@ -216,7 +216,7 @@ pub fn tile(p: &Painter, ui: &mut Ui, kind: Kind, d: &Data, (x, y): (f32, f32)) 
             }
         }
         Kind::System => {
-            let rows = [("CPU", d.sys.cpu), ("RAM", Some(d.sys.ram)), ("Disk", d.sys.disk)];
+            let rows = [("CPU", d.sys.cpu), ("RAM", Some(d.sys.ram)), (tr("Disk"), d.sys.disk)];
             for (i, (name, v)) in rows.into_iter().enumerate() {
                 let dy = 13.0 + 24.0 * i as f32;
                 p.text(name, at(14.0, dy, 36.0, 20.0), Font::Regular, 13.0, Align::Left, dim);
@@ -239,14 +239,14 @@ pub fn tile(p: &Painter, ui: &mut Ui, kind: Kind, d: &Data, (x, y): (f32, f32)) 
             p.stroke(at(14.0, 22.0, 42.0, 22.0), 6.5, 1.8, fade(WHITE, 0.6));
             p.fill(at(58.5, 29.0, 3.0, 8.0), 1.5, fade(WHITE, 0.6));
             if d.sys.battery.is_none() {
-                return p.text("Bez batérie", at(14.0, 62.0, wide, 20.0), Font::Regular, 14.0, Align::Left, dim);
+                return p.text(tr("Bez batérie"), at(14.0, 62.0, wide, 20.0), Font::Regular, 14.0, Align::Left, dim);
             }
             p.fill(at(17.0, 25.0, 36.0 * full as f32 / 100.0, 16.0), 4.0, c);
             p.text(&format!("{full} %"), at(70.0, 14.0, 76.0, 38.0), Font::Semibold, 25.0, Align::Left, WHITE);
             let t = match full {
-                100 if plugged => "Nabitá",
-                _ if plugged => "V zásuvke",
-                _ => "Na batérii",
+                100 if plugged => tr("Nabitá"),
+                _ if plugged => tr("V zásuvke"),
+                _ => tr("Na batérii"),
             };
             p.text(t, at(14.0, 62.0, wide, 20.0), Font::Regular, 14.0, Align::Left, dim);
         }
@@ -254,30 +254,44 @@ pub fn tile(p: &Painter, ui: &mut Ui, kind: Kind, d: &Data, (x, y): (f32, f32)) 
             let mut next: Vec<_> = d.reminders.items.iter().collect();
             next.sort_by_key(|r| r.due);
             p.icon(icons::BELL, x + 22.0, y + 22.0, 17.0, 2.0, rgb(0xe0913a));
-            p.text("Pripomienky", at(36.0, 12.0, 106.0, 20.0), Font::Semibold, 13.5, Align::Left, WHITE);
+            p.text(tr("Pripomienky"), at(36.0, 12.0, 106.0, 20.0), Font::Semibold, 13.5, Align::Left, WHITE);
             let Some(r) = next.first() else {
-                return p.text("Nič naplánované", at(14.0, 62.0, wide, 20.0), Font::Regular, 14.0, Align::Left, dim);
+                return p.text(
+                    tr("Nič naplánované"),
+                    at(14.0, 62.0, wide, 20.0),
+                    Font::Regular,
+                    14.0,
+                    Align::Left,
+                    dim,
+                );
             };
             p.text(&r.text, at(14.0, 40.0, wide, 20.0), Font::Semibold, 14.0, Align::Left, WHITE);
             let t = when(r.due, d.now);
-            let t = if next.len() > 1 { format!("{t} · ešte {}", next.len() - 1) } else { t };
+            let t = if next.len() > 1 { tf("{} · ešte {}", &[&t, &(next.len() - 1)]) } else { t };
             p.text(&t, at(14.0, 62.0, wide, 20.0), Font::Regular, 13.0, Align::Left, dim);
         }
         Kind::Music => {
             let Some(t) = d.track else {
                 p.icon(icons::MUSIC, x + 31.0, y + 33.0, 32.0, 1.6, fade(WHITE, 0.75));
-                return p.text("Nič nehrá", at(14.0, 62.0, wide, 20.0), Font::Regular, 14.0, Align::Left, dim);
+                return p.text(tr("Nič nehrá"), at(14.0, 62.0, wide, 20.0), Font::Regular, 14.0, Align::Left, dim);
             };
             let c = tint(d.theme, t);
             match &t.art {
-                Some((art, _)) => rounded_image(p, art, at(12.0, 12.0, 38.0, 38.0), 10.0),
+                Some((art, _)) => p.rounded_image(art, at(12.0, 12.0, 38.0, 38.0), 10.0),
                 None => {
                     p.fill(at(12.0, 12.0, 38.0, 38.0), 10.0, fade(c, 0.2));
                     p.icon(icons::MUSIC, x + 31.0, y + 31.0, 20.0, 1.7, c);
                 }
             }
             p.text(&t.title, at(59.0, 11.0, 84.0, 20.0), Font::Semibold, 13.5, Align::Left, WHITE);
-            p.text(&t.artist, at(59.0, 30.0, 98.0, 19.0), Font::Regular, 12.5, Align::Left, mix(c, WHITE, 0.25));
+            p.text(
+                &t.artist,
+                at(59.0, 30.0, 98.0, 19.0),
+                Font::Regular,
+                12.5,
+                Align::Left,
+                mix(c, p.tone(WHITE), 0.25),
+            );
             let play = if t.playing { icons::PAUSE } else { icons::PLAY };
             let row =
                 [(icons::PREV, Action::Prev, 17.0), (play, Action::Toggle, 20.0), (icons::NEXT, Action::Next, 17.0)];
@@ -307,8 +321,10 @@ fn look(code: u32, day: bool) -> (&'static str, Color) {
 /// Celé okno widgetu na ploche.
 pub fn window(p: &Painter, ui: &mut Ui, kind: Kind, d: &Data) {
     let r = rect(0.0, 0.0, TILE.0, TILE.1);
-    p.fill(r, 20.0, fade(d.theme.bg, 0.8));
-    p.stroke(rect(0.5, 0.5, TILE.0 - 1.0, TILE.1 - 1.0), 19.5, 1.0, fade(WHITE, 0.12));
+    let round = 20.0 * d.theme.round;
+    p.fill(r, round, fade(d.theme.bg, 0.8 * d.theme.alpha));
+    p.border(r, round, d.theme, 0.12);
+    p.wear(Some(d.theme));
     tile(p, ui, kind, d, (0.0, 0.0));
 }
 

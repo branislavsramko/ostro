@@ -4,6 +4,7 @@ use crate::day::{GREEN, LIGHT, ORANGE, VIOLET, bubble, button, cross, list};
 use crate::gfx::*;
 use crate::hook::{ANSWER, Answer, Kind, News};
 use crate::icons;
+use crate::lang::{tf, tr};
 use crate::links::AGENTS;
 use crate::pages::ago;
 use crate::panels::{Pill, RED};
@@ -291,7 +292,7 @@ impl Jobs {
     pub fn live(&self, state: State) -> Option<Pill<'_>> {
         let j = self.list.iter().find(|j| j.state == state)?;
         Some(match state {
-            State::Waits => Pill { icon: icons::BOT, color: ORANGE, text: "Čaká na teba", clock: None },
+            State::Waits => Pill { icon: icons::BOT, color: ORANGE, text: tr("Čaká na teba"), clock: None },
             _ => {
                 let clock = Some(time(j.since.elapsed().as_secs_f32()));
                 Pill { icon: icons::BOT, color: VIOLET, text: j.name(), clock }
@@ -340,13 +341,13 @@ pub fn page(p: &Painter, ui: &mut Ui, d: &Page, scroll: f32) {
     let all = &d.jobs.list;
     if all.is_empty() {
         let (title, text) = if d.linked {
-            ("Nikto nepracuje", "Keď dáš agentovi prácu, objaví sa tu")
+            (tr("Nikto nepracuje"), tr("Keď dáš agentovi prácu, objaví sa tu"))
         } else {
-            ("AI agenti", "Uvidíš, kto pracuje, skončil alebo čaká na teba")
+            (tr("AI agenti"), tr("Uvidíš, kto pracuje, skončil alebo čaká na teba"))
         };
         empty(p, icons::BOT, title, text, if d.linked { 66.0 } else { 47.0 }, rgb(0xb9acf0));
         if !d.linked {
-            button(p, ui, rect((W - 104.0) / 2.0, 163.0, 104.0, 32.0), "Pripojiť", true, Action::AgentSetup);
+            button(p, ui, rect((W - 104.0) / 2.0, 163.0, 104.0, 32.0), tr("Pripojiť"), true, Action::AgentSetup);
         }
         return;
     }
@@ -369,16 +370,16 @@ pub fn page(p: &Painter, ui: &mut Ui, d: &Page, scroll: f32) {
         p.text(&about, line(27.0, 345.0), Font::Regular, 13.0, Align::Left, fade(WHITE, 0.62));
         if ask.is_some() {
             let b = rect(r.right - 97.0, r.top + 12.0, 86.0, 30.0);
-            return button(p, ui, b, "Zobraziť", true, Action::AgentShow(j.id));
+            return button(p, ui, b, tr("Zobraziť"), true, Action::AgentShow(j.id));
         }
         let state = match j.state {
-            State::Waits => "Čaká na teba".into(),
-            State::Works => format!("Pracuje {}", time(j.since.elapsed().as_secs_f32())),
+            State::Waits => tr("Čaká na teba").into(),
+            State::Works => tf("Pracuje {}", &[&time(j.since.elapsed().as_secs_f32())]),
             s => {
                 let word = match s {
-                    State::Done => "Hotovo",
-                    State::Failed => "Chyba",
-                    _ => "Prerušené",
+                    State::Done => tr("Hotovo"),
+                    State::Failed => tr("Chyba"),
+                    _ => tr("Prerušené"),
                 };
                 format!("{word} · {}", ago(0, j.at.elapsed().as_millis() as u64))
             }
@@ -420,9 +421,9 @@ pub fn alert(p: &Painter, ui: &mut Ui, j: &Job) {
     };
     let Some(a) = j.asks.first() else {
         match j.state {
-            State::Done => title(&format!("{} skončil", j.name())),
-            State::Failed => title(&format!("{} skončil s chybou", j.name())),
-            _ => title(&format!("{} čaká na teba", j.name())),
+            State::Done => title(&tf("{} skončil", &[&j.name()])),
+            State::Failed => title(&tf("{} skončil s chybou", &[&j.name()])),
+            _ => title(&tf("{} čaká na teba", &[&j.name()])),
         }
         let more = match j.state {
             State::Done | State::Failed if !j.text.is_empty() => j.text.clone(),
@@ -431,13 +432,13 @@ pub fn alert(p: &Painter, ui: &mut Ui, j: &Job) {
         };
         return sub(&more);
     };
-    title(&format!("{} žiada povolenie", j.name()));
+    title(&tf("{} žiada povolenie", &[&j.name()]));
     let mut about = a.tool.clone();
     if !j.place.is_empty() {
         about += &format!(" · {}", j.place);
     }
     if j.asks.len() > 1 {
-        about += &format!(" · ďalšie: {}", j.asks.len() - 1);
+        about += &(" · ".to_string() + &tf("ďalšie: {}", &[&(j.asks.len() - 1)]));
     }
     sub(&about);
 
@@ -454,13 +455,20 @@ pub fn alert(p: &Painter, ui: &mut Ui, j: &Job) {
     }
     let y = box_.bottom + 12.0;
     if fits {
-        button(p, ui, rect(28.0, y, 104.0, 32.0), "Povoliť", true, Action::AgentAnswer(a.id, Answer::Allow));
+        button(p, ui, rect(28.0, y, 104.0, 32.0), tr("Povoliť"), true, Action::AgentAnswer(a.id, Answer::Allow));
     } else {
-        let t = "Celé to uvidíš iba v appke";
+        let t = tr("Celé to uvidíš iba v appke");
         p.text(t, rect(30.0, y, 190.0, 32.0), Font::Regular, 13.0, Align::Left, rgb(0xf0b878));
     }
-    button(p, ui, rect(w - 256.0, y, 104.0, 32.0), "Zamietnuť", false, Action::AgentAnswer(a.id, Answer::Deny));
-    button(p, ui, rect(w - 144.0, y, 116.0, 32.0), "Riešiť v appke", false, Action::AgentAnswer(a.id, Answer::Later));
+    button(p, ui, rect(w - 256.0, y, 104.0, 32.0), tr("Zamietnuť"), false, Action::AgentAnswer(a.id, Answer::Deny));
+    button(
+        p,
+        ui,
+        rect(w - 144.0, y, 116.0, 32.0),
+        tr("Riešiť v appke"),
+        false,
+        Action::AgentAnswer(a.id, Answer::Later),
+    );
 }
 
 #[cfg(test)]

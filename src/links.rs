@@ -53,7 +53,7 @@ fn exe() -> String {
 
 /// Príkaz, ktorým sa Ostru ozve vlastný agent.
 pub fn example() -> String {
-    format!("\"{}\" --agent \"Môj agent\" pracuje \"Názov úlohy\"", exe())
+    format!("\"{}\" {}", exe(), crate::lang::tr("--agent \"Môj agent\" pracuje \"Názov úlohy\""))
 }
 
 /// Príkaz pre `cmd /C`. Úvodzovky iba keď treba, nie každý agent ich odovzdá správne.

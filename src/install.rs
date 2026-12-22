@@ -1,5 +1,6 @@
 //! Inštalácia pre jedného používateľa, bez práv správcu a bez ďalších programov. Inštalátor je ten istý súbor
 //! s názvom `Ostro-instalator.exe`.
+use crate::lang::{tf, tr};
 use crate::{lan, links, settings};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -38,7 +39,7 @@ fn say(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
 
 pub fn install() {
     let to = target();
-    let ask = format!("Nainštalovať Ostro?\n\nSkopíruje sa do {}. Práva správcu netreba.", to.display());
+    let ask = tf("Nainštalovať Ostro?\n\nSkopíruje sa do {}. Práva správcu netreba.", &[&to.display()]);
     if say(&ask, MB_OKCANCEL | MB_ICONINFORMATION) != IDOK {
         return;
     }
@@ -49,7 +50,7 @@ pub fn install() {
         std::process::Command::new(&to).arg("--nainstalovane").current_dir(crate::apps::system_dir()).spawn()
     });
     if let Err(e) = done {
-        say(&format!("Inštalácia sa nepodarila: {e}"), MB_ICONERROR);
+        say(&tf("Inštalácia sa nepodarila: {}", &[&e]), MB_ICONERROR);
     }
 }
 
@@ -88,7 +89,7 @@ fn stop_running() {
 pub fn register() {
     let r = link(&shortcut(), &target()).and_then(|_| entry(ENTRY, &target()));
     if let Err(e) = r {
-        say(&format!("Ostro je nainštalované, ale chýba v ponuke Štart alebo v zozname appiek: {e}"), MB_ICONWARNING);
+        say(&tf("Ostro je nainštalované, ale chýba v ponuke Štart alebo v zozname appiek: {}", &[&e]), MB_ICONWARNING);
     }
     if settings::autostart() {
         settings::set_autostart(true);
@@ -99,7 +100,7 @@ fn link(at: &Path, exe: &Path) -> Result<()> {
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         l.SetPath(&HSTRING::from(exe))?;
-        l.SetDescription(w!("Ostrov na okraji obrazovky"))?;
+        l.SetDescription(&HSTRING::from(tr("Ostrov na okraji obrazovky")))?;
         l.cast::<IPersistFile>()?.Save(&HSTRING::from(at), true)
     }
 }
@@ -127,16 +128,18 @@ fn entry(key: PCWSTR, exe: &Path) -> Result<()> {
 pub fn uninstall() {
     let me = std::env::current_exe().unwrap_or_default();
     if !me.to_string_lossy().eq_ignore_ascii_case(&target().to_string_lossy()) {
-        say("Toto Ostro nie je nainštalované, stačí zmazať jeho súbor.", MB_ICONINFORMATION);
+        say(tr("Toto Ostro nie je nainštalované, stačí zmazať jeho súbor."), MB_ICONINFORMATION);
         return;
     }
-    if say("Odinštalovať Ostro?", MB_YESNO | MB_ICONQUESTION) != IDYES {
+    if say(tr("Odinštalovať Ostro?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return;
     }
-    let ask = "Zmazať aj tvoje dáta? Sú to nastavenia, pripomienky, štatistiky, pripnuté položky schránky, kópie na \
-               polici a prihlásenia v paneli s webom. Nedá sa to vrátiť.";
+    let ask =
+        tr("Zmazať aj tvoje dáta? Sú to nastavenia, pripomienky, štatistiky, pripnuté položky schránky, kópie na \
+               polici a prihlásenia v paneli s webom. Nedá sa to vrátiť.");
     let wipe = say(ask, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
     stop_running();
+    crate::taskbar::give_back_space();
     // Hook, ktorý vedie na zmazaný súbor, by agentovi pri každom kroku hlásil chybu.
     for i in (0..links::AGENTS.len()).filter(|i| links::status(*i) == links::Status::On) {
         links::set(i, false);
@@ -156,9 +159,10 @@ pub fn uninstall() {
     if remove_self(&me).is_err() {
         left.push(me.parent().unwrap_or(&me).into());
     }
-    let mut text = "Ostro je odinštalované.".to_string();
+    let mut text = tr("Ostro je odinštalované.").to_string();
     if !left.is_empty() {
-        text += "\n\nZmazať sa nepodarilo, spravíš to ručne:";
+        text += "\n\n";
+        text += tr("Zmazať sa nepodarilo, spravíš to ručne:");
         left.iter().for_each(|d| text += &format!("\n{}", d.display()));
     }
     say(&text, MB_ICONINFORMATION);

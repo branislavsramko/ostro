@@ -1,5 +1,6 @@
 //! Domáca sieť: adresa počítača, či je sieť súkromná a pravidlo brány Windows.
 //! Typ siete Ostro nemení. Pravidlo platí iba pre súkromnú sieť a pridá sa až po kliknutí.
+use crate::lang::tr;
 use crate::server::PORT;
 use std::net::Ipv4Addr;
 use windows::Win32::Foundation::CloseHandle;
@@ -150,7 +151,7 @@ pub fn allow() -> Result<()> {
         let _ = all.Remove(&name);
         let r: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_ALL)?;
         r.SetName(&name)?;
-        r.SetDescription(&BSTR::from("Súbory do mobilu a PC Deck. Iba zariadenia v tej istej súkromnej sieti."))?;
+        r.SetDescription(&BSTR::from(tr("Súbory do mobilu a PC Deck. Iba zariadenia v tej istej súkromnej sieti.")))?;
         r.SetApplicationName(&BSTR::from(exe()))?;
         r.SetProtocol(NET_FW_IP_PROTOCOL_TCP.0)?;
         r.SetLocalPorts(&BSTR::from(PORT.to_string()))?;

@@ -25,17 +25,17 @@ input{width:100%;height:32px;accent-color:#fff}
 #appky p{grid-column:1/-1;color:#a9a9ae;font-size:15px}
 #spojenie{background:#c73a40;border-radius:16px;padding:12px 18px;margin-bottom:12px}
 </style>
-<p id="spojenie" role="status" hidden>Počítač neodpovedá. Zapni ho alebo skontroluj Wi‑Fi.</p>
+<p id="spojenie" role="status" hidden>{{Počítač neodpovedá. Zapni ho alebo skontroluj Wi‑Fi.}}</p>
 <section>
-<h1 id="co">Načítavam…</h1><p id="kto"></p>
+<h1 id="co">{{Načítavam…}}</h1><p id="kto"></p>
 <div class="hudba">
-<button data-p="predosla" aria-label="Predošlá"><svg viewBox="0 0 24 24"><path d="M11.6 6.4v11.2L3 12zM21 6.4v11.2L12.4 12z"/></svg></button>
-<button data-p="prehrat" aria-label="Prehrať alebo pozastaviť"><svg viewBox="0 0 24 24"><path id="hra" d="M6.5 4.5v15L19 12z"/></svg></button>
-<button data-p="dalsia" aria-label="Ďalšia"><svg viewBox="0 0 24 24"><path d="M12.4 6.4v11.2L21 12zM3 6.4v11.2L11.6 12z"/></svg></button>
+<button data-p="predosla" aria-label="{{Predošlá}}"><svg viewBox="0 0 24 24"><path d="M11.6 6.4v11.2L3 12zM21 6.4v11.2L12.4 12z"/></svg></button>
+<button data-p="prehrat" aria-label="{{Prehrať alebo pozastaviť}}"><svg viewBox="0 0 24 24"><path id="hra" d="M6.5 4.5v15L19 12z"/></svg></button>
+<button data-p="dalsia" aria-label="{{Ďalšia}}"><svg viewBox="0 0 24 24"><path d="M12.4 6.4v11.2L21 12zM3 6.4v11.2L11.6 12z"/></svg></button>
 </div>
 </section>
-<section><label for="hlas">Hlasitosť počítača <span id="kolko"></span></label><input id="hlas" type="range" min="0" max="100"></section>
-<section><button id="mikrofon" data-p="mikrofon">Mikrofón</button></section>
+<section><label for="hlas">{{Hlasitosť počítača}} <span id="kolko"></span></label><input id="hlas" type="range" min="0" max="100"></section>
+<section><button id="mikrofon" data-p="mikrofon">{{Mikrofón}}</button></section>
 <section id="appky"></section>
 <script>
 const $ = i => document.getElementById(i), base = location.pathname.replace(/\/$/, '');
@@ -51,14 +51,14 @@ async function load() {
   try {
     const [vol, title, artist, playing, mic, ...list] = (await ask('stav', 'GET')).split('\t');
     $('spojenie').hidden = true;
-    $('co').textContent = title || 'Nič nehrá';
+    $('co').textContent = title || '{{Nič nehrá}}';
     $('kto').textContent = artist || '';
     $('hra').setAttribute('d', playing === '1' ? 'M5 4h5v16H5zM14 4h5v16h-5z' : 'M6.5 4.5v15L19 12z');
     if (Date.now() > held) { $('hlas').value = vol; $('kolko').textContent = vol + ' %'; }
     const m = $('mikrofon');
     m.disabled = !mic;
     m.className = mic === 'ticho' ? 'ticho' : '';
-    m.textContent = {ide: 'Mikrofón je zapnutý', ticho: 'Mikrofón je stlmený', cast: 'Nie je stlmené všetko'}[mic] || 'Mikrofón sa nedá ovládať';
+    m.textContent = {ide: '{{Mikrofón je zapnutý}}', ticho: '{{Mikrofón je stlmený}}', cast: '{{Nie je stlmené všetko}}'}[mic] || '{{Mikrofón sa nedá ovládať}}';
     if (apps !== list.join('\t')) {
       apps = list.join('\t');
       $('appky').replaceChildren(...list.map((n, i) => {
@@ -68,7 +68,7 @@ async function load() {
       }));
       if (!list.length) {
         const p = document.createElement('p');
-        p.textContent = 'Appky si pripni špendlíkom v Spúšťači na počítači, potom ich spustíš aj odtiaľto.';
+        p.textContent = '{{Appky si pripni špendlíkom v Spúšťači na počítači, potom ich spustíš aj odtiaľto.}}';
         $('appky').append(p);
       }
     }

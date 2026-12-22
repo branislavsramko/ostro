@@ -1,5 +1,6 @@
 //! Pripomienky, kalendár a sústredenie: iba počítanie a súbory, bez okien.
 //! Čas je všade miestny, v minútach od 1. 1. 1970. „Každý deň o 8:00“ tak platí aj po zmene na letný čas.
+use crate::lang::{self, tf, tr};
 use crate::settings;
 use std::collections::BTreeMap;
 use std::io;
@@ -49,14 +50,14 @@ pub const WEEK: [&str; 7] = ["pondelok", "utorok", "streda", "štvrtok", "piatok
 pub fn when(at: i64, now: i64) -> String {
     let day = at.div_euclid(DAY);
     let time = format!("{}:{:02}", at.rem_euclid(DAY) / 60, at.rem_euclid(60));
-    let (y, m, d) = date(day);
+    let ymd = date(day);
     match day - now.div_euclid(DAY) {
-        -1 => format!("Včera {time}"),
-        0 => format!("Dnes {time}"),
-        1 => format!("Zajtra {time}"),
-        2..7 => format!("{} {time}", WEEK[weekday(day)]),
-        _ if y == date(now.div_euclid(DAY)).0 => format!("{d}. {m}. {time}"),
-        _ => format!("{d}. {m}. {y} {time}"),
+        -1 => tf("Včera {}", &[&time]),
+        0 => tf("Dnes {}", &[&time]),
+        1 => tf("Zajtra {}", &[&time]),
+        2..7 => format!("{} {time}", tr(WEEK[weekday(day)])),
+        _ if ymd.0 == date(now.div_euclid(DAY)).0 => lang::date("{1}. {2}.", ymd, weekday(day)) + " " + &time,
+        _ => lang::date("{1}. {2}. {3}", ymd, weekday(day)) + " " + &time,
     }
 }
 
@@ -83,7 +84,7 @@ const REPEATS: [(Repeat, &str, &str); 6] = [
 
 impl Repeat {
     pub fn name(self) -> &'static str {
-        REPEATS[self as usize].2
+        tr(REPEATS[self as usize].2)
     }
 }
 
@@ -193,7 +194,7 @@ impl Reminders {
 
     pub fn add(&mut self, d: &Draft) -> io::Result<()> {
         if let Some(at) = d.at {
-            let text = if d.text.is_empty() { "Pripomienka".into() } else { d.text.clone() };
+            let text = if d.text.is_empty() { tr("Pripomienka").into() } else { d.text.clone() };
             self.push(at, at, d.repeat, text);
         }
         self.save()
@@ -240,26 +241,241 @@ pub struct Draft {
     pub repeat: Repeat,
 }
 
-/// Malé písmená bez slovenskej diakritiky.
+/// Malé písmená bez diakritiky.
 fn plain(s: &str) -> String {
     let flat = |c| match c {
-        'á' | 'ä' => 'a',
-        'č' => 'c',
+        'á' | 'ä' | 'à' | 'â' => 'a',
+        'č' | 'ç' => 'c',
         'ď' => 'd',
-        'é' | 'ě' => 'e',
+        'é' | 'ě' | 'è' | 'ê' => 'e',
         'í' => 'i',
         'ľ' | 'ĺ' => 'l',
-        'ň' => 'n',
-        'ó' | 'ô' => 'o',
+        'ň' | 'ñ' => 'n',
+        'ó' | 'ô' | 'ö' => 'o',
         'ŕ' | 'ř' => 'r',
         'š' => 's',
         'ť' => 't',
-        'ú' | 'ů' => 'u',
+        'ú' | 'ů' | 'ü' | 'û' => 'u',
         'ý' => 'y',
         'ž' => 'z',
+        '’' => '\'',
         c => c,
     };
     s.trim_end_matches(',').to_lowercase().chars().map(flat).collect()
+}
+
+/// Slová ostatných jazykov v poradí `LANGS`. Pred čítaním sa zmenia na slovenské, aby vetu čítal jeden kód.
+const WORDS: [&[(&str, &str)]; lang::LANGS.len()] = [
+    &[
+        ("za", "in|in a|in an"),
+        ("polhodina", "in half an hour"),
+        ("o", "at|@"),
+        ("v", "on"),
+        ("od", "from"),
+        ("kazdy", "every|each"),
+        ("denne", "daily"),
+        ("pracovne", "every weekday|on weekdays|weekdays|every workday"),
+        ("minut", "min|mins|minute|minutes"),
+        ("hodin", "h|hr|hrs|hour|hours"),
+        ("den", "day|days"),
+        ("tyzden", "week|weeks"),
+        ("mesiac", "month"),
+        ("rok", "year"),
+        ("dnes", "today"),
+        ("zajtra", "tomorrow"),
+        ("pozajtra", "day after tomorrow|the day after tomorrow"),
+        ("pondelok", "monday|mondays"),
+        ("utorok", "tuesday|tuesdays"),
+        ("streda", "wednesday|wednesdays"),
+        ("stvrtok", "thursday|thursdays"),
+        ("piatok", "friday|fridays"),
+        ("sobota", "saturday|saturdays"),
+        ("nedela", "sunday|sundays"),
+        ("am", "am|a.m."),
+        ("pm", "pm|p.m."),
+    ],
+    &[],
+    &[
+        ("za", "za"),
+        ("polhodina", "za pul hodiny"),
+        ("o", "v|ve"),
+        ("od", "od|na"),
+        ("kazdy", "kazdy|kazda|kazdou|kazde"),
+        ("denne", "denne"),
+        ("pracovne", "kazdy pracovni den|v pracovni dny"),
+        ("minut", "min|minutu|minuty|minut"),
+        ("hod", "h|hod"),
+        ("hodin", "hodinu|hodiny|hodin"),
+        ("den", "den|dny|dni"),
+        ("tyzden", "tyden|tydny|tydnu"),
+        ("mesiac", "mesic"),
+        ("rok", "rok"),
+        ("dnes", "dnes"),
+        ("zajtra", "zitra"),
+        ("pozajtra", "pozitri"),
+        ("pondelok", "pondeli"),
+        ("utorok", "utery"),
+        ("streda", "streda|stredu"),
+        ("stvrtok", "ctvrtek"),
+        ("piatok", "patek"),
+        ("sobota", "sobota|sobotu"),
+        ("nedela", "nedele|nedeli"),
+    ],
+    &[
+        ("za", "in|in einer|in einem"),
+        ("polhodina", "in einer halben stunde"),
+        ("o", "um"),
+        ("v", "am"),
+        ("od", "ab"),
+        ("kazdy", "jeden|jede|jedes"),
+        ("denne", "taglich|jeden morgen"),
+        ("pracovne", "werktags|jeden werktag"),
+        ("minut", "min|minute|minuten"),
+        ("hodin", "h|std|stunde|stunden"),
+        ("den", "tag|tage|tagen"),
+        ("tyzden", "woche|wochen"),
+        ("mesiac", "monat"),
+        ("rok", "jahr"),
+        ("dnes", "heute"),
+        ("zajtra", "morgen"),
+        ("pozajtra", "ubermorgen"),
+        ("pondelok", "montag|montags"),
+        ("utorok", "dienstag|dienstags"),
+        ("streda", "mittwoch|mittwochs"),
+        ("stvrtok", "donnerstag|donnerstags"),
+        ("piatok", "freitag|freitags"),
+        ("sobota", "samstag|samstags|sonnabend"),
+        ("nedela", "sonntag|sonntags"),
+        ("uhr", "uhr"),
+    ],
+    &[
+        ("za", "en|en un|en una|dentro de"),
+        ("polhodina", "en media hora"),
+        ("o", "a las|a la"),
+        ("v", "el|los"),
+        ("od", "desde"),
+        ("kazdy", "cada|todos los"),
+        ("denne", "todos los dias|cada manana"),
+        ("pracovne", "entre semana|cada dia laborable"),
+        ("minut", "min|minuto|minutos"),
+        ("hodin", "h|hora|horas"),
+        ("den", "dia|dias"),
+        ("tyzden", "semana|semanas"),
+        ("mesiac", "mes"),
+        ("rok", "ano"),
+        ("dnes", "hoy"),
+        ("zajtra", "manana"),
+        ("pozajtra", "pasado manana"),
+        ("pondelok", "lunes"),
+        ("utorok", "martes"),
+        ("streda", "miercoles"),
+        ("stvrtok", "jueves"),
+        ("piatok", "viernes"),
+        ("sobota", "sabado|sabados"),
+        ("nedela", "domingo|domingos"),
+        ("am", "de la manana"),
+        ("pm", "de la tarde|de la noche"),
+    ],
+    &[
+        ("za", "dans|dans un|dans une"),
+        ("polhodina", "dans une demi-heure"),
+        ("o", "a"),
+        ("v", "le"),
+        ("od", "des"),
+        ("kazdy", "chaque|tous les|toutes les"),
+        ("denne", "tous les jours"),
+        ("pracovne", "en semaine"),
+        ("minut", "min|minute|minutes"),
+        ("hodin", "h|heure|heures"),
+        ("den", "jour|jours"),
+        ("tyzden", "semaine|semaines"),
+        ("mesiac", "mois"),
+        ("rok", "an|annee|ans"),
+        ("dnes", "aujourd'hui|ce soir"),
+        ("zajtra", "demain"),
+        ("pozajtra", "apres-demain"),
+        ("pondelok", "lundi|lundis"),
+        ("utorok", "mardi|mardis"),
+        ("streda", "mercredi|mercredis"),
+        ("stvrtok", "jeudi|jeudis"),
+        ("piatok", "vendredi|vendredis"),
+        ("sobota", "samedi|samedis"),
+        ("nedela", "dimanche|dimanches"),
+        ("am", "du matin"),
+        ("pm", "du soir|de l'apres-midi"),
+    ],
+];
+
+/// Mesiac v anglickom dátume „Dec 24“, ako ho Ostro aj píše.
+fn month(w: &str) -> Option<i64> {
+    let all = "january february march april may june july august september october november december";
+    let i = all.split(' ').position(|m| w == m || w == &m[..3])?;
+    Some(i as i64 + 1)
+}
+
+/// Dvojice: čo človek napísal a slovenské slovo, ktorému to zodpovedá. Neznáme slovo je prázdne.
+fn words(lang: usize, input: &str) -> Vec<(String, String)> {
+    let raw: Vec<&str> = input.split_whitespace().collect();
+    let flat: Vec<String> = raw.iter().map(|s| plain(s)).collect();
+    if lang == lang::SK {
+        return raw.iter().map(|s| s.to_string()).zip(flat).collect();
+    }
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut i = 0;
+    while i < raw.len() {
+        // Najdlhšia zhoda vyhráva: „every weekday“ pred „every“.
+        let hit = (1..=4.min(raw.len() - i)).rev().find_map(|n| {
+            let s = flat[i..i + n].join(" ");
+            WORDS[lang].iter().find(|w| w.1.split('|').any(|x| x == s)).map(|w| (n, w.0.to_string()))
+        });
+        let (n, w) = hit.unwrap_or_else(|| {
+            let s = &flat[i];
+            let day = |s: &str| s.trim_end_matches(|c| "stndrh".contains(c)).parse::<i64>().ok();
+            let pair = |m: usize, d: usize| Some((month(flat.get(m)?)?, day(flat.get(d)?)?));
+            match pair(i, i + 1).or_else(|| pair(i + 1, i)).filter(|_| lang == 0) {
+                Some((m, d)) => (2, format!("{d}.{m}.")),
+                _ if s.starts_with(|c: char| c.is_ascii_digit()) => (1, number(lang, s, out.last())),
+                _ => (1, String::new()),
+            }
+        });
+        out.push((raw[i..i + n].join(" "), w));
+        i += n;
+    }
+    out
+}
+
+/// Čísla po svojom: francúzske „18h30“ a dátumy s lomkou. Zlomky ako 1/2 ostanú textom.
+fn number(lang: usize, s: &str, before: Option<&(String, String)>) -> String {
+    if let Some((h, m)) = s.split_once('h').filter(|_| lang::LANGS[lang].0 == "fr")
+        && before.is_none_or(|b| b.1 != "za")
+    {
+        return format!("{h}:{}", if m.is_empty() { "00" } else { m });
+    }
+    let p: Vec<_> = s.split('/').collect();
+    match p[..] {
+        [d, m] if lang != 0 && !matches!(s, "1/2" | "1/3" | "2/3" | "1/4" | "3/4") => format!("{d}.{m}."),
+        [d, m, y] if lang != 0 => format!("{d}.{m}.{y}"),
+        _ => s.into(),
+    }
+}
+
+/// „5 pm“, „5:30pm“, „8 Uhr“.
+fn clock_word(s: &str) -> Option<i64> {
+    let (n, end) = s.split_at(s.find(|c: char| c.is_ascii_alphabetic())?);
+    let t = clock(n).or_else(|| n.parse::<i64>().ok().filter(|h| (0..24).contains(h)).map(|h| h * 60))?;
+    let noon = t / 60 == 12;
+    Some(match end {
+        "am" if t < 13 * 60 => t - if noon { 720 } else { 0 },
+        "pm" if t < 13 * 60 => t + if noon { 0 } else { 720 },
+        "pm" | "uhr" => t,
+        _ => return None,
+    })
+}
+
+/// Číslo zlepené s jednotkou: „10min“.
+fn glued(s: &str) -> Option<i64> {
+    let (n, u) = s.split_at(s.find(|c: char| c.is_ascii_alphabetic())?);
+    n.parse::<i64>().ok().filter(|n| (1..100_000).contains(n)).zip(unit(u)).map(|(n, u)| n * u)
 }
 
 fn unit(w: &str) -> Option<i64> {
@@ -297,18 +513,34 @@ enum On {
     Date(i64, i64, Option<i64>),
 }
 
-/// Rozumie bežným slovenským tvarom, napríklad „zajtra 9:00 zubár“, „za 10 min čaj“, „každý pondelok o 8 porada“.
+/// Rozumie bežným vetám v jazyku appky, napríklad „zajtra 9:00 zubár“, „za 10 min čaj“, „každý pondelok o 8 porada“.
 /// Čo nepozná, ostane v texte.
 pub fn read(input: &str, now: i64) -> Draft {
-    let words: Vec<&str> = input.split_whitespace().collect();
-    let w: Vec<String> = words.iter().map(|s| plain(s)).collect();
-    let at = |i: usize| w.get(i).map_or("", |s| s.as_str());
+    read_in(lang::now(), input, now)
+}
+
+pub fn read_in(lang: usize, input: &str, now: i64) -> Draft {
+    let w = words(lang, input);
+    let at = |i: usize| w.get(i).map_or("", |s| s.1.as_str());
     let mut used = vec![false; w.len()];
     let (mut wait, mut on, mut time, mut repeat) = (None, None, None, Repeat::Never);
     let mut i = 0;
     while i < w.len() {
         let hour = || at(i + 1).parse::<i64>().ok().filter(|h| (0..24).contains(h));
+        let half_day = |i: usize| clock_word(&format!("{}{}", at(i), at(i + 1))).filter(|_| unit(at(i + 1)).is_none());
         let n = match at(i) {
+            "polhodina" => {
+                wait = Some(30);
+                1
+            }
+            "o" if half_day(i + 1).is_some() => {
+                time = half_day(i + 1);
+                if clock_word(at(i + 1)).is_some() { 2 } else { 3 }
+            }
+            "za" if glued(at(i + 1)).is_some() => {
+                wait = glued(at(i + 1));
+                2
+            }
             "za" | "o" if at(i + 1) == "pol" && at(i + 2) == "hodiny" => {
                 wait = Some(30);
                 3
@@ -365,6 +597,10 @@ pub fn read(input: &str, now: i64) -> Draft {
                     None => 0,
                 },
             },
+            "pracovne" => {
+                repeat = Repeat::Workdays;
+                1
+            }
             "denne" => {
                 repeat = Repeat::Daily;
                 1
@@ -389,6 +625,9 @@ pub fn read(input: &str, now: i64) -> Draft {
                 } else if let Some(t) = clock(s) {
                     time = Some(t);
                     1
+                } else if let Some(t) = half_day(i) {
+                    time = Some(t);
+                    if clock_word(s).is_some() { 1 } else { 2 }
                 } else if let Some((d, m, y)) = day_month(s) {
                     on = Some(On::Date(d, m, y));
                     1
@@ -405,11 +644,14 @@ pub fn read(input: &str, now: i64) -> Draft {
     }
     // „v piatok“, „na zajtra“: predložka patrí k času.
     for i in 1..w.len() {
-        if used[i] && !used[i - 1] && matches!(at(i - 1), "v" | "vo" | "na" | "od") {
+        if used[i]
+            && !used[i - 1]
+            && (matches!(at(i - 1), "v" | "vo" | "na" | "od") || lang::LANGS[lang].0 == "cs" && at(i - 1) == "o")
+        {
             used[i - 1] = true;
         }
     }
-    let text: Vec<_> = words.iter().zip(&used).filter(|x| !x.1).map(|x| *x.0).collect();
+    let text: Vec<_> = w.iter().zip(&used).filter(|x| !x.1).map(|x| x.0.0.as_str()).collect();
 
     let today = now.div_euclid(DAY);
     let set = wait.is_some() || on.is_some() || time.is_some() || repeat != Repeat::Never;
@@ -563,6 +805,51 @@ mod tests {
         // V piatok večer sa pracovné dni začnú pondelkom.
         let friday = days(2026, 12, 25) * DAY + 1200;
         assert_eq!(read("každý pracovný deň 7:00", friday).at.map(stamp).as_deref(), Some("2026-12-28 07:00"));
+    }
+
+    #[test]
+    fn sentences_in_other_languages() {
+        for (lang, input, text, at) in [
+            ("en", "tomorrow 9:00 dentist", "dentist", "2026-12-23 09:00"),
+            ("en", "Call mom at 5 pm", "Call mom", "2026-12-22 17:00"),
+            ("en", "call mom at 12:30am", "call mom", "2026-12-23 00:30"),
+            ("en", "in an hour tea", "tea", "2026-12-22 13:00"),
+            ("en", "tea in 10min", "tea", "2026-12-22 12:10"),
+            ("en", "tea in half an hour", "tea", "2026-12-22 12:30"),
+            ("en", "meeting on Monday at 8", "meeting", "2026-12-28 08:00"),
+            ("en", "Dec 24 17:00 dinner", "dinner", "2026-12-24 17:00"),
+            ("en", "dinner 24th December 7pm", "dinner", "2026-12-24 19:00"),
+            ("cs", "zubař zítra v 8", "zubař", "2026-12-23 08:00"),
+            ("cs", "v pátek smetí", "smetí", "2026-12-25 09:00"),
+            ("de", "morgen um 8 Uhr Zahnarzt", "Zahnarzt", "2026-12-23 08:00"),
+            ("de", "am Freitag Müll", "Müll", "2026-12-25 09:00"),
+            ("es", "llamar a mamá mañana a las 5 de la tarde", "llamar a mamá", "2026-12-23 17:00"),
+            ("es", "el 24/12 cena", "cena", "2026-12-24 09:00"),
+            ("fr", "demain à 18h30 dîner", "dîner", "2026-12-23 18:30"),
+            ("fr", "thé dans 2h", "thé", "2026-12-22 14:00"),
+        ] {
+            let i = lang::LANGS.iter().position(|l| l.0 == lang).unwrap();
+            let d = read_in(i, input, noon());
+            assert_eq!((d.text.as_str(), d.at.map(stamp).as_deref()), (text, Some(at)), "{input}");
+        }
+        for (i, s, repeat) in [
+            (0, "every weekday 7:00", Repeat::Workdays),
+            (0, "every Monday at 7", Repeat::Weekly),
+            (3, "jeden Montag", Repeat::Weekly),
+            (4, "todos los días a las 7", Repeat::Daily),
+            (5, "chaque mois", Repeat::Monthly),
+        ] {
+            assert_eq!((read_in(i, s, noon()).repeat, read_in(i, s, noon()).text), (repeat, String::new()), "{s}");
+        }
+        for (i, s) in [
+            (0, "buy 2 tickets at home"),
+            (0, "1/2 cup, in love"),
+            (4, "4 o 5 panes"),
+            (3, "za 10 min"),
+            (5, "1/2 baguette a"),
+        ] {
+            assert_eq!(read_in(i, s, noon()), Draft { text: s.into(), at: None, repeat: Repeat::Never }, "{s}");
+        }
     }
 
     #[test]
