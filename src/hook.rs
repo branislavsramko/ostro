@@ -32,8 +32,6 @@ pub enum Answer {
 pub enum Kind {
     /// Začal pracovať.
     Work,
-    /// Ide spustiť nástroj.
-    Start,
     /// Dokončil nástroj, teda ešte pracuje. Môže prísť oneskorene.
     Busy,
     /// Čaká na človeka, odpovedať sa dá iba v jeho okne.
@@ -47,9 +45,8 @@ pub enum Kind {
     End,
 }
 
-const KINDS: [(Kind, &str); 9] = [
+const KINDS: [(Kind, &str); 8] = [
     (Kind::Work, "pracuje"),
-    (Kind::Start, "zacina"),
     (Kind::Busy, "nastroj"),
     (Kind::Wait, "caka"),
     (Kind::Ask, "povolenie"),
@@ -76,10 +73,6 @@ pub struct News {
     pub whole: bool,
     /// Píše pomocník (subagent), nie hlavný agent.
     pub sub: bool,
-    /// Meno nástroja, tak ako ho píše agent.
-    pub name: String,
-    /// Koľko riadkov úprava pridá a uberie, napríklad „+3 −1“.
-    pub change: String,
 }
 
 impl News {
@@ -87,17 +80,15 @@ impl News {
         let kind = KINDS.iter().find(|k| k.0 == self.kind).map_or("", |k| k.1);
         let flag = |b| if b { "1" } else { "" };
         let all = [&self.agent, &self.session, kind, &self.place, &self.task, &self.tool, &self.text];
-        [&all[..], &[flag(self.whole), flag(self.sub), &self.name, &self.change]].concat().join("\t")
+        [&all[..], &[flag(self.whole), flag(self.sub)]].concat().join("\t")
     }
 
     pub fn parse(line: &str) -> Option<Self> {
         let f: Vec<&str> = line.split('\t').collect();
-        // Meno a zmenu starší pomocný proces neposiela.
-        let [agent, session, kind, place, task, tool, text, whole, sub, ref more @ ..] = f[..] else { return None };
-        let [name, change] = [0, 1].map(|i| more.get(i).copied().unwrap_or_default().to_string());
+        let [agent, session, kind, place, task, tool, text, whole, sub] = f[..] else { return None };
         let kind = KINDS.iter().find(|k| k.1 == kind)?.0;
         let [agent, session, place, task, tool, text] = [agent, session, place, task, tool, text].map(String::from);
-        Some(Self { agent, session, kind, place, task, tool, text, whole: whole == "1", sub: sub == "1", name, change })
+        Some(Self { agent, session, kind, place, task, tool, text, whole: whole == "1", sub: sub == "1" })
     }
 }
 
@@ -185,27 +176,6 @@ fn tool(name: &str, input: Option<&Json>) -> (String, String, bool) {
     (title, text, whole && named && !edits)
 }
 
-/// Riadky, ktoré úprava pridá a uberie. Rovnaký začiatok a koniec sa nerátajú.
-// shortcut: nezmenené riadky uprostred sa rátajú dvakrát, a Write nevie, čo v súbore bolo; presný diff až keď to bude vadiť
-fn change(name: &str, input: Option<&Json>) -> String {
-    let Some(input) = input else { return String::new() };
-    let count = |old: &str, new: &str| {
-        let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
-        let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-        let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
-        (b.len() - head - tail, a.len() - head - tail)
-    };
-    let pair = |e: &Json| count(&e.at("old_string"), &e.at("new_string"));
-    let (add, del) = match (name, input.get("edits")) {
-        ("Edit", _) => pair(input),
-        ("MultiEdit", Some(Json::List(l))) => l.iter().map(pair).fold((0, 0), |s, x| (s.0 + x.0, s.1 + x.1)),
-        ("Write", _) => count("", &input.at("content")),
-        ("NotebookEdit", _) => count("", &input.at("new_source")),
-        _ => return String::new(),
-    };
-    format!("+{add} −{del}")
-}
-
 /// Otázky pre človeka, nie povolenia. Schváliť ich zvonka by znamenalo odpovedať za neho naprázdno.
 const QUESTIONS: [&str; 2] = ["AskUserQuestion", "ExitPlanMode"];
 
@@ -227,8 +197,6 @@ pub fn read(agent: &str, j: &Json) -> Option<News> {
         text: String::new(),
         whole: false,
         sub: !j.at("agent_id").is_empty(),
-        name: line(&j.at("tool_name"), 60),
-        change: change(&j.at("tool_name"), j.get("tool_input")),
     };
     let asks = |n: &mut News, kind| {
         (n.tool, n.text, n.whole) = tool(&j.at("tool_name"), j.get("tool_input"));
@@ -242,7 +210,6 @@ pub fn read(agent: &str, j: &Json) -> Option<News> {
             n.tool = if j.at("tool_name") == QUESTIONS[0] { tr("Má otázku") } else { tr("Má hotový plán") }.into();
         }
         "PermissionRequest" => asks(&mut n, Kind::Ask),
-        "PreToolUse" => asks(&mut n, Kind::Start),
         // Antigravity hlási aj to, že skončil iba kus práce a zvyšok beží na pozadí.
         "Stop" if agent == "antigravity" => {
             n.kind = match j.at("terminationReason").as_str() {
@@ -298,8 +265,6 @@ fn custom(agent: &str, state: &str, text: &str) -> Option<News> {
         text,
         whole: false,
         sub: false,
-        name: String::new(),
-        change: String::new(),
     })
 }
 
@@ -416,12 +381,6 @@ mod tests {
             r#"{"session_id":"s","cwd":"C:\\a\\notch","hook_event_name":"UserPromptSubmit","prompt":"Oprav\n **chybu**"}"#,
         );
         assert_eq!((n.kind, n.place.as_str(), n.task.as_str()), (Kind::Work, "notch", "Oprav chybu"));
-        assert_eq!(News::parse(&n.to_line()), Some(n));
-        let n = get(
-            "claude",
-            r#"{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"a","old_string":"x\ny\nz","new_string":"x\nq\nr\nz"}}"#,
-        );
-        assert_eq!((n.kind, n.name.as_str(), n.change.as_str()), (Kind::Start, "Edit", "+2 −1"));
         assert_eq!(News::parse(&n.to_line()), Some(n));
         let n = get("claude", r#"{"hook_event_name":"UserPromptSubmit","prompt":"<task-notification>x"}"#);
         assert_eq!(n.task, "");

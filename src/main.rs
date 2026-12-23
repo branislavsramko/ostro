@@ -1716,7 +1716,7 @@ impl App {
     fn card_height(&self) -> f32 {
         match self.page {
             Page::Alert => return self.agent_alert().map_or(day::ALERT, agents::alert_size).1,
-            Page::Tab(AGENTS) => return self.agents.height(),
+            Page::Tab(AGENTS) => return agents::height(self.agents.list.len()),
             Page::Tab(BELL) => return day::height(self.section, self.settings.notes.then_some(&self.inbox)),
             Page::Tab(SHELF) if !self.shelf.items.is_empty() => return pages::SHELF_H,
             Page::Tab(CLIPS) if !self.clips.items.is_empty() => return pages::CLIPS_H,
@@ -2052,6 +2052,7 @@ impl App {
         if ask != self.shown.0 {
             self.shown = (ask, Instant::now());
         }
+        let playing = self.playing();
         if let (Some(t), Some(n)) = (&mut self.track, &self.now) {
             t.pos = n.position();
         }
@@ -2090,7 +2091,8 @@ impl App {
                 let live = live.or_else(|| self.work.as_ref().map(manager::Doing::pill));
                 let dot = recording.is_some() && live.is_some();
                 let live = live.or_else(|| recording.map(panels::recording));
-                let live = live.or_else(|| self.agents.live(agents::State::Works));
+                // Prácu agenta hudba prekryje, čakanie na človeka nie.
+                let live = live.or_else(|| self.agents.live(agents::State::Works).filter(|_| !playing));
                 p.alpha.set(rest);
                 let (rw, rh, _) = if side { card::REST_SIDE } else { card::REST };
                 let y = if side { t + (h - rh * rk) / 2.0 } else { t };
@@ -2526,16 +2528,6 @@ impl App {
                 (self.page, self.alert) = (Page::Alert, Some(Alert::Agent(id)));
                 self.retarget();
             }
-            Action::AgentOpen(id) => {
-                self.agents.open = (self.agents.open != Some(id)).then_some(id);
-                self.scroll.target = 0.0;
-                self.scroll.snap(0.0);
-                self.retarget();
-            }
-            Action::AgentStep(id) => {
-                self.agents.step = (self.agents.step != Some(id)).then_some(id);
-                self.retarget();
-            }
             Action::AgentRemove(id) => {
                 self.agents.remove(id);
                 self.watch_agents();
@@ -2615,7 +2607,7 @@ impl App {
             Page::Tab(BELL) => day::scroll_max(self.section, &self.inbox, &self.reminders),
             Page::Tab(APPS) => panels::apps_scroll(self.apps.shown.len()),
             Page::Tab(WEB) => panels::apps_scroll(self.sites.len()),
-            Page::Tab(AGENTS) => self.agents.scroll_max(),
+            Page::Tab(AGENTS) => agents::scroll_max(self.agents.list.len()),
             _ => 0.0,
         }
     }
@@ -3204,7 +3196,6 @@ impl App {
                 let step = match self.page {
                     Page::Tab(APPS | WEB) => panels::APPS_STEP,
                     Page::Tab(BELL) => day::WHEEL,
-                    Page::Tab(AGENTS) if self.agents.open.is_some() => 72.0,
                     Page::Tab(AGENTS) => agents::WHEEL,
                     _ => 184.0,
                 };

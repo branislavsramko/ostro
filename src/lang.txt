@@ -46,24 +46,6 @@ teraz | now | teď | jetzt | ahora | maintenant
 
 # Agenti
 Čaká na teba | Waiting for you | Čeká na tebe | Wartet auf dich | Te espera | Vous attend
-Zatiaľ žiadne kroky | No steps yet | Zatím žádné kroky | Noch keine Schritte | Aún sin pasos | Aucune étape
-Premýšľa | Thinking | Přemýšlí | Denkt nach | Pensando | Réflexion
-Spúšťa príkaz | Running a command | Spouští příkaz | Führt Befehl aus | Ejecutando comando | Exécute une commande
-Upravuje súbor | Editing a file | Upravuje soubor | Bearbeitet Datei | Editando archivo | Modifie un fichier
-Číta súbor | Reading a file | Čte soubor | Liest Datei | Leyendo archivo | Lit un fichier
-Hľadá v súboroch | Searching files | Hledá v souborech | Durchsucht Dateien | Buscando en archivos | Cherche dans les fichiers
-Hľadá na webe | Searching the web | Hledá na webu | Sucht im Web | Buscando en la web | Cherche sur le web
-Otvára stránku | Opening a page | Otevírá stránku | Öffnet Seite | Abriendo página | Ouvre une page
-Používa nástroj | Using a tool | Používá nástroj | Nutzt Werkzeug | Usando herramienta | Utilise un outil
-Príkaz | Command | Příkaz | Befehl | Comando | Commande
-Úprava | Edit | Úprava | Änderung | Edición | Modification
-Čítanie | Read | Čtení | Gelesen | Lectura | Lecture
-Hľadanie | Search | Hledání | Suche | Búsqueda | Recherche
-Hľadanie na webe | Web search | Hledání na webu | Websuche | Búsqueda web | Recherche web
-Stránka | Page | Stránka | Seite | Página | Page
-Otázka | Question | Otázka | Frage | Pregunta | Question
-Plán | Plan | Plán | Plan | Plan | Plan
-Zadanie | Task | Zadání | Auftrag | Tarea | Tâche
 Nikto nepracuje | Nobody is working | Nikdo nepracuje | Niemand arbeitet | Nadie está trabajando | Personne ne travaille
 Keď dáš agentovi prácu, objaví sa tu | Give an agent a task and it shows up here | Když dáš agentovi práci, objeví se tady | Gib einem Agenten eine Aufgabe, dann erscheint sie hier | Da una tarea a un agente y aparecerá aquí | Donnez une tâche à un agent, elle apparaîtra ici
 AI agenti | AI agents | AI agenti | KI-Agenten | Agentes de IA | Agents IA

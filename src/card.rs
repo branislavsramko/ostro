@@ -110,10 +110,6 @@ pub enum Action {
     /// Odpoveď na otázku agenta s týmto číslom.
     AgentAnswer(u64, Answer),
     AgentShow(u64),
-    /// Rozbalí alebo zabalí priebeh úlohy.
-    AgentOpen(u64),
-    /// Rozbalí alebo zabalí text kroku v priebehu.
-    AgentStep(u64),
     AgentRemove(u64),
     /// Otvorí nastavenia s pripojením agentov.
     AgentSetup,
