@@ -2,7 +2,7 @@
 //! s názvom `Ostro-instalator.exe`.
 use crate::lang::{tf, tr};
 use crate::takeover::{self, Take};
-use crate::{lan, links, settings};
+use crate::{links, settings};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 use windows::Win32::Foundation::*;
@@ -32,6 +32,29 @@ fn shortcut() -> PathBuf {
 /// Prehliadač môže k názvu pridať napríklad „ (1)“.
 pub fn is_installer(exe: &Path) -> bool {
     exe.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with("ostro-instalator"))
+}
+
+/// Samostatný správca súborov je ten istý súbor s názvom `Ostro-subory.exe`.
+pub fn is_manager(exe: &Path) -> bool {
+    exe.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with("ostro-subory"))
+}
+
+/// `--predvolit`: správca ako samostatná appka v ponuke Štart, ktorá otvára priečinky, disky, archívy a Win+E.
+pub fn make_default() {
+    let to = local().join("Programs\\Ostro Subory\\Ostro-subory.exe");
+    stop(w!("OstroSubory"));
+    let done = std::env::current_exe().and_then(|me| put(&me, &to)).and_then(|_| {
+        unsafe { _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let menu = shortcut().with_file_name("Ostro Súbory.lnk");
+        Ok(link(&menu, &to, tr("Správca súborov"))?)
+    });
+    if let Err(e) = done {
+        say(&tf("Inštalácia sa nepodarila: {}", &[&e]), MB_ICONERROR);
+        return;
+    }
+    for t in [Take::Folders, Take::WinE] {
+        takeover::set_to(t, &to, true);
+    }
 }
 
 fn say(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
@@ -95,7 +118,7 @@ fn stop(class: PCWSTR) {
 
 /// Prvé spustenie po inštalácii: ponuka Štart, zoznam nainštalovaných appiek a cesta pri spúšťaní s Windows.
 pub fn register() {
-    let r = link(&shortcut(), &target()).and_then(|_| entry(ENTRY, &target()));
+    let r = link(&shortcut(), &target(), tr("Ostrov na okraji obrazovky")).and_then(|_| entry(ENTRY, &target()));
     if let Err(e) = r {
         say(&tf("Ostro je nainštalované, ale chýba v ponuke Štart alebo v zozname appiek: {}", &[&e]), MB_ICONWARNING);
     }
@@ -110,11 +133,11 @@ pub fn register() {
     }
 }
 
-fn link(at: &Path, exe: &Path) -> Result<()> {
+fn link(at: &Path, exe: &Path, about: &str) -> Result<()> {
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         l.SetPath(&HSTRING::from(exe))?;
-        l.SetDescription(&HSTRING::from(tr("Ostrov na okraji obrazovky")))?;
+        l.SetDescription(&HSTRING::from(about))?;
         l.cast::<IPersistFile>()?.Save(&HSTRING::from(at), true)
     }
 }
@@ -162,7 +185,6 @@ pub fn uninstall() {
     // Inak by priečinky a Win+E viedli na zmazaný súbor.
     takeover::set(Take::Folders, false);
     takeover::set(Take::WinE, false);
-    lan::forget();
     unsafe { _ = RegDeleteTreeW(HKEY_CURRENT_USER, ENTRY) };
     let _ = fs::remove_file(shortcut());
     let mut left = Vec::new();

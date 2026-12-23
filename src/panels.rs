@@ -8,8 +8,21 @@ use crate::icons;
 use crate::lang::tr;
 use crate::mic::{Call, Mute};
 use crate::theme::*;
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
-pub const CONTROL_H: f32 = 232.0;
+/// Rad služieb Windows: ikony pri hodinách po `TRAY` vedľa seba, pod nimi názov tej pod myšou.
+const TRAY: usize = 13;
+const CELL_W: f32 = 40.0;
+// shortcut: najviac tri rady (39 ikon), pri väčšom počte by trebalo posúvanie.
+const ROWS: usize = 3;
+pub const CONTROL_MAX_H: f32 = 286.0 + CELL_W * ROWS as f32;
+
+pub fn control_h(icons: usize) -> f32 {
+    match icons.div_ceil(TRAY).min(ROWS) {
+        0 => 266.0,
+        rows => 286.0 + CELL_W * rows as f32,
+    }
+}
 pub const APPS_H: f32 = 284.0;
 /// Šírka jednej strany spúšťača, 6 stĺpcov × 2 riadky.
 pub const APPS_STEP: f32 = 552.0;
@@ -27,6 +40,8 @@ pub struct Panel<'a> {
     pub call: Option<&'a Call>,
     pub apps: &'a Apps,
     pub typing: bool,
+    /// Ikony pri hodinách, iba so zapnutým dockom.
+    pub tray: &'a [(Option<ID2D1Bitmap1>, &'a str)],
 }
 
 // --- Ovládanie ---
@@ -82,6 +97,39 @@ pub fn control(p: &Painter, ui: &mut Ui, d: &Panel) {
         let x = (r.left + r.right - tw - 24.0) / 2.0;
         p.icon(icon, x + 8.0, r.top + 17.0, 17.0, 1.9, c);
         p.text(name, rect(x + 24.0, r.top, tw + 6.0, 34.0), Font::Semibold, 13.5, Align::Left, c);
+    }
+
+    // Služby Windows: rýchle nastavenia, kalendár a ikony pri hodinách.
+    for (i, (icon, name, a)) in [
+        (icons::SLIDERS, tr("Rýchle nastavenia"), Action::Quick),
+        (icons::BELL, tr("Kalendár a notifikácie"), Action::Calendar),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = rect(X + (half + 10.0) * i as f32, 220.0, half, 34.0);
+        let hot = ui.hot(r, a);
+        p.fill(r, 11.0, fade(WHITE, if hot { 0.17 } else { 0.1 }));
+        let tw = p.width(name, Font::Semibold, 13.0);
+        let x = (r.left + r.right - tw - 24.0) / 2.0;
+        p.icon(icon, x + 8.0, r.top + 17.0, 16.0, 1.8, fade(WHITE, 0.85));
+        p.text(name, rect(x + 24.0, r.top, tw + 6.0, 34.0), Font::Semibold, 13.0, Align::Left, fade(WHITE, 0.9));
+        focus_ring(p, ui, r, 11.0, a);
+    }
+    for (i, (pic, tip)) in d.tray.iter().take(TRAY * ROWS).enumerate() {
+        let r = rect(X + CELL_W * (i % TRAY) as f32, 262.0 + CELL_W * (i / TRAY) as f32, CELL_W, CELL_W);
+        let a = Action::Tray(i);
+        if ui.hot(r, a) {
+            p.fill(rect(r.left + 2.0, r.top + 2.0, CELL_W - 4.0, CELL_W - 4.0), 9.0, fade(WHITE, 0.12));
+            let line = rect(X, 264.0 + CELL_W * d.tray.len().div_ceil(TRAY).min(ROWS) as f32, CW, 18.0);
+            // Popis má občas viac riadkov, zmestí sa iba prvý.
+            let tip = tip.lines().next().unwrap_or_default();
+            p.text(tip, line, Font::Regular, 12.0, Align::Center, fade(WHITE, 0.7));
+        }
+        if let Some(b) = pic {
+            p.small_image(b, rect(r.left + 10.0, r.top + 10.0, 20.0, 20.0));
+        }
+        focus_ring(p, ui, r, 9.0, a);
     }
 }
 
@@ -318,6 +366,11 @@ pub fn launcher(p: &Painter, ui: &mut Ui, d: &Panel, thumbs: &Thumbs, scroll: f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_rows() {
+        assert_eq!([0, 13, 14, 1000].map(control_h), [266.0, 326.0, 366.0, CONTROL_MAX_H]);
+    }
 
     #[test]
     fn launcher_pages() {

@@ -3,7 +3,6 @@
 use crate::apps::system_dir;
 use crate::browse::Entry;
 use crate::lang::tr;
-use crate::phone::new_key;
 use crate::remote::{self, Keys, Server, Site, agrees, broken, cancelled, entry, filetime, garbled, refused};
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
@@ -13,6 +12,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::*;
+use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 use windows::Win32::Security::SECURITY_ATTRIBUTES;
 use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
 use windows::Win32::System::Pipes::*;
@@ -733,4 +733,11 @@ impl Server for Sftp {
     fn sound(&self) -> bool {
         self.sound
     }
+}
+
+/// Náhodný názov rúry, 128 bitov. Bez náhody radšej žiadny.
+fn new_key() -> Option<String> {
+    let mut b = [0u8; 16];
+    let r = unsafe { BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    r.is_ok().then(|| b.iter().map(|b| format!("{b:02x}")).collect())
 }

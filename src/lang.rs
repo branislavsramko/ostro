@@ -81,19 +81,6 @@ pub fn date(s: &'static str, (y, m, d): (i64, i64, i64), day: usize) -> String {
     tf(s, &[&tr(crate::plan::WEEK[day]), &d, &m, &y, &month])
 }
 
-/// Stránka pre mobil, texty na preklad sú v nej ako `{{text}}`.
-pub fn page(html: &str) -> String {
-    let mut parts = html.split("{{");
-    let mut out = parts.next().unwrap_or_default().replace("lang=\"sk\"", &format!("lang=\"{}\"", code()));
-    for p in parts {
-        match p.split_once("}}").map(|(s, rest)| (TEXTS.get(s), rest)) {
-            Some((Some(t), rest)) => out += &(t[now()].clone() + rest),
-            _ => out += &format!("{{{{{p}"),
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,12 +92,11 @@ mod tests {
         for (sk, t) in &all {
             let holes = |s: &str| s.matches("{}").count();
             assert!(t.iter().all(|x| !x.trim().is_empty() && holes(x) == holes(sk)), "{sk}");
-            // Texty idú aj do skriptu na stránke pre mobil.
             assert!(t.iter().all(|x| !x.contains('\'')), "{sk}");
         }
     }
 
-    /// Každý text v `tr("…")`, `tf("…")` a `{{…}}` má preklad.
+    /// Každý text v `tr("…")` a `tf("…")` má preklad.
     #[test]
     fn every_text_is_translated() {
         let mut n = 0;
@@ -135,9 +121,6 @@ mod tests {
             }
         }
         assert!(n > 200, "{n}");
-        for html in [include_str!("../assets/deck.html"), include_str!("../assets/subory.html")] {
-            assert!(page(html).replace("{{zoznam}}", "").split("{{").count() == 1);
-        }
     }
 
     #[test]

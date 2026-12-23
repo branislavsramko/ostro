@@ -182,6 +182,21 @@ impl Tray {
         Self { hwnd: rx.recv().unwrap_or(0), list }
     }
 
+    /// Vyzve appky, aby ikony ohlásili znova. Ostro samo tú správu nedostane, inak by reštartovalo tapetu.
+    pub fn ask(&self) {
+        extern "system" fn tell(h: HWND, hello: LPARAM) -> windows::core::BOOL {
+            if process(h) != std::process::id() {
+                unsafe { _ = SendNotifyMessageW(h, hello.0 as u32, WPARAM(0), LPARAM(0)) };
+            }
+            true.into()
+        }
+        first(HWND(self.hwnd as _));
+        unsafe {
+            let hello = RegisterWindowMessageW(w!("TaskbarCreated"));
+            _ = EnumWindows(Some(tell), LPARAM(hello as isize));
+        }
+    }
+
     pub fn shown(&self) -> Vec<Icon> {
         let list = self.list.lock().unwrap();
         let mut out: Vec<_> = list.iter().filter(|i| !i.hidden && !i.system() && i.px.is_some()).cloned().collect();
@@ -270,21 +285,6 @@ extern "system" fn catcher(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         _ => {}
     }
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
-}
-
-#[cfg(test)]
-pub fn sample(px: Arc<Pixels>) -> Icon {
-    Icon {
-        hwnd: 0,
-        id: 0,
-        guid: None,
-        app: String::new(),
-        call: 0,
-        version: 0,
-        hidden: false,
-        tip: "Skúšobná".into(),
-        px: Some(px),
-    }
 }
 
 #[cfg(test)]

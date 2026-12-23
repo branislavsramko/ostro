@@ -245,6 +245,49 @@ pub fn typed_path(text: &str, from: &Path) -> Option<PathBuf> {
     out.has_root().then_some(out)
 }
 
+/// Ponuky k rozpísanej ceste: čo v priečinku začína na posledný kus, priečinky prvé. Napísaný začiatok ostáva, ako je.
+/// Servery a sieťové cesty nie, čítanie sa robí hneď pri písaní a okno by na nich zamrzlo.
+pub fn suggest(text: &str, from: &Path, hidden: bool) -> Vec<String> {
+    let cut = text.rfind(['\\', '/']).map_or(0, |i| i + 1);
+    let (head, part) = text.split_at(cut);
+    if text.is_empty() || text.contains("://") {
+        return Vec::new();
+    }
+    let dir = if head.is_empty() { Some(from.to_path_buf()) } else { typed_path(head, from) };
+    let Some(dir) = dir.filter(|d| !remote::is(d) && local(d)) else { return Vec::new() };
+    let part = part.to_lowercase();
+    let mut all: Vec<(bool, String, String)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let name = e.file_name().into_string().ok()?;
+            let low = name.to_lowercase();
+            if !low.starts_with(&part) {
+                return None;
+            }
+            let attr = e.metadata().ok()?.file_attributes();
+            let skip = !hidden && attr & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0;
+            (!skip).then_some((attr & FILE_ATTRIBUTE_DIRECTORY.0 == 0, low, name))
+        })
+        .collect();
+    all.sort();
+    let full = |(file, _, name): (bool, String, String)| format!("{head}{name}{}", if file { "" } else { "\\" });
+    all.into_iter().take(HINTS).map(full).collect()
+}
+
+const HINTS: usize = 8;
+
+/// Priečinok na disku v tomto počítači, nie na sieti.
+fn local(dir: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(p)) = dir.components().next() else { return false };
+    let (Prefix::Disk(c) | Prefix::VerbatimDisk(c)) = p.kind() else { return false };
+    let root = HSTRING::from(format!("{}:\\", c as char));
+    // 4 = DRIVE_REMOTE
+    unsafe { GetDriveTypeW(&root) != 4 }
+}
+
 /// Veľkosť v rovnakých jednotkách, aké ukazuje Prieskumník.
 pub fn size(n: u64) -> String {
     const UNITS: [&str; 5] = ["kB", "MB", "GB", "TB", "PB"];
@@ -850,6 +893,19 @@ impl Saved {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggestions_complete_the_last_part() {
+        let dir = std::env::temp_dir().join(format!("ostro-ponuky-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Beta")).unwrap();
+        std::fs::write(dir.join("bat.txt"), "").unwrap();
+        std::fs::write(dir.join("iny"), "").unwrap();
+        let base = format!("{}\\", dir.display());
+        assert_eq!(suggest(&format!("{base}b"), &dir, false), [format!("{base}Beta\\"), format!("{base}bat.txt")]);
+        assert_eq!(suggest("BE", &dir, false), ["Beta\\"]);
+        assert!(suggest("\\\\server\\share\\", &dir, false).is_empty() && suggest("sftp://x/", &dir, false).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn file(name: &str, size: u64) -> Entry {
         Entry { name: name.into(), size, time: size, attr: 0, tag: 0, other: (0, 0) }

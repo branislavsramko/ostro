@@ -1,6 +1,6 @@
 # Slovenský text z kódu | English | Čeština | Deutsch | Español | Français
 # {} dopĺňa hodnoty v poradí. V dátumoch je {0} deň v týždni, {1} deň, {2} mesiac číslom, {3} rok, {4} mesiac tromi písmenami.
-# Apostrof píš ako ’, texty idú aj do stránok pre mobil.
+# Apostrof píš ako ’.
 
 # Dni, mesiace a čas
 pondelok | Monday | pondělí | Montag | lunes | lundi
@@ -46,6 +46,24 @@ teraz | now | teď | jetzt | ahora | maintenant
 
 # Agenti
 Čaká na teba | Waiting for you | Čeká na tebe | Wartet auf dich | Te espera | Vous attend
+Zatiaľ žiadne kroky | No steps yet | Zatím žádné kroky | Noch keine Schritte | Aún sin pasos | Aucune étape
+Premýšľa | Thinking | Přemýšlí | Denkt nach | Pensando | Réflexion
+Spúšťa príkaz | Running a command | Spouští příkaz | Führt Befehl aus | Ejecutando comando | Exécute une commande
+Upravuje súbor | Editing a file | Upravuje soubor | Bearbeitet Datei | Editando archivo | Modifie un fichier
+Číta súbor | Reading a file | Čte soubor | Liest Datei | Leyendo archivo | Lit un fichier
+Hľadá v súboroch | Searching files | Hledá v souborech | Durchsucht Dateien | Buscando en archivos | Cherche dans les fichiers
+Hľadá na webe | Searching the web | Hledá na webu | Sucht im Web | Buscando en la web | Cherche sur le web
+Otvára stránku | Opening a page | Otevírá stránku | Öffnet Seite | Abriendo página | Ouvre une page
+Používa nástroj | Using a tool | Používá nástroj | Nutzt Werkzeug | Usando herramienta | Utilise un outil
+Príkaz | Command | Příkaz | Befehl | Comando | Commande
+Úprava | Edit | Úprava | Änderung | Edición | Modification
+Čítanie | Read | Čtení | Gelesen | Lectura | Lecture
+Hľadanie | Search | Hledání | Suche | Búsqueda | Recherche
+Hľadanie na webe | Web search | Hledání na webu | Websuche | Búsqueda web | Recherche web
+Stránka | Page | Stránka | Seite | Página | Page
+Otázka | Question | Otázka | Frage | Pregunta | Question
+Plán | Plan | Plán | Plan | Plan | Plan
+Zadanie | Task | Zadání | Auftrag | Tarea | Tâche
 Nikto nepracuje | Nobody is working | Nikdo nepracuje | Niemand arbeitet | Nadie está trabajando | Personne ne travaille
 Keď dáš agentovi prácu, objaví sa tu | Give an agent a task and it shows up here | Když dáš agentovi práci, objeví se tady | Gib einem Agenten eine Aufgabe, dann erscheint sie hier | Da una tarea a un agente y aparecerá aquí | Donnez une tâche à un agent, elle apparaîtra ici
 AI agenti | AI agents | AI agenti | KI-Agenten | Agentes de IA | Agents IA
@@ -174,10 +192,7 @@ Odkaz | Link | Odkaz | Link | Enlace | Lien
 Obrázok | Image | Obrázek | Bild | Imagen | Image
 Súbor | File | Soubor | Datei | Archivo | Fichier
 Potiahnuť všetko | Drag all | Přetáhnout vše | Alle ziehen | Arrastrar todo | Tout glisser
-Do mobilu | To phone | Do mobilu | Aufs Handy | Al móvil | Vers le mobile
 nenašiel sa | not found | nenalezen | fehlt | no está | introuvable
-Naskenuj mobilom · {} | Scan with your phone · {} | Naskenuj mobilem · {} | Mit dem Handy scannen · {} | Escanea con el móvil · {} | Scannez avec le mobile · {}
-Mobil musí byť na rovnakej Wi‑Fi. Kartu môžeš zavrieť, posielanie sa skončí samo po 10 minútach. | The phone must be on the same Wi‑Fi. You can close the card, sharing ends by itself after 10 minutes. | Mobil musí být na stejné Wi‑Fi. Kartu můžeš zavřít, posílání skončí samo po 10 minutách. | Das Handy muss im selben WLAN sein. Du kannst die Karte schließen, das Senden endet nach 10 Minuten von selbst. | El móvil debe estar en la misma Wi‑Fi. Puedes cerrar la tarjeta, el envío termina solo a los 10 minutos. | Le mobile doit être sur le même Wi‑Fi. Vous pouvez fermer la carte, l’envoi s’arrête seul après 10 minutes.
 
 # Ovládanie a hovor
 Nočné svetlo | Night light | Noční světlo | Nachtlicht | Luz nocturna | Mode nuit
@@ -210,32 +225,6 @@ Načítavam appky… | Loading apps… | Načítám appky… | Apps werden gelad
 Nič sa nenašlo | Nothing found | Nic se nenašlo | Nichts gefunden | Sin resultados | Aucun résultat
 Appku sa nepodarilo spustiť. Možno je už odinštalovaná. | The app could not be started. It may have been uninstalled. | Appku se nepodařilo spustit. Možná už je odinstalovaná. | Die App konnte nicht gestartet werden. Vielleicht wurde sie deinstalliert. | No se pudo iniciar la app. Quizá ya esté desinstalada. | Impossible de lancer l’appli. Elle a peut-être été désinstallée.
 
-# Mobil
-Pripravujem spojenie… | Preparing the connection… | Připravuji spojení… | Verbindung wird vorbereitet… | Preparando la conexión… | Préparation de la connexion…
-Počítač nie je v domácej sieti | The PC is not on a home network | Počítač není v domácí síti | Der PC ist nicht im Heimnetz | El PC no está en una red doméstica | Le PC n’est pas sur un réseau domestique
-Pripoj ho na rovnakú Wi‑Fi ako mobil, kód sa potom ukáže sám. | Connect it to the same Wi‑Fi as the phone and the code shows up by itself. | Připoj ho na stejnou Wi‑Fi jako mobil, kód se pak ukáže sám. | Verbinde ihn mit demselben WLAN wie das Handy, dann erscheint der Code von selbst. | Conéctalo a la misma Wi‑Fi que el móvil y el código aparecerá solo. | Connectez-le au même Wi‑Fi que le mobile, le code apparaîtra tout seul.
-Táto sieť je označená ako verejná | This network is marked as public | Tato síť je označená jako veřejná | Dieses Netzwerk ist als öffentlich markiert | Esta red está marcada como pública | Ce réseau est marqué comme public
-Mobil sa na nej k počítaču nepripojí. Ak si doma, vyber v nastaveniach siete súkromnú sieť, kód sa potom ukáže sám. V kaviarni či hoteli ju nechaj verejnú. | Phones can’t reach the PC on it. At home, choose private network in the network settings and the code shows up. In a café or hotel, leave it public. | Mobil se na ní k počítači nepřipojí. Jsi-li doma, vyber v nastavení sítě privátní síť, kód se pak ukáže sám. V kavárně či hotelu ji nech veřejnou. | Handys erreichen den PC darin nicht. Wähle zu Hause in den Netzwerkeinstellungen das private Netzwerk, dann erscheint der Code. Im Café oder Hotel bleibt es öffentlich. | El móvil no puede conectar al PC. En casa, elige red privada en los ajustes de red y aparecerá el código. En un café u hotel, déjala pública. | Le mobile n’y atteint pas le PC. Chez vous, choisissez réseau privé dans les réglages et le code apparaîtra. Au café ou à l’hôtel, laissez-le public.
-Nastavenia siete | Network settings | Nastavení sítě | Netzwerkeinstellungen | Ajustes de red | Réglages réseau
-Brána Windows mobil nepustí | Windows Firewall blocks the phone | Brána Windows mobil nepustí | Die Windows-Firewall blockiert das Handy | El firewall de Windows bloquea el móvil | Le pare-feu Windows bloque le mobile
-Povolenie platí iba pre Ostro a iba v súkromnej sieti. Windows si vypýta potvrdenie správcu. | The permission is only for Ostro and only on private networks. Windows will ask for administrator approval. | Povolení platí jen pro Ostro a jen v privátní síti. Windows si vyžádá potvrzení správce. | Die Erlaubnis gilt nur für Ostro und nur im privaten Netzwerk. Windows fragt nach der Bestätigung des Administrators. | El permiso vale solo para Ostro y solo en redes privadas. Windows pedirá confirmación de administrador. | L’autorisation ne vaut que pour Ostro et sur réseau privé. Windows demandera l’accord de l’administrateur.
-Spojenie používa iná appka | Another app uses the connection | Spojení používá jiná appka | Eine andere App nutzt die Verbindung | Otra app usa la conexión | Une autre appli utilise la connexion
-Zavri druhé Ostro alebo appku, ktorá má port 47800. | Close the other Ostro or the app using port 47800. | Zavři druhé Ostro nebo appku, která má port 47800. | Schließe das andere Ostro oder die App mit Port 47800. | Cierra el otro Ostro o la app que usa el puerto 47800. | Fermez l’autre Ostro ou l’appli qui utilise le port 47800.
-Spojenie sa nepodarilo spustiť | The connection could not be started | Spojení se nepodařilo spustit | Verbindung konnte nicht gestartet werden | No se pudo iniciar la conexión | Impossible de démarrer la connexion
-Skús to vypnúť a zapnúť znova. | Try turning it off and on again. | Zkus to vypnout a zapnout znovu. | Schalte es aus und wieder ein. | Prueba a apagarlo y encenderlo de nuevo. | Essayez de l’éteindre et de le rallumer.
-Táto adresa už neplatí. Naskenuj v Ostre nový kód. | This address no longer works. Scan a new code in Ostro. | Tato adresa už neplatí. Naskenuj v Ostru nový kód. | Diese Adresse gilt nicht mehr. Scanne in Ostro einen neuen Code. | Esta dirección ya no sirve. Escanea un código nuevo en Ostro. | Cette adresse n’est plus valable. Scannez un nouveau code dans Ostro.
-Súbor sa už nenašiel. | The file is no longer there. | Soubor už se nenašel. | Die Datei ist nicht mehr da. | El archivo ya no está. | Le fichier n’est plus là.
-Priečinok sa poslať nedá | Folders can’t be sent | Složku poslat nelze | Ordner können nicht gesendet werden | No se pueden enviar carpetas | Impossible d’envoyer un dossier
-Súbor sa nenašiel | File not found | Soubor se nenašel | Datei nicht gefunden | Archivo no encontrado | Fichier introuvable
-súbory | files | soubory | Dateien | archivos | fichiers
-Súbory z počítača | Files from your PC | Soubory z počítače | Dateien vom PC | Archivos del PC | Fichiers du PC
-Ťuknutím sa súbor stiahne do mobilu. | Tap a file to download it to your phone. | Klepnutím se soubor stáhne do mobilu. | Tippe auf eine Datei, um sie zu laden. | Toca un archivo para descargarlo al móvil. | Touchez un fichier pour le télécharger.
-Počítač neodpovedá. Zapni ho alebo skontroluj Wi‑Fi. | The PC is not responding. Turn it on or check the Wi‑Fi. | Počítač neodpovídá. Zapni ho nebo zkontroluj Wi‑Fi. | Der PC antwortet nicht. Schalte ihn ein oder prüfe das WLAN. | El PC no responde. Enciéndelo o revisa la Wi‑Fi. | Le PC ne répond pas. Allumez-le ou vérifiez le Wi‑Fi.
-Predošlá | Previous | Předchozí | Zurück | Anterior | Précédent
-Prehrať alebo pozastaviť | Play or pause | Přehrát nebo pozastavit | Wiedergabe oder Pause | Reproducir o pausar | Lecture ou pause
-Ďalšia | Next | Další | Weiter | Siguiente | Suivant
-Hlasitosť počítača | PC volume | Hlasitost počítače | PC-Lautstärke | Volumen del PC | Volume du PC
-Appky si pripni špendlíkom v Spúšťači na počítači, potom ich spustíš aj odtiaľto. | Pin apps in the Launcher on your PC, then you can start them from here too. | Appky si připni špendlíkem ve Spouštěči na počítači, pak je spustíš i odtud. | Hefte Apps im Starter am PC an, dann kannst du sie auch hier starten. | Fija apps en el Lanzador del PC y podrás abrirlas también desde aquí. | Épinglez des applis dans le Lanceur du PC pour les ouvrir aussi d’ici.
 
 # Panel s webom
 Adresa alebo hľadanie | Address or search | Adresa nebo hledání | Adresse oder Suche | Dirección o búsqueda | Adresse ou recherche
@@ -250,8 +239,6 @@ Panel s webom sa nedá otvoriť. {} | The web panel can’t be opened. {} | Pane
 
 # Dock a ponuky
 Štart | Start | Start | Start | Inicio | Démarrer
-Skryť | Hide | Skrýt | Ausblenden | Ocultar | Masquer
-Zobraziť skryté ikony | Show hidden icons | Zobrazit skryté ikony | Ausgeblendete Symbole anzeigen | Mostrar iconos ocultos | Afficher les icônes cachées
 Rýchle nastavenia | Quick settings | Rychlé nastavení | Schnelleinstellungen | Ajustes rápidos | Paramètres rapides
 Kalendár a notifikácie | Calendar and notifications | Kalendář a oznámení | Kalender und Mitteilungen | Calendario y avisos | Calendrier et notifications
 Pridať appku… | Add an app… | Přidat appku… | App hinzufügen… | Añadir app… | Ajouter une appli…
@@ -259,6 +246,9 @@ Správca úloh | Task Manager | Správce úloh | Task-Manager | Administrador de
 Nastavenia Ostra | Ostro settings | Nastavení Ostra | Ostro-Einstellungen | Ajustes de Ostro | Réglages d’Ostro
 Vrátiť panel Windows | Restore the Windows taskbar | Vrátit panel Windows | Windows-Taskleiste zurückholen | Volver a la barra de Windows | Rétablir la barre Windows
 Spustiť {} | Launch {} | Spustit {} | {} starten | Abrir {} | Lancer {}
+Nedávne | Recent | Nedávné | Zuletzt verwendet | Recientes | Récents
+Spustiť ako správca | Run as administrator | Spustit jako správce | Als Administrator ausführen | Ejecutar como administrador | Exécuter en tant qu’administrateur
+Otvoriť umiestnenie súboru | Open file location | Otevřít umístění souboru | Dateipfad öffnen | Abrir la ubicación del archivo | Ouvrir l’emplacement du fichier
 Odobrať z docku | Remove from dock | Odebrat z docku | Aus dem Dock entfernen | Quitar del dock | Retirer du dock
 Pridať na dock | Add to dock | Přidat na dock | Zum Dock hinzufügen | Añadir al dock | Ajouter au dock
 Zavrieť okno | Close window | Zavřít okno | Fenster schließen | Cerrar ventana | Fermer la fenêtre
@@ -301,7 +291,6 @@ Všeobecné | General | Obecné | Allgemein | General | Général
 Farby a okraj | Colors & border | Barvy a okraj | Farben & Rahmen | Colores y borde | Couleurs et bord
 Plocha | Desktop | Plocha | Desktop | Escritorio | Bureau
 Dock | Dock | Dock | Dock | Dock | Dock
-Mobil | Phone | Mobil | Handy | Móvil | Mobile
 O appke | About | O appce | Über Ostro | Acerca de | À propos
 Jazyk | Language | Jazyk | Sprache | Idioma | Langue
 Spúšťať s Windows | Start with Windows | Spouštět s Windows | Mit Windows starten | Iniciar con Windows | Lancer avec Windows
@@ -375,13 +364,6 @@ Automaticky skrývať | Hide automatically | Automaticky skrývat | Automatisch 
 Ukáže sa, keď myšou prídeš na spodný okraj. | Shows when the mouse reaches the bottom edge. | Ukáže se, když myší přijedeš na spodní okraj. | Erscheint, wenn die Maus den unteren Rand berührt. | Aparece al llevar el ratón al borde inferior. | Apparaît quand la souris touche le bord inférieur.
 Bodky pod otvorenými appkami | Dots under open apps | Tečky pod otevřenými appkami | Punkte unter offenen Apps | Puntos bajo las apps abiertas | Points sous les applis ouvertes
 Appku, ktorá ťa volá, označí oranžová aj bez nich. | An app calling for you gets an orange dot anyway. | Appku, která tě volá, označí oranžová i bez nich. | Ruft dich eine App, wird sie trotzdem orange markiert. | La app que te llama se marca en naranja igualmente. | Une appli qui vous appelle reste marquée en orange.
-Mobil ako ovládač: hudba, hlasitosť, mikrofón, appky. | Your phone as a remote: music, volume, microphone, apps. | Mobil jako ovladač: hudba, hlasitost, mikrofon, appky. | Das Handy als Fernbedienung: Musik, Ton, Mikrofon, Apps. | El móvil como mando: música, volumen, micrófono, apps. | Le mobile en télécommande : musique, volume, micro, applis.
-Mobil musí byť na rovnakej Wi‑Fi. Stránku si v ňom ulož na plochu, kód potom netreba. Neukazuj ho nikomu, komu nechceš dať ovládanie počítača. | The phone must be on the same Wi‑Fi. Save the page to its home screen and you won’t need the code again. Don’t show it to anyone you don’t want controlling your PC. | Mobil musí být na stejné Wi‑Fi. Stránku si v něm ulož na plochu, kód pak není třeba. Neukazuj ho nikomu, komu nechceš dát ovládání počítače. | Das Handy muss im selben WLAN sein. Lege die Seite auf den Startbildschirm, dann brauchst du den Code nicht mehr. Zeige ihn niemandem, der den PC nicht steuern soll. | El móvil debe estar en la misma Wi‑Fi. Guarda la página en su pantalla de inicio y no necesitarás el código. No lo enseñes a quien no deba controlar tu PC. | Le mobile doit être sur le même Wi‑Fi. Ajoutez la page à son écran d’accueil, le code ne sera plus utile. Ne le montrez à personne qui ne doit pas contrôler le PC.
-Naskenuj mobilom | Scan with your phone | Naskenuj mobilem | Mit dem Handy scannen | Escanea con el móvil | Scannez avec le mobile
-Appky v PC Decku | Apps in PC Deck | Appky v PC Decku | Apps im PC Deck | Apps en PC Deck | Applis dans PC Deck
-Sú to tie, ktoré máš pripnuté v Spúšťači. | The ones you pinned in the Launcher. | Jsou to ty, které máš připnuté ve Spouštěči. | Die, die du im Starter angeheftet hast. | Las que tienes fijadas en el Lanzador. | Celles que vous avez épinglées dans le Lanceur.
-Súbory do mobilu | Files to your phone | Soubory do mobilu | Dateien aufs Handy | Archivos al móvil | Fichiers vers le mobile
-Daj ich na policu a klikni na Do mobilu. | Put them on the Shelf and click To phone. | Dej je na polici a klikni na Do mobilu. | Leg sie in die Ablage und klicke auf Aufs Handy. | Ponlos en el Estante y pulsa Al móvil. | Mettez-les sur l’Étagère et cliquez sur Vers le mobile.
 Pridá záznam do jeho {}, pôvodný odloží. | Adds an entry to its {} and keeps a backup. | Přidá záznam do jeho {}, původní odloží. | Ergänzt {} und sichert das Original. | Añade una entrada a {} y guarda copia. | Ajoute une entrée à {} et garde une copie.
 Na tomto počítači nie je. | Not on this computer. | Na tomto počítači není. | Nicht auf diesem Computer. | No está en este equipo. | Absent de cet ordinateur.
 Odpojiť | Disconnect | Odpojit | Trennen | Desconectar | Déconnecter
@@ -395,7 +377,6 @@ Nech spustí: ostro.exe --agent Meno pracuje \"úloha\" | Have it run: ostro.exe
 Kopírovať | Copy | Kopírovat | Kopieren | Copiar | Copier
 Namiesto pracuje môže byť caka, hotovo alebo chyba. | Instead of working it can be waiting, done or error. | Místo working může být waiting, done nebo error. | Statt working geht auch waiting, done oder error. | En vez de working puede ser waiting, done o error. | Au lieu de working : waiting, done ou error.
 Verzia {}, fáza 11 | Version {} | Verze {} | Version {} | Versión {} | Version {}
-Nastavenia sú v priečinku %APPDATA%\\Ostro. Na internet ide iba názov skladby a interpret, ak si zapneš texty piesní, mesto, ak si zapneš počasie, a stránky, ktoré si sám otvoríš v paneli. Súbory do mobilu a PC Deck idú iba po domácej sieti. Čo robia AI agenti, Ostro neukladá ani nikam neposiela. Počasie: Open-Meteo.com (CC BY 4.0). | Settings are in %APPDATA%\\Ostro. Only these go online: the song title and artist if you turn on lyrics, your city if you turn on weather, and pages you open in the panel. Files to your phone and PC Deck stay on your home network. Ostro neither stores nor sends what AI agents do. Weather: Open-Meteo.com (CC BY 4.0). | Nastavení je ve složce %APPDATA%\\Ostro. Na internet jde jen název skladby a interpret, když si zapneš texty písní, město, když si zapneš počasí, a stránky, které si sám otevřeš v panelu. Soubory do mobilu a PC Deck jdou jen po domácí síti. Co dělají AI agenti, Ostro neukládá ani nikam neposílá. Počasí: Open-Meteo.com (CC BY 4.0). | Die Einstellungen liegen in %APPDATA%\\Ostro. Ins Internet gehen nur Titel und Interpret bei eingeschalteten Songtexten, die Stadt beim Wetter und Seiten, die du im Panel öffnest. Dateien aufs Handy und PC Deck bleiben im Heimnetz. Was KI-Agenten tun, speichert und sendet Ostro nicht. Wetter: Open-Meteo.com (CC BY 4.0). | Los ajustes están en %APPDATA%\\Ostro. A internet solo van el título y el artista si activas las letras, tu ciudad si activas el tiempo y las páginas que abras en el panel. Los archivos al móvil y PC Deck no salen de tu red doméstica. Ostro no guarda ni envía lo que hacen los agentes de IA. Tiempo: Open-Meteo.com (CC BY 4.0). | Les réglages sont dans %APPDATA%\\Ostro. Seuls partent sur internet le titre et l’artiste si vous activez les paroles, votre ville si vous activez la météo et les pages ouvertes dans le panneau. Les fichiers vers le mobile et PC Deck restent sur votre réseau. Ostro n’enregistre ni n’envoie l’activité des agents IA. Météo : Open-Meteo.com (CC BY 4.0).
 
 # Inštalátor
 Nainštalovať Ostro?\n\nSkopíruje sa do {}. Práva správcu netreba. | Install Ostro?\n\nIt will be copied to {}. No administrator rights are needed. | Nainstalovat Ostro?\n\nZkopíruje se do {}. Práva správce nejsou třeba. | Ostro installieren?\n\nEs wird nach {} kopiert. Administratorrechte sind nicht nötig. | ¿Instalar Ostro?\n\nSe copiará en {}. No hacen falta permisos de administrador. | Installer Ostro ?\n\nIl sera copié dans {}. Aucun droit d’administrateur n’est requis.
@@ -408,7 +389,6 @@ Zmazať aj tvoje dáta? Sú to nastavenia, pripomienky, štatistiky, pripnuté p
 Ostro je odinštalované. | Ostro has been uninstalled. | Ostro je odinstalované. | Ostro wurde deinstalliert. | Ostro se ha desinstalado. | Ostro a été désinstallé.
 Zmazať sa nepodarilo, spravíš to ručne: | These could not be deleted, please do it by hand: | Smazat se nepodařilo, uděláš to ručně: | Konnte nicht gelöscht werden, bitte von Hand löschen: | No se pudo borrar, hazlo a mano: | Suppression impossible, faites-le à la main :
 Používateľ to zamietol. | The user denied it. | Uživatel to zamítl. | Der Benutzer hat es abgelehnt. | El usuario lo ha denegado. | L’utilisateur a refusé.
-Súbory do mobilu a PC Deck. Iba zariadenia v tej istej súkromnej sieti. | Files to your phone and PC Deck. Only devices on the same private network. | Soubory do mobilu a PC Deck. Jen zařízení ve stejné privátní síti. | Dateien aufs Handy und PC Deck. Nur Geräte im selben privaten Netzwerk. | Archivos al móvil y PC Deck. Solo dispositivos de la misma red privada. | Fichiers vers le mobile et PC Deck. Uniquement les appareils du même réseau privé.
 Ostro sa nepodarilo spustiť: {} | Ostro could not start: {} | Ostro se nepodařilo spustit: {} | Ostro konnte nicht gestartet werden: {} | No se pudo iniciar Ostro: {} | Impossible de démarrer Ostro : {}
 
 # Správca súborov
@@ -696,8 +676,24 @@ Heslo aj súbory pôjdu po sieti tak, že si ich môže prečítať ktokoľvek p
 
 # Správca súborov namiesto Prieskumníka
 Otvoriť v Ostre | Open in Ostro | Otevřít v Ostru | In Ostro öffnen | Abrir en Ostro | Ouvrir dans Ostro
+Správca súborov | File manager | Správce souborů | Dateimanager | Gestor de archivos | Gestionnaire de fichiers
 Priečinky otvárať v Ostre | Open folders in Ostro | Otevírat složky v Ostru | Ordner in Ostro öffnen | Abrir carpetas en Ostro | Ouvrir les dossiers dans Ostro
 Dvojklik na priečinok alebo disk otvorí správcu súborov. | Double-clicking a folder or drive opens the file manager. | Dvojklik na složku nebo disk otevře správce souborů. | Doppelklick auf Ordner oder Laufwerk öffnet den Dateimanager. | Doble clic en una carpeta o unidad abre el gestor de archivos. | Un double-clic sur un dossier ou un disque ouvre le gestionnaire.
 Win+E otvorí Ostro | Win+E opens Ostro | Win+E otevře Ostro | Win+E öffnet Ostro | Win+E abre Ostro | Win+E ouvre Ostro
 Správca súborov namiesto Prieskumníka. | The file manager instead of File Explorer. | Správce souborů místo Průzkumníka. | Der Dateimanager statt des Explorers. | El gestor de archivos en lugar del Explorador. | Le gestionnaire à la place de l’Explorateur.
 Prieskumník ostáva v PC a po vypnutí je všetko ako predtým. „Zobraziť v priečinku“ z iných appiek, Kôš a Ovládací panel ostávajú v ňom. | File Explorer stays, and turning this off restores everything. “Show in folder” in other apps, the Recycle Bin and Control Panel stay in Explorer. | Průzkumník v PC zůstává a po vypnutí je vše jako dřív. „Zobrazit ve složce“ z jiných appek, Koš a Ovládací panely zůstávají v něm. | Der Explorer bleibt, nach dem Ausschalten ist alles wie zuvor. „Im Ordner anzeigen“ anderer Apps, Papierkorb und Systemsteuerung bleiben bei ihm. | El Explorador se queda y al desactivarlo todo vuelve a ser como antes. «Mostrar en carpeta» de otras apps, la Papelera y el Panel de control siguen en él. | L’Explorateur reste, et tout redevient comme avant une fois désactivé. « Afficher dans le dossier » des autres applis, la Corbeille et le Panneau de configuration y restent.
+Nastavenia sú v priečinku %APPDATA%\\Ostro. Na internet ide iba názov skladby a interpret, ak si zapneš texty piesní, mesto, ak si zapneš počasie, a stránky, ktoré si sám otvoríš v paneli. Čo robia AI agenti, Ostro neukladá ani nikam neposiela. Počasie: Open-Meteo.com (CC BY 4.0). | Settings are in %APPDATA%\\Ostro. Only these go online: the song title and artist if you turn on lyrics, your city if you turn on weather, and pages you open in the panel. Ostro neither stores nor sends what AI agents do. Weather: Open-Meteo.com (CC BY 4.0). | Nastavení je ve složce %APPDATA%\\Ostro. Na internet jde jen název skladby a interpret, když si zapneš texty písní, město, když si zapneš počasí, a stránky, které si sám otevřeš v panelu. Co dělají AI agenti, Ostro neukládá ani nikam neposílá. Počasí: Open-Meteo.com (CC BY 4.0). | Die Einstellungen liegen in %APPDATA%\\Ostro. Ins Internet gehen nur Titel und Interpret bei eingeschalteten Songtexten, die Stadt beim Wetter und Seiten, die du im Panel öffnest. Was KI-Agenten tun, speichert und sendet Ostro nicht. Wetter: Open-Meteo.com (CC BY 4.0). | Los ajustes están en %APPDATA%\\Ostro. A internet solo van el título y el artista si activas las letras, tu ciudad si activas el tiempo y las páginas que abras en el panel. Ostro no guarda ni envía lo que hacen los agentes de IA. Tiempo: Open-Meteo.com (CC BY 4.0). | Les réglages sont dans %APPDATA%\\Ostro. Seuls partent sur internet le titre et l’artiste si vous activez les paroles, votre ville si vous activez la météo et les pages ouvertes dans le panneau. Ostro n’enregistre ni n’envoie l’activité des agents IA. Météo : Open-Meteo.com (CC BY 4.0).
+Tento počítač | This PC | Tento počítač | Dieser PC | Este equipo | Ce PC
+Priečinky | Folders | Složky | Ordner | Carpetas | Dossiers
+Počítač | Computer | Počítač | Computer | Equipo | Ordinateur
+Procesor | Processor | Procesor | Prozessor | Procesador | Processeur
+Pamäť | Memory | Paměť | Arbeitsspeicher | Memoria | Mémoire
+Batéria | Battery | Baterie | Akku | Batería | Batterie
+Beží od zapnutia | Uptime | Běží od zapnutí | Läuft seit | Encendido desde hace | Allumé depuis
+{} d {} h {} min | {} d {} h {} min | {} d {} h {} min | {} T {} Std. {} Min. | {} d {} h {} min | {} j {} h {} min
+Obsadené {} z {} | {} of {} used | Obsazeno {} z {} | {} von {} belegt | {} de {} en uso | {} sur {} utilisés
+Spolu voľných {} z {} | {} of {} free in total | Celkem volných {} z {} | Insgesamt {} von {} frei | {} de {} libres en total | {} sur {} libres au total
+Voľných {} z {} | {} of {} free | Volných {} z {} | {} von {} frei | {} de {} libres | {} sur {} libres
+Kopírovať cestu | Copy path | Kopírovat cestu | Pfad kopieren | Copiar la ruta | Copier le chemin
+Vlastnosti | Properties | Vlastnosti | Eigenschaften | Propiedades | Propriétés
+Ďalšie možnosti Windows… | More Windows options… | Další možnosti Windows… | Weitere Windows-Optionen… | Más opciones de Windows… | Plus d’options Windows…

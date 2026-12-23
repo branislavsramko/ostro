@@ -21,7 +21,6 @@ mod icons;
 mod install;
 mod jobs;
 mod json;
-mod lan;
 mod lang;
 mod links;
 mod lyrics;
@@ -34,14 +33,11 @@ mod notes;
 mod obs;
 mod pages;
 mod panels;
-mod phone;
 mod picture;
 mod plan;
 mod preview;
-mod qr;
 mod remote;
 mod rename;
-mod server;
 mod settings;
 mod settings_ui;
 mod sftp;
@@ -92,7 +88,9 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{
+    GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
 use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, OleInitialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::CreateMutexW;
@@ -103,7 +101,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, PCWSTR, Result, w};
+use windows::core::{BOOL, PCSTR, PCWSTR, Result, w};
 
 const MSG_TRAY: u32 = WM_APP + 1;
 const MSG_BAR: u32 = WM_APP + 2;
@@ -123,7 +121,6 @@ const MSG_NOTES: u32 = WM_APP + 15;
 const MSG_WEATHER: u32 = WM_APP + 16;
 const MSG_VIDEO: u32 = WM_APP + 17;
 const MSG_WEB: u32 = WM_APP + 18;
-const MSG_PHONE: u32 = WM_APP + 19;
 const MSG_PANEL: u32 = WM_APP + 20;
 
 const T_CLOCK: usize = 1;
@@ -155,7 +152,7 @@ const OPEN_RADIUS: f32 = 50.0;
 const SIDE: f32 = 24.0;
 const FLOAT_GAP: f32 = 8.0;
 /// Najvyššia karta plus rezerva na prekmit pružiny.
-const MAX_H: f32 = 318.0;
+const MAX_H: f32 = panels::CONTROL_MAX_H + 20.0;
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
 
@@ -300,12 +297,6 @@ struct App {
     web_key: bool,
     obs: Obs,
 
-    /// Server pre mobil, beží iba kým ho treba.
-    phone: Option<phone::Link>,
-    /// Kľúč, pod ktorým sa práve posiela polica.
-    share: Option<String>,
-    /// Čo naposledy dostal PC Deck.
-    deck_told: String,
 
     agents: Jobs,
     /// Čo práve robí správca súborov.
@@ -348,16 +339,6 @@ fn main() -> Result<()> {
         wallpaper::pick(std::env::args().next_back().and_then(|a| a.parse().ok()).unwrap_or(0));
         return Ok(());
     }
-    if arg("--mobil") {
-        server::serve();
-        return Ok(());
-    }
-    if arg("--brana") {
-        return lan::allow();
-    }
-    if arg("--brana-prec") {
-        return lan::remove();
-    }
     if arg("--web") {
         drawer::serve(&std::env::args().skip_while(|a| a != "--web").skip(1).collect::<Vec<_>>());
         return Ok(());
@@ -368,10 +349,24 @@ fn main() -> Result<()> {
         return Ok(());
     }
     unsafe { _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    if arg("--subory") {
+    if arg("--predvolit") {
+        install::make_default();
+        return Ok(());
+    }
+    // Samostatná appka sa spúšťa aj bez parametra, prípadne iba s cestou.
+    let alone = std::env::current_exe().is_ok_and(|e| install::is_manager(&e))
+        && args.first().is_none_or(|a| !a.starts_with("--"));
+    if arg("--subory") || alone {
         let path = std::env::args().skip_while(|a| a != "--subory").nth(1);
+        let path = path.or_else(|| args.first().filter(|_| alone).cloned());
         // Z `"C:\"` príde koreň disku s úvodzovkou namiesto lomky.
-        manager::serve(path.map(|p| p.strip_suffix('"').map(|d| format!("{d}\\")).unwrap_or(p)));
+        let path = path.map(|p| p.strip_suffix('"').map(|d| format!("{d}\\")).unwrap_or(p));
+        // `--subory` posiela iba register a ostrov. Bez bežiaceho ostrova patrí priečinok Prieskumníkovi.
+        if arg("--subory") && !manager::island_runs() {
+            takeover::explorer(path.as_deref());
+        } else {
+            manager::serve(path);
+        }
         return Ok(());
     }
     if arg("--straz") {
@@ -480,7 +475,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     {
         // Mimo `with`: ponuka je otvorená, kým si používateľ nevyberie.
         let names: Vec<_> = menu.iter().map(|m| windows::core::HSTRING::from(m.1.replace('&', "&&"))).collect();
-        let id = |i: usize| if matches!(menu[i].0, Pick::Line) { 0 } else { i + 1 };
+        let id = |i: usize| match menu[i].0 {
+            Pick::Line => 0,
+            Pick::Head => HEAD,
+            _ => i + 1,
+        };
         let items: Vec<_> = names.iter().enumerate().map(|(i, n)| (id(i), PCWSTR(n.as_ptr()))).collect();
         let n = if items.is_empty() { 0 } else { popup(hwnd, &items) };
         if let Some((pick, _)) = menu.into_iter().nth((n as usize).wrapping_sub(1)) {
@@ -505,12 +504,33 @@ fn tray_menu(hwnd: HWND) {
     }
 }
 
+/// Číslo položky, na ktorú sa nedá kliknúť.
+const HEAD: usize = 0xffff;
+
+/// Tmavé ponuky Windows. Na to je iba neverejná funkcia uxtheme číslo 135, bez nej ostanú svetlé.
+fn dark_menus() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        let Ok(lib) = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return };
+        if let Some(f) = GetProcAddress(lib, PCSTR(135 as _)) {
+            let set: extern "system" fn(i32) -> i32 = std::mem::transmute(f);
+            set(2); // ForceDark
+        }
+    });
+}
+
 /// Ponuka pri kurzore, vráti vybraté číslo. Položka 0 je oddeľovač.
 fn popup(hwnd: HWND, items: &[(usize, PCWSTR)]) -> i32 {
+    dark_menus();
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return 0 };
         for (id, name) in items {
-            let _ = AppendMenuW(menu, if *id == 0 { MF_SEPARATOR } else { MF_STRING }, *id, *name);
+            let kind = match *id {
+                0 => MF_SEPARATOR,
+                HEAD => MF_STRING | MF_GRAYED,
+                _ => MF_STRING,
+            };
+            let _ = AppendMenuW(menu, kind, *id, *name);
         }
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
@@ -645,7 +665,7 @@ impl App {
             };
             let none = WNDCLASS_STYLES(0);
             class(w!("OstroView"), HBRUSH::default(), HICON::default(), none);
-            class(w!("OstroInput"), HBRUSH(GetStockObject(BLACK_BRUSH).0), HICON::default(), none);
+            class(w!("OstroInput"), HBRUSH(GetStockObject(BLACK_BRUSH).0), HICON::default(), CS_DBLCLKS);
             // Dvojklik potrebujú ikony pri hodinách.
             class(w!("OstroWidget"), HBRUSH::default(), HICON::default(), CS_DBLCLKS);
             class(w!("OstroSettings"), HBRUSH::default(), app_icon(32), none);
@@ -742,9 +762,6 @@ impl App {
                 last_page: None,
                 web_key: false,
                 obs: Obs::default(),
-                phone: None,
-                share: None,
-                deck_told: String::new(),
                 agents: Jobs::default(),
                 work: None,
                 links: Vec::new(),
@@ -792,7 +809,6 @@ impl App {
         }
         self.sync_desk();
         self.start_wallpaper();
-        self.start_deck();
         self.sync_bar();
         self.clock_timer();
         if self.pinned {
@@ -850,7 +866,11 @@ impl App {
     fn bar_pick(&mut self, p: Pick) {
         match p {
             Pick::Line => {}
+            Pick::Open(path) => apps::open_file(path),
             Pick::Launch(path) => apps::launch(path),
+            Pick::Head => {}
+            Pick::Admin(path) => apps::launch_admin(path),
+            Pick::Reveal(file) => apps::reveal(&file),
             Pick::Show(h) => taskbar::raise(h),
             Pick::Close(wins) => taskbar::close(&wins),
             Pick::Pin(path, on) => {
@@ -872,11 +892,10 @@ impl App {
 
     fn pins_changed(&mut self, r: std::io::Result<()>) {
         self.stored(r);
-        self.tell_deck();
         self.refresh_bar();
     }
 
-    fn bar_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> {
+    fn bar_message(&mut self, hwnd: HWND, msg: u32, lp: LPARAM) -> Option<isize> {
         if !self.busy() {
             self.last = Instant::now();
         }
@@ -887,9 +906,6 @@ impl App {
         match msg {
             WM_MOUSEMOVE => b.hover(hwnd, Some(mouse(lp))),
             WM_MOUSELEAVE => b.hover(hwnd, None),
-            WM_LBUTTONDBLCLK => b.double_click(hwnd, mouse(lp)),
-            WM_ACTIVATE if wp.0 as u32 & 0xffff == WA_INACTIVE => b.deactivated(),
-            WM_KEYDOWN if wp.0 as u16 == VK_ESCAPE.0 => b.escape(),
             // Windows sem dá platnú štruktúru, kým trvá správa.
             WM_NOTIFY if b.place_tip(unsafe { &*(lp.0 as *const _) }) => return Some(1),
             WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as isize),
@@ -1279,7 +1295,6 @@ impl App {
         }
         self.now = new;
         self.redraw_desk();
-        self.tell_deck();
         if !same_song && self.open && self.page == Page::Tab(0) {
             self.fade_in();
         }
@@ -1306,108 +1321,6 @@ impl App {
         if changed || on {
             self.wake();
         }
-    }
-
-    // --- Mobil ---
-
-    /// Zapne alebo vypne server podľa toho, či ho niečo potrebuje, a povie mu, čo má ponúkať.
-    fn sync_phone(&mut self) {
-        if self.share.is_none() && self.settings.deck.is_empty() {
-            self.phone = None;
-            return;
-        }
-        if self.phone.is_none() {
-            self.deck_told.clear();
-            self.phone = phone::Link::start(self.view, MSG_PHONE).inspect_err(|e| eprintln!("mobil: {e}")).ok();
-        }
-        let mut files = format!("subory\t{}", self.share.as_deref().unwrap_or_default());
-        if self.share.is_some() {
-            self.shelf.items.iter().for_each(|f| files += &format!("\t{}", f.display()));
-        }
-        if let Some(p) = &mut self.phone {
-            p.tell(&files);
-            p.tell(&format!("deck\t{}", self.settings.deck));
-        }
-        self.tell_deck();
-    }
-
-    fn start_deck(&mut self) {
-        if !self.settings.deck.is_empty() {
-            // Názvy pripnutých appiek pozná iba ponuka Štart.
-            self.apps.load(self.view, MSG_APPS);
-        }
-        self.sync_phone();
-    }
-
-    fn deck_apps(&self) -> impl Iterator<Item = &apps::App> {
-        self.apps.all.iter().filter(|a| a.pinned)
-    }
-
-    /// Skladba, mikrofón a pripnuté appky pre PC Deck. Posiela sa iba zmena.
-    fn tell_deck(&mut self) {
-        if self.settings.deck.is_empty() || self.phone.is_none() {
-            return;
-        }
-        let mic = match self.muted {
-            _ if !self.mic.as_ref().is_some_and(|m| m.available()) => "",
-            Mute::On => "ticho",
-            Mute::Partial => "cast",
-            Mute::Off => "ide",
-        };
-        let (title, artist, playing) =
-            self.track.as_ref().map_or(("", "", false), |t| (t.title.as_str(), t.artist.as_str(), t.playing));
-        let mut parts = vec![title, artist, if playing { "1" } else { "0" }, mic];
-        parts.extend(self.deck_apps().map(|a| a.name.as_str()));
-        let state = parts.iter().map(|s| s.replace(char::is_control, " ")).collect::<Vec<_>>().join("\t");
-        if state != self.deck_told
-            && let Some(p) = &mut self.phone
-        {
-            p.tell(&format!("stav\t{state}"));
-            self.deck_told = state;
-        }
-    }
-
-    /// Server hlási stav siete, koniec posielania, príkaz z PC Decku alebo vlastný koniec.
-    fn phone_changed(&mut self) {
-        let Some(p) = &self.phone else { return };
-        let (net, ended, closed, orders) = {
-            let mut s = p.state.lock().unwrap();
-            (s.net, std::mem::take(&mut s.ended), s.closed, std::mem::take(&mut s.orders))
-        };
-        if closed {
-            self.phone = None;
-        }
-        // Po zmene siete server skončí a začne odznova. Ak nenabehol vôbec, znova sa neskúša.
-        if ended {
-            self.share = None;
-            self.sync_phone();
-        } else if closed && matches!(net, lan::Net::Ready(_)) {
-            self.sync_phone();
-        }
-        for o in orders {
-            match o.as_str() {
-                _ if self.settings.deck.is_empty() => {}
-                "prehrat" => self.command(Cmd::Toggle),
-                "dalsia" => self.command(Cmd::Next),
-                "predosla" => self.command(Cmd::Prev),
-                "mikrofon" => self.toggle_mic(),
-                o => {
-                    let n = o.strip_prefix("appka\t").and_then(|n| n.parse().ok());
-                    if let Some(a) = n.and_then(|n| self.deck_apps().nth(n)) {
-                        apps::launch(a.path.clone());
-                    }
-                }
-            }
-        }
-        if let Some(w) = &mut self.win {
-            w.dirty = true;
-        }
-        self.retarget();
-    }
-
-    fn phone_view(&self, key: &str) -> phone::View {
-        let net = self.phone.as_ref().map_or(lan::Net::Broken, |p| p.state.lock().unwrap().net);
-        phone::View { net, key: key.into() }
     }
 
     // --- AI agenti ---
@@ -1597,7 +1510,6 @@ impl App {
         m.set(m.muted() == Mute::Off);
         self.muted = m.muted();
         self.notice = true;
-        self.tell_deck();
         self.timer(T_NOTICE, 2500);
         self.wake();
     }
@@ -1610,6 +1522,9 @@ impl App {
             self.controls = None;
         } else if self.controls.is_none() {
             self.controls = Some(Controls::start(self.mon.0, self.view, MSG_CONTROLS));
+            if let Some(b) = &self.bar {
+                b.ask_tray();
+            }
         }
         if !on(APPS) && !on(WIDGETS) && !on(WEB) && !(on(BELL) && self.section == day::REMIND) {
             self.stop_typing(true);
@@ -1801,12 +1716,12 @@ impl App {
     fn card_height(&self) -> f32 {
         match self.page {
             Page::Alert => return self.agent_alert().map_or(day::ALERT, agents::alert_size).1,
-            Page::Tab(AGENTS) => return agents::height(self.agents.list.len()),
+            Page::Tab(AGENTS) => return self.agents.height(),
             Page::Tab(BELL) => return day::height(self.section, self.settings.notes.then_some(&self.inbox)),
-            Page::Tab(SHELF) if self.share.is_some() || !self.shelf.items.is_empty() => return pages::SHELF_H,
+            Page::Tab(SHELF) if !self.shelf.items.is_empty() => return pages::SHELF_H,
             Page::Tab(CLIPS) if !self.clips.items.is_empty() => return pages::CLIPS_H,
             Page::Tab(WIDGETS) => return widgets::PAGE_H,
-            Page::Tab(CONTROLS) => return panels::CONTROL_H,
+            Page::Tab(CONTROLS) => return panels::control_h(self.bar.as_ref().map_or(0, |b| b.tray_count())),
             Page::Tab(APPS) => return panels::APPS_H,
             Page::Tab(WEB) => return web::height(self.sites.len()),
             _ => {}
@@ -2053,7 +1968,7 @@ impl App {
             b.step(dt, still);
         }
         if let Some(b) = self.bar.as_mut().filter(|b| b.dirty) {
-            let r = b.render(&self.g, &self.settings.theme(), self.sys.battery);
+            let r = b.render(&self.g, &self.settings.theme());
             self.check(r);
         }
         let r = self.render_settings();
@@ -2133,12 +2048,10 @@ impl App {
         let now = plan::now();
         let scroll_max = self.scroll_max();
         let recording = self.obs.seconds();
-        let mut send = self.share.as_deref().map(|k| self.phone_view(k));
         let ask = self.agent_alert().and_then(|j| j.asks.first()).map_or(0, |a| a.id);
         if ask != self.shown.0 {
             self.shown = (ask, Instant::now());
         }
-        let playing = self.playing();
         if let (Some(t), Some(n)) = (&mut self.track, &self.now) {
             t.pos = n.position();
         }
@@ -2148,6 +2061,7 @@ impl App {
         let geo = self.g.path(&outline, true)?;
         let (sx, sy) = if side { (0.0, shoulder) } else { (shoulder, 0.0) };
         let all = rect(l - sx, t - sy, w + 2.0 * sx, h + 2.0 * sy);
+        let tray = self.bar.as_ref().map(|b| b.tray()).unwrap_or_default();
         let p = self.surf.begin(&self.g);
         let mut glass_ok = Ok(());
         p.clip(&geo, || {
@@ -2176,8 +2090,7 @@ impl App {
                 let live = live.or_else(|| self.work.as_ref().map(manager::Doing::pill));
                 let dot = recording.is_some() && live.is_some();
                 let live = live.or_else(|| recording.map(panels::recording));
-                // Prácu agenta hudba prekryje, čakanie na človeka nie.
-                let live = live.or_else(|| self.agents.live(agents::State::Works).filter(|_| !playing));
+                let live = live.or_else(|| self.agents.live(agents::State::Works));
                 p.alpha.set(rest);
                 let (rw, rh, _) = if side { card::REST_SIDE } else { card::REST };
                 let y = if side { t + (h - rh * rk) / 2.0 } else { t };
@@ -2235,6 +2148,7 @@ impl App {
                             call: self.call.as_ref(),
                             apps: &self.apps,
                             typing: self.typing.is_some(),
+                            tray: &tray,
                         },
                         day: Day {
                             section: self.section,
@@ -2277,7 +2191,6 @@ impl App {
                                 _ => None,
                             },
                         },
-                        send: send.take(),
                         recording,
                     }),
                 };
@@ -2308,7 +2221,6 @@ impl App {
     }
 
     fn render_settings(&mut self) -> Result<()> {
-        let deck = Some(&self.settings.deck).filter(|k| !k.is_empty()).map(|k| self.phone_view(k));
         let Some(win) = &mut self.win else { return Ok(()) };
         if !win.dirty {
             return Ok(());
@@ -2324,7 +2236,6 @@ impl App {
             sample: win.sample.as_ref(),
             previews: &win.previews,
             k: win.k,
-            deck,
             links: &self.links,
         };
         settings_ui::draw(&p, &mut win.ui, &st);
@@ -2336,6 +2247,13 @@ impl App {
     fn act(&mut self, a: Action) {
         let old = self.settings.clone();
         match a {
+            Action::Quick => taskbar::press(&[VK_LWIN, VK_A]),
+            Action::Calendar => taskbar::press(taskbar::calendar_keys(taskbar::windows_build())),
+            Action::Tray(i) => {
+                if let Some(b) = &self.bar {
+                    b.tray_click(i, &[WM_LBUTTONDOWN, WM_LBUTTONUP, NIN_SELECT]);
+                }
+            }
             Action::Tab(BELL) => self.show_day(self.section),
             Action::Tab(i) => self.set_page(Page::Tab(i)),
             Action::ToggleThemes => self.set_page(if self.page == Page::Themes { Page::Tab(0) } else { Page::Themes }),
@@ -2597,30 +2515,6 @@ impl App {
                 self.web = None;
                 self.wake();
             }
-            Action::Send => {
-                self.share = phone::new_key();
-                self.sync_phone();
-                self.retarget();
-            }
-            Action::SendEnd => {
-                self.share = None;
-                self.sync_phone();
-                self.retarget();
-            }
-            Action::Allow => {
-                lan::ask();
-                // Server sa potom chvíľu častejšie pýta, či už pravidlo platí.
-                self.sync_phone();
-            }
-            Action::NetSettings => {
-                apps::launch("ms-settings:network-status".into());
-                self.sync_phone();
-            }
-            Action::Deck => {
-                let on = self.settings.deck.is_empty();
-                self.settings.deck = if on { phone::new_key().unwrap_or_default() } else { String::new() };
-                self.start_deck();
-            }
             Action::AgentAnswer(ask, answer) => {
                 if self.shown.0 == ask && self.shown.1.elapsed() >= THINK {
                     self.agents.answer(ask, answer, Instant::now());
@@ -2630,6 +2524,16 @@ impl App {
             Action::AgentShow(id) => {
                 self.back = self.page;
                 (self.page, self.alert) = (Page::Alert, Some(Alert::Agent(id)));
+                self.retarget();
+            }
+            Action::AgentOpen(id) => {
+                self.agents.open = (self.agents.open != Some(id)).then_some(id);
+                self.scroll.target = 0.0;
+                self.scroll.snap(0.0);
+                self.retarget();
+            }
+            Action::AgentStep(id) => {
+                self.agents.step = (self.agents.step != Some(id)).then_some(id);
                 self.retarget();
             }
             Action::AgentRemove(id) => {
@@ -2711,7 +2615,7 @@ impl App {
             Page::Tab(BELL) => day::scroll_max(self.section, &self.inbox, &self.reminders),
             Page::Tab(APPS) => panels::apps_scroll(self.apps.shown.len()),
             Page::Tab(WEB) => panels::apps_scroll(self.sites.len()),
-            Page::Tab(AGENTS) => agents::scroll_max(self.agents.list.len()),
+            Page::Tab(AGENTS) => self.agents.scroll_max(),
             _ => 0.0,
         }
     }
@@ -2748,8 +2652,6 @@ impl App {
             let r = self.shelf.add(files);
             self.scroll.target = 0.0;
             self.stored(r);
-            // Kto práve posiela, pošle aj pridané súbory.
-            self.sync_phone();
         }
         // Chvíľu ostane otvorený, aby bolo vidno, čo pribudlo.
         self.timer(T_CLOSE, 1500);
@@ -2912,7 +2814,7 @@ impl App {
             return self.desk_message(i, msg, wp, lp);
         }
         if self.bar.as_ref().is_some_and(|b| b.owns(hwnd)) {
-            return self.bar_message(hwnd, msg, wp, lp);
+            return self.bar_message(hwnd, msg, lp);
         }
         if msg == self.shell_hook {
             if self.bar.as_mut().is_some_and(|b| b.shell(wp.0 as u32, lp.0)) {
@@ -2982,7 +2884,6 @@ impl App {
                         m.changed()
                     }
                     self.muted = m.muted();
-                    self.tell_deck();
                     self.wake();
                 }
             }
@@ -2997,7 +2898,6 @@ impl App {
             }
             MSG_APPS => {
                 self.apps.collect();
-                self.tell_deck();
                 self.refresh_bar();
                 self.stored(Ok(()));
             }
@@ -3016,10 +2916,14 @@ impl App {
             MSG_WEATHER => self.weather_arrived(),
             MSG_VIDEO => self.video_picked(),
             MSG_WEB => self.web_changed(),
-            MSG_PHONE => self.phone_changed(),
             MSG_PANEL => {
                 if let Some(b) = &mut self.bar {
                     b.collect(&self.g);
+                }
+                // Ikon mohlo pribudnúť, karta podľa nich mení výšku.
+                if self.open && self.page == Page::Tab(CONTROLS) {
+                    self.retarget();
+                    self.wake();
                 }
             }
             WM_COPYDATA => return self.agent_news(wp, lp).or_else(|| self.manager_news(lp)),
@@ -3253,7 +3157,22 @@ impl App {
                     self.wake();
                 }
             }
-            WM_LBUTTONDOWN => {
+            // Ikony pri hodinách majú aj pravý klik a dvojklik.
+            WM_RBUTTONUP | WM_LBUTTONDBLCLK
+                if let Some(Action::Tray(i)) = self.ui.mouse.and_then(|m| self.ui.under(m)).map(|h| h.a) =>
+            {
+                if let Some(b) = &self.bar {
+                    b.tray_click(
+                        i,
+                        if msg == WM_RBUTTONUP {
+                            &[WM_RBUTTONDOWN, WM_RBUTTONUP, WM_CONTEXTMENU]
+                        } else {
+                            &[WM_LBUTTONDBLCLK]
+                        },
+                    );
+                }
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let (x, y) = mouse(lp);
                 let m = (x + self.input_at.0 as f32, y + self.input_at.1 as f32);
                 if let Some(a @ (Action::Seek | Action::Volume | Action::Bright)) = self.ui.under(m).map(|h| h.a) {
@@ -3285,6 +3204,7 @@ impl App {
                 let step = match self.page {
                     Page::Tab(APPS | WEB) => panels::APPS_STEP,
                     Page::Tab(BELL) => day::WHEEL,
+                    Page::Tab(AGENTS) if self.agents.open.is_some() => 72.0,
                     Page::Tab(AGENTS) => agents::WHEEL,
                     _ => 184.0,
                 };

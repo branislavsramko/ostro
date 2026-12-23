@@ -184,7 +184,7 @@ impl Manager {
         self.icons.begin();
         for (i, s) in strips.iter_mut().enumerate() {
             // Pod náhľadom zoznamy nevidno.
-            if let Some(at) = places[i].as_ref().filter(|_| look.is_none()) {
+            if let Some(at) = places[i].as_ref().filter(|_| look.is_none() && self.pc.is_none()) {
                 let (_, _, w, h) = self.pixels(at.list);
                 s.update(&ready, (w, h), self.panes[i].tab().shown_top(), |from, to, zero| {
                     self.rows(&ready, i, from, to, zero)
@@ -210,17 +210,27 @@ impl Manager {
             if let Some(r) = side {
                 self.sidebar(&p, ui, r);
             }
-            for (i, at) in places.iter().enumerate() {
-                if let Some(at) = at {
-                    self.pane(&p, ui, i, at, &strips[i]);
+            if self.pc.is_some() {
+                // Stránka zaberie miesto oboch panelov.
+                let all: Vec<Rect> = places.iter().flatten().map(|at| at.all).collect();
+                if let (Some(a), Some(b)) = (all.first(), all.last()) {
+                    self.draw_pc(&p, ui, Rect { right: b.right, ..*a });
                 }
-            }
-            if let Some(at) = self.popup.as_ref().and_then(|x| places[x.pane].as_ref()) {
-                self.popup(&p, ui, at);
+            } else {
+                for (i, at) in places.iter().enumerate() {
+                    if let Some(at) = at {
+                        self.pane(&p, ui, i, at, &strips[i]);
+                    }
+                }
+                if let Some(at) = self.popup.as_ref().and_then(|x| places[x.pane].as_ref()) {
+                    self.popup(&p, ui, at);
+                }
+                self.hints(&p, ui, &places);
             }
             self.bar(&p, ui, w, h);
         }
         ui.mouse = mouse;
+        self.context_menu(&p, ui, w, h);
         self.question(&p, ui, w, h);
         self.palette(&p, ui, w, h);
         self.surf.end(1)
@@ -293,6 +303,8 @@ impl Manager {
             over
         };
         let mut remove = None;
+        line(icons::DESKTOP, tr("Tento počítač"), y, 30.0, self.pc.is_some(), Act::Pc);
+        y += 39.0;
         title(tr("Obľúbené"), y);
         y += 26.0;
         // Disky majú prednosť, na nízkom okne sa neukážu posledné obľúbené.
@@ -590,7 +602,7 @@ impl Manager {
                 let r = to.map_or(Rect { top: at.list.top + 1.0, ..at.list }, row_rect);
                 p.stroke(r, 7.0 * self.th.round, 2.0, self.th.accent);
             }
-            if let Some(Edit { pane, goal: Goal::Name(name), line }) = &self.edit
+            if let Some(Edit { pane, goal: Goal::Name(name), line, .. }) = &self.edit
                 && *pane == i
                 && let Some(n) = (0..t.order.len()).find(|&n| t.entry(n).is_some_and(|e| e.name == *name))
             {
@@ -724,7 +736,8 @@ impl Manager {
         // Na úzkom okne má priebeh prednosť pred klávesmi.
         let wide = w >= 1000.0;
         let from = if wide { w - 440.0 } else { GAP };
-        if !shows || wide {
+        // Na stránke „Tento počítač“ niet súboru, na ktorý by klávesy platili.
+        if (!shows || wide) && self.pc.is_none() {
             let one = ((if shows { from } else { w } - 2.0 * GAP) / work::KEYS.len() as f32).min(130.0);
             for (i, (key, name, a)) in work::KEYS.into_iter().enumerate() {
                 let r = rect(GAP + one * i as f32, top + 5.0, one - 4.0, BAR - 10.0);
@@ -839,6 +852,10 @@ impl Manager {
             }
             y += all;
         }
+        // Ponuky patria pod prvé pole a kreslia sa až nakoniec, nad zvyškom otázky.
+        let below = d.fields.first().filter(|_| d.at == 0 && !d.hints.is_empty()).map(|f| {
+            rect(left, r.top + 50.0 + text, inner, field(f.0) - 6.0)
+        });
         for (i, ((label, on), (x, row))) in d.checks.iter().zip(boxes).enumerate() {
             let c = rect(left + x, y + 8.0 + 30.0 * row, checks[i] - 8.0, 24.0);
             let over = hot(ui, c, Act::Work(Do::Check(i)));
@@ -881,6 +898,11 @@ impl Manager {
             }
             let light = if i == 0 && d.bad { 0.4 } else { 1.0 };
             p.text(name, c, Font::Semibold, TEXT, Align::Center, fade(WHITE, light));
+        }
+        if let Some(at) = below {
+            let fit = ((h - at.bottom - 20.0) / 30.0).max(1.0) as usize;
+            let rows = d.hints.iter().take(fit).map(|h| (icons::FOLDER, h.trim_end_matches('\\').rsplit('\\').next().unwrap_or(h)));
+            self.menu(p, ui, &at, rows.collect(), d.hint, Act::Hint);
         }
     }
 
@@ -931,18 +953,79 @@ impl Manager {
 
     fn popup(&self, p: &Painter, ui: &mut Ui, at: &Place) {
         let Some(m) = &self.popup else { return };
-        let h = 30.0 * m.items.len() as f32 + 12.0;
-        let r = rect(at.path.left, at.path.bottom + 4.0, at.path.right - at.path.left, h);
+        let rows = m.items.iter().map(|x| (x.0, x.1.as_str()));
+        self.menu(p, ui, &at.path, rows.collect(), Some(m.sel), Act::Item);
+    }
+
+    fn context_menu(&self, p: &Painter, ui: &mut Ui, w: f32, h: f32) {
+        let Some(m) = &self.context else { return };
+        let lines = m.rows.iter().filter(|k| **k == "-").count() as f32;
+        let n = m.rows.len() as f32 - lines;
+        // V nízkom okne sa riadky stlačia, aby bolo vidno všetky.
+        let row = ((h - 20.0 - 9.0 * lines) / n).clamp(18.0, 28.0);
+        let (wide, high) = (340.0f32.min(w - 8.0), row * n + 9.0 * lines + 12.0);
+        let r = rect(m.at.0.min(w - wide - 4.0).max(4.0), m.at.1.min(h - high - 4.0).max(4.0), wide, high);
+        let round = 11.0 * self.th.round;
+        hot(ui, r, Act::MenuBack);
+        p.fill(r, round, Color { a: 1.0, ..self.th.bg });
+        p.fill(r, round, fade(WHITE, 0.09));
+        p.stroke(r, round, 1.0, fade(WHITE, 0.2));
+        let mut y = r.top + 6.0;
+        for (i, key) in m.rows.iter().enumerate() {
+            if *key == "-" {
+                p.fill(rect(r.left + 12.0, y + 4.0, wide - 24.0, 1.0), 0.0, fade(WHITE, 0.14));
+                y += 9.0;
+                continue;
+            }
+            let c = rect(r.left + 6.0, y, wide - 12.0, row);
+            hot(ui, c, Act::Menu(i));
+            // Myš iba presunie výber, v `mouse_moved`.
+            if i == m.sel {
+                p.fill(c, 7.0, fade(self.th.accent, 0.3));
+            }
+            let name = COMMANDS.iter().find(|c| c.1 == *key).map_or("Ďalšie možnosti Windows…", |c| c.0);
+            let t = Rect { left: c.left + 12.0, right: c.right - 10.0, ..c };
+            let used = p.width(key, Font::Semibold, 11.0) + 10.0;
+            p.text(tr(name), Rect { right: t.right - used, ..t }, Font::Regular, TEXT, Align::Left, fade(WHITE, 0.95));
+            p.text(key, t, Font::Semibold, 11.0, Align::Right, fade(WHITE, 0.45));
+            y += row;
+        }
+    }
+
+    /// Ponuky pod písanou cestou.
+    fn hints(&self, p: &Painter, ui: &mut Ui, places: &[Option<Place>; 2]) {
+        let Some(e) = self.edit.as_ref().filter(|e| e.goal == Goal::Path && !e.hints.is_empty()) else { return };
+        let Some(at) = &places[e.pane] else { return };
+        let icon = |h: &str| if h.ends_with('\\') { icons::FOLDER } else { icons::PAGE };
+        let rows = e.hints.iter().map(|h| {
+            let name = h.trim_end_matches('\\');
+            (icon(h), name.rsplit(['\\', '/']).next().unwrap_or(name))
+        });
+        self.menu(p, ui, &at.path, rows.collect(), e.sel, Act::Hint);
+    }
+
+    fn menu(
+        &self,
+        p: &Painter,
+        ui: &mut Ui,
+        at: &Rect,
+        rows: Vec<(&'static str, &str)>,
+        sel: Option<usize>,
+        act: fn(usize) -> Act,
+    ) {
+        let h = 30.0 * rows.len() as f32 + 12.0;
+        let r = rect(at.left, at.bottom + 4.0, at.right - at.left, h);
         let round = 11.0 * self.th.round;
         // Pod ponukou nesmie presvitať zoznam ani pri priehľadnej téme.
         p.fill(r, round, self.th.bg);
         p.fill(r, round, fade(WHITE, 0.1));
         p.stroke(r, round, 1.0, fade(WHITE, 0.18));
-        for (n, (icon, text, _)) in m.items.iter().enumerate() {
+        for (n, (icon, text)) in rows.into_iter().enumerate() {
             let c = rect(r.left + 6.0, r.top + 6.0 + 30.0 * n as f32, r.right - r.left - 12.0, 30.0);
-            let over = hot(ui, c, Act::Item(n));
-            if over || n == m.sel {
-                p.fill(c, 7.0, if n == m.sel { fade(self.th.accent, 0.3) } else { fade(WHITE, 0.09) });
+            let over = hot(ui, c, act(n));
+            let chosen = sel == Some(n);
+            if over || chosen {
+                p.fill(c, 7.0, if chosen { fade(self.th.accent, 0.3) } else { fade(WHITE, 0.09) });
             }
             p.icon(icon, c.left + 18.0, c.top + 15.0, 16.0, 1.7, fade(WHITE, 0.7));
             let t = Rect { left: c.left + 36.0, right: c.right - 8.0, ..c };

@@ -5,10 +5,10 @@ use crate::day::Day;
 use crate::files::{Seen, Thumbs, ext};
 use crate::gfx::*;
 use crate::icons;
-use crate::lang::{tf, tr};
+use crate::lang::tr;
 use crate::panels::Panel;
 use crate::theme::*;
-use crate::{agents, phone, web, widgets};
+use crate::{agents, web, widgets};
 use std::path::{Path, PathBuf};
 
 pub const CLIPS_H: f32 = 295.0;
@@ -33,8 +33,6 @@ pub struct Desk<'a> {
     pub widgets: widgets::Page<'a>,
     pub web: web::Page<'a>,
     pub agents: agents::Page<'a>,
-    /// Kým sa polica posiela do mobilu.
-    pub send: Option<phone::View>,
     /// Farba témy.
     pub accent: Color,
     /// Koľko sekúnd nahráva OBS.
@@ -241,9 +239,7 @@ pub fn shelf(p: &Painter, ui: &mut Ui, d: &Desk) {
         pill(p, ui, x, tr("Potiahnuť všetko"), true, Action::ShelfAll);
         x -= 6.0;
     }
-    x -= p.width(tr("Do mobilu"), Font::Semibold, 14.0) + 24.0;
-    pill(p, ui, x, tr("Do mobilu"), false, Action::Send);
-    files_pill(p, ui, x - 6.0);
+    files_pill(p, ui, x);
     for (i, path) in d.shelf.iter().enumerate() {
         let x = X + ITEM * i as f32 - d.scroll;
         if x < -ITEM || x > W {
@@ -270,16 +266,6 @@ pub fn shelf(p: &Painter, ui: &mut Ui, d: &Desk) {
 pub fn files_pill(p: &Painter, ui: &mut Ui, right: f32) {
     let text = tr("Súbory");
     pill(p, ui, right - p.width(text, Font::Semibold, 14.0) - 24.0, text, false, Action::Manager);
-}
-
-/// Polica počas posielania do mobilu.
-pub fn send(p: &Painter, ui: &mut Ui, d: &Desk) {
-    let Some(v) = &d.send else { return };
-    let title = tf("Naskenuj mobilom · {}", &[&count(d.shelf.len())]);
-    let hint =
-        tr("Mobil musí byť na rovnakej Wi\u{2011}Fi. Kartu môžeš zavrieť, posielanie sa skončí samo po 10 minútach.");
-    phone::draw(p, ui, (X + 6.0, 48.0), W - 2.0 * X - 12.0, v, (&title, hint));
-    phone::button(p, ui, rect(W - 30.0 - 96.0, 188.0, 96.0, 32.0), tr("Ukončiť"), Action::SendEnd);
 }
 
 /// Kresba súboru podľa druhu.

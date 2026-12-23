@@ -585,8 +585,21 @@ impl Painter<'_> {
         unsafe { self.dc.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(px.as_ptr().cast()), w * 4, &props) }
     }
 
+    /// Najlepšiu kvalitu treba pri zväčšení a veľkom zmenšení. Pri miernom ju nevidno, ale 12 ikon v nej
+    /// trvalo vyše 11 ms, teda dlhšie ako snímka, a posúvanie sa sekalo.
     pub fn image(&self, bmp: &ID2D1Bitmap1, r: Rect, opacity: f32) {
-        self.scaled(bmp, r, opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        let mut at = Matrix3x2::identity();
+        let size = unsafe {
+            self.dc.GetTransform(&mut at);
+            bmp.GetSize()
+        };
+        let shrink = size.width / ((r.right - r.left) * at.m11);
+        let mode = if (1.0..=2.5).contains(&shrink) {
+            D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR
+        } else {
+            D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC
+        };
+        self.scaled(bmp, r, opacity, mode);
     }
 
     /// Malá ikona, ktorú vidno stále. Najlepšia kvalita by v pokoji držala 6 MB navyše a rozdiel nevidno.

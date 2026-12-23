@@ -309,7 +309,7 @@ fn text(p: PWSTR) -> String {
     }
 }
 
-fn start_menu() -> Result<Vec<App>> {
+pub(crate) fn start_menu() -> Result<Vec<App>> {
     unsafe {
         let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
         let items: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
@@ -419,6 +419,17 @@ pub fn system_dir() -> PathBuf {
     String::from_utf16_lossy(&dir[..n]).into()
 }
 
+/// Obyčajné `launch` by pri súbore bez prípony mohlo spustiť `.exe` vedľa neho.
+pub fn open_file(p: PathBuf) {
+    std::thread::spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if p.is_file() {
+            let _ = crate::shell::execute(&p, windows::core::PCWSTR::null(), 0);
+        }
+        CoUninitialize();
+    });
+}
+
 /// Spúšťa sa na vlastnom vlákne, pomalá appka by inak zastavila ostrov.
 pub fn launch(p: PathBuf) {
     std::thread::spawn(move || unsafe {
@@ -430,6 +441,22 @@ pub fn launch(p: PathBuf) {
         }
         CoUninitialize();
     });
+}
+
+pub fn launch_admin(p: PathBuf) {
+    std::thread::spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // Odmietnutie v okne UAC nie je chyba, nič sa nehlási.
+        ShellExecuteW(None, w!("runas"), &HSTRING::from(p.as_path()), None, None, SW_SHOWNORMAL);
+        CoUninitialize();
+    });
+}
+
+/// Prieskumník s označeným súborom.
+pub fn reveal(file: &Path) {
+    let explorer = system_dir().with_file_name("explorer.exe");
+    let arg = format!("/select,\"{}\"", file.display());
+    let _ = std::process::Command::new(explorer).raw_arg(arg).spawn();
 }
 
 #[cfg(test)]

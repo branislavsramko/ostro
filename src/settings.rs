@@ -3,7 +3,7 @@ use crate::gfx::Color;
 use crate::lang::LANGS;
 use crate::theme::{Hsv, Progress, THEMES, Theme, WHITE, from_hsv, index_of, to_hsv};
 use crate::weather::Place;
-use crate::{phone, wallpaper, widgets};
+use crate::{wallpaper, widgets};
 use std::path::PathBuf;
 use windows::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
 
@@ -106,8 +106,6 @@ pub struct Settings {
     pub video: String,
     /// Živá tapeta beží aj bez zásuvky.
     pub on_battery: bool,
-    /// Kľúč v adrese PC Decku. Prázdny = vypnutý, nové zapnutie odpojí staré mobily.
-    pub deck: String,
     /// Na povolenia agentov sa dá odpovedať v ostrove.
     pub approve: bool,
     /// Kedy ukázať herný pás.
@@ -144,7 +142,6 @@ impl Default for Settings {
             wallpaper: 0,
             video: String::new(),
             on_battery: false,
-            deck: String::new(),
             approve: true,
             game: game::Show::Games,
             taskbar: false,
@@ -216,7 +213,6 @@ impl Settings {
                 "wallpaper" => s.wallpaper = wallpaper::KINDS.iter().position(|k| k.0 == v).unwrap_or(0),
                 "video" => s.video = v.into(),
                 "wallpaper_on_battery" => s.on_battery = v == "on",
-                "deck" => s.deck = if phone::is_key(v) { v.into() } else { String::new() },
                 "agents_approve" => s.approve = v != "off",
                 "game_strip" => s.game = game::SHOW.iter().find(|g| g.1 == v).map_or(s.game, |g| g.0),
                 "taskbar" => s.taskbar = v == "on",
@@ -255,7 +251,7 @@ impl Settings {
         }
         look + &format!(
             "language={}\nedge={}\nlyrics={}\nclipboard={}\nnotifications={}\nshape={}\ntheme={}\nsize={:.2}\nopen_size={:.2}\nmotion={}\n\
-             widgets={}\nweather={}\nwallpaper={}\nvideo={}\nwallpaper_on_battery={}\ndeck={}\n\
+             widgets={}\nweather={}\nwallpaper={}\nvideo={}\nwallpaper_on_battery={}\n\
              agents_approve={}\ngame_strip={}\ntaskbar={}\n\
              dock_size={:.2}\ndock_zoom={:.2}\ndock_hide={}\ndock_dots={}\n",
             LANGS[self.language].0,
@@ -281,7 +277,6 @@ impl Settings {
             wallpaper::KINDS[self.wallpaper].0,
             self.video,
             if self.on_battery { "on" } else { "off" },
-            self.deck,
             if self.approve { "on" } else { "off" },
             game::SHOW[self.game as usize].1,
             if self.taskbar { "on" } else { "off" },
@@ -356,7 +351,6 @@ mod tests {
             wallpaper: wallpaper::VIDEO,
             video: "C:\\Videá\\a=b.mp4".into(),
             on_battery: true,
-            deck: "0123456789abcdef0123456789abcdef".into(),
             approve: false,
             game: game::Show::Always,
             taskbar: true,
@@ -385,7 +379,7 @@ mod tests {
 
     #[test]
     fn garbage_falls_back() {
-        let s = Settings::parse("size=NaN\nopen_size=99\ndock_zoom=x\ntheme=???\ndeck=../x\n\0\nmotion");
+        let s = Settings::parse("size=NaN\nopen_size=99\ndock_zoom=x\ntheme=???\n\0\nmotion");
         assert_eq!(s, Settings { open_size: SIZE.1, ..Default::default() });
     }
 }

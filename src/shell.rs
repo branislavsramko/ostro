@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Error, HRESULT, HSTRING, Interface, PCWSTR, PSTR, Ref, Result, implement};
@@ -298,6 +299,25 @@ pub enum Pick {
 const FIRST: u32 = 100;
 /// Tieto príkazy idú cez vlastnú frontu, inak by sa nedali vrátiť cez Ctrl+Z.
 const OURS: [&str; 5] = ["cut", "copy", "paste", "delete", "rename"];
+
+/// Prvá ponuka Windows po spustení trvá sekundy, kým sa načítajú rozšírenia Prieskumníka. Preto sa raz
+/// pripraví nanečisto na vlastnom vlákne, kým človek číta našu ponuku.
+pub fn warm(picked: Vec<PathBuf>) {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if picked.is_empty() || DONE.swap(true, Relaxed) {
+        return;
+    }
+    std::thread::spawn(move || unsafe {
+        _ = OleInitialize(None);
+        if let Ok(cm) = files::handler::<IContextMenu>(&picked, &BHID_SFUIObject)
+            && let Ok(menu) = CreatePopupMenu()
+        {
+            _ = cm.QueryContextMenu(menu, 0, FIRST, 0x7fff, CMF_NORMAL);
+            _ = DestroyMenu(menu);
+        }
+        OleUninitialize();
+    });
+}
 
 /// Ponuka Windows pre súbory, alebo pre prázdne miesto v priečinku, keď je zoznam prázdny.
 /// Vráti sa až po výbere, dovtedy správy vybavuje Windows. Volať mimo `with`.

@@ -107,16 +107,13 @@ pub enum Action {
     WebReload,
     WebPin,
     WebBrowser,
-    /// Poslať policu do mobilu a ukončiť to.
-    Send,
-    SendEnd,
-    /// Pravidlo brány Windows pre súkromnú sieť.
-    Allow,
-    NetSettings,
-    Deck,
     /// Odpoveď na otázku agenta s týmto číslom.
     AgentAnswer(u64, Answer),
     AgentShow(u64),
+    /// Rozbalí alebo zabalí priebeh úlohy.
+    AgentOpen(u64),
+    /// Rozbalí alebo zabalí text kroku v priebehu.
+    AgentStep(u64),
     AgentRemove(u64),
     /// Otvorí nastavenia s pripojením agentov.
     AgentSetup,
@@ -132,6 +129,10 @@ pub enum Action {
     DockHide,
     DockDots,
     Bar(Slot),
+    /// Služby Windows na stránke Ovládanie.
+    Quick,
+    Calendar,
+    Tray(usize),
     /// Otvorí správcu súborov.
     Manager,
     /// Tlačidlá v okne správcu súborov.
@@ -314,6 +315,10 @@ pub fn draw(p: &Painter, ui: &mut Ui, v: &mut View, fresh: f32) {
     if v.desk.as_ref().is_some_and(|d| d.agents.jobs.waits()) {
         p.circle(tab_x(AGENTS) + 9.0, TAB_Y - 8.0, 3.5, day::ORANGE);
     }
+    // Čas je iba v ostrove, preto aj v otvorenej karte.
+    let now = unsafe { GetLocalTime() };
+    let clock = format!("{}:{:02}", now.wHour, now.wMinute);
+    p.text(&clock, rect(490.0, TAB_Y - 10.0, 52.0, 20.0), Font::Semibold, 14.0, Align::Center, WHITE);
     let gear = tab_x(TABS.len()) + 14.0;
     p.fill(rect(gear - 24.5, TAB_Y - 8.0, 1.0, 16.0), 0.5, fade(WHITE, 0.25));
     let hot = ui.hot(rect(gear - 16.0, 0.0, 33.0, 42.0), Action::OpenSettings);
@@ -401,7 +406,6 @@ fn content(p: &Painter, ui: &mut Ui, v: &View, page: Page) {
 /// Stránky s vlastným obsahom. Vráti `false`, ak zatiaľ nie je čo ukázať.
 fn full_page(p: &Painter, ui: &mut Ui, page: usize, d: &Desk) -> bool {
     match page {
-        SHELF if d.send.is_some() && !d.dropping => pages::send(p, ui, d),
         SHELF if !d.shelf.is_empty() => pages::shelf(p, ui, d),
         SHELF if !d.dropping => {
             empty(p, TABS[SHELF].icon, tr("Polica"), tr(TABS[SHELF].soon), 51.0, d.accent);
@@ -424,6 +428,13 @@ fn full_page(p: &Painter, ui: &mut Ui, page: usize, d: &Desk) -> bool {
         _ => return false,
     }
     true
+}
+
+pub fn text_button(p: &Painter, ui: &mut Ui, r: Rect, name: &str, a: Action) {
+    let hot = ui.hot(r, a);
+    p.fill(r, 16.0, fade(WHITE, if hot { 0.24 } else { 0.14 }));
+    p.text(name, r, Font::Semibold, 14.0, Align::Center, WHITE);
+    focus_ring(p, ui, r, 16.0, a);
 }
 
 pub fn focus_ring(p: &Painter, ui: &Ui, r: Rect, radius: f32, a: Action) {
@@ -656,6 +667,13 @@ pub fn rest(
     }
     match track {
         Some(song) if song.playing => {
+            if side {
+                p.text(&hour, rect(0.0, 36.0, 36.0, 18.0), Font::Semibold, 15.0, Align::Center, WHITE);
+                p.text(&minute, rect(0.0, 53.0, 36.0, 18.0), Font::Semibold, 15.0, Align::Center, WHITE);
+            } else {
+                let r = rect(REST.0 - 90.0, 0.0, 48.0, 35.0);
+                p.text(&format!("{hour}:{minute}"), r, Font::Semibold, 15.0, Align::Right, WHITE);
+            }
             let (x, y) = if side { (7.2, 137.0) } else { (REST.0 - 35.0, 23.0) };
             equalizer(p, x, y, tint(th, song), t);
         }

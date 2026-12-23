@@ -40,11 +40,17 @@ pub mod work;
 use work::{Do, Work};
 #[path = "manager_view.rs"]
 pub mod view;
+#[path = "manager_pc.rs"]
+pub mod pc;
 use view::{Preview, See};
 
 /// Čo sa dá v okne stlačiť. Prvé číslo je panel.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
+    /// Stránka „Tento počítač“, priečinok na nej a ponuka pri písaní cesty.
+    Pc,
+    Known(usize),
+    Hint(usize),
     Side,
     Back,
     Forward,
@@ -71,6 +77,9 @@ pub enum Act {
     Drive(usize),
     /// Položka otvorenej ponuky.
     Item(usize),
+    /// Riadok ponuky po pravom kliknutí a jej pozadie.
+    Menu(usize),
+    MenuBack,
     /// Písať filter a zrušiť ho.
     Filter(usize),
     FilterOff(usize),
@@ -121,6 +130,10 @@ fn running() -> Option<HWND> {
 
 fn island() -> Option<HWND> {
     unsafe { FindWindowW(w!("OstroView"), None) }.ok()
+}
+
+pub fn island_runs() -> bool {
+    island().is_some()
 }
 
 /// Čo správca práve robí, na zavretý ostrov.
@@ -352,6 +365,19 @@ pub struct Popup {
     pub sel: usize,
 }
 
+/// Ponuka po pravom kliknutí. Kreslí ju správca sám, preto sa ukáže hneď; ponuka Windows čaká na cudzie rozšírenia.
+pub struct Context {
+    /// Miesto kliknutia v okne a na obrazovke.
+    pub at: (f32, f32),
+    pub screen: POINT,
+    /// Skratky z `COMMANDS`, `-` je čiara a prázdny text ponuka Windows.
+    pub rows: Vec<&'static str>,
+    pub sel: usize,
+    /// Na čo sa kliklo. Ak sa to medzitým zmenilo, príkaz sa nespustí.
+    pub dir: PathBuf,
+    pub picked: Vec<PathBuf>,
+}
+
 /// Čo sa v paneli píše.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Goal {
@@ -365,6 +391,15 @@ pub struct Edit {
     pub pane: usize,
     pub goal: Goal,
     pub line: Line,
+    /// Ponuky k písanej ceste a ktorá je vybratá šípkami.
+    pub hints: Vec<String>,
+    pub sel: Option<usize>,
+}
+
+impl Edit {
+    pub fn new(pane: usize, goal: Goal, line: Line) -> Self {
+        Self { pane, goal, line, hints: Vec::new(), sel: None }
+    }
 }
 
 /// Paleta príkazov: čo je v nej napísané a vybratý riadok.
@@ -374,7 +409,9 @@ pub struct Palette {
 }
 
 /// Všetky príkazy a ich skratky. Paleta iba stlačí skratku, príkaz tak nikdy nerobí niečo iné než klávesy.
-pub const COMMANDS: [(&str, &str); 53] = [
+pub const COMMANDS: [(&str, &str); 56] = [
+    ("Kopírovať cestu", "Ctrl+Shift+C"),
+    ("Vlastnosti", "Alt+Enter"),
     ("Otvoriť", "Enter"),
     ("Náhľad súboru", "F3"),
     ("Hľadať súbory", "Alt+F7"),
@@ -411,6 +448,7 @@ pub const COMMANDS: [(&str, &str); 53] = [
     ("Napísať cestu", "Ctrl+L"),
     ("Nedávne priečinky", "Alt+Down"),
     ("Vybrať disk", "Alt+F1"),
+    ("Tento počítač", "Alt+Home"),
     ("Pripojiť k serveru", "Ctrl+N"),
     ("Pridať medzi obľúbené alebo odobrať", "Ctrl+D"),
     ("Späť", "Alt+Left"),
@@ -450,6 +488,7 @@ fn shortcut(s: &str) -> Option<(VIRTUAL_KEY, bool, bool, bool)> {
         "Left" => VK_LEFT,
         "Right" => VK_RIGHT,
         "Down" => VK_DOWN,
+        "Home" => VK_HOME,
         "Num *" => VK_MULTIPLY,
         _ => match name.strip_prefix('F').and_then(|n| n.parse::<u16>().ok()) {
             Some(n) => VIRTUAL_KEY(VK_F1.0 + n - 1),
@@ -480,8 +519,10 @@ pub struct Manager {
     pub recent: Vec<PathBuf>,
     pub drives: Vec<Drive>,
     pub popup: Option<Popup>,
+    pub context: Option<Context>,
     pub edit: Option<Edit>,
     pub palette: Option<Palette>,
+    pub pc: Option<pc::Pc>,
     /// Náhľad cez celé okno.
     pub look: Option<Preview>,
     pub work: Work,
@@ -619,8 +660,10 @@ fn run(path: &str) -> Result<()> {
             recent: saved.recent,
             drives: Vec::new(),
             popup: None,
+            context: None,
             edit: None,
             palette: None,
+            pc: None,
             look: None,
             work: Work::new(hwnd),
             drag: None,
@@ -711,7 +754,8 @@ fn target(path: &str, from: &Path) -> Option<(PathBuf, Option<OsString>)> {
     let real = Some(PathBuf::from(path)).filter(|p| p.is_absolute() && p.exists());
     let p = real.or_else(|| typed_path(path, from))?;
     match p.parent() {
-        Some(dir) if p.is_file() => Some((dir.into(), p.file_name().map(Into::into))),
+        // Archív sa otvorí ako priečinok.
+        Some(dir) if p.is_file() && !archive::known(&p) => Some((dir.into(), p.file_name().map(Into::into))),
         _ => Some((p, None)),
     }
 }
@@ -895,10 +939,16 @@ impl Manager {
                 let Some(t) = p.tabs.iter_mut().find(|t| t.id == tab && t.job == job) else { return };
                 let first = t.state != State::Ready;
                 t.busy = false;
+                // Hľadanie práve samo dobehlo, nezastavil ho používateľ.
+                let mut ended = false;
                 match list {
                     Ok(mut l) => {
                         t.busy = l.more;
                         if let Some(f) = &mut t.find {
+                            ended = f.on
+                                && !l.more
+                                && matches!(*f.seek, Seek::Files(_))
+                                && f.hunt.as_ref().is_some_and(|h| !h.stopped());
                             f.on = l.more;
                         }
                         l.watch.take_if(|_| self.work.queue.holds(&t.path));
@@ -922,6 +972,15 @@ impl Manager {
                         t.state = State::Failed(e);
                     }
                 }
+                // Jediný nájdený súbor sa rovno ukáže vo svojom priečinku.
+                let only = (ended && front && t.order.len() == 1).then(|| t.path.join(&t.entry(0).expect("riadok").name));
+                if let Some(found) = only
+                    && self.dialog().is_none()
+                    && let Some(dir) = found.parent()
+                {
+                    return self.go(i, dir.into(), found.file_name().map(Into::into));
+                }
+                let p = &mut self.panes[i];
                 if front {
                     p.strip.stale();
                     p.took = took;
@@ -963,7 +1022,7 @@ impl Manager {
     }
 
     pub fn go(&mut self, pane: usize, to: PathBuf, name: Option<OsString>) {
-        (self.popup, self.edit) = (None, None);
+        (self.popup, self.edit, self.pc) = (None, None, None);
         self.active = pane;
         self.panes[pane].tab_mut().go(to, name);
         self.load(pane);
@@ -988,8 +1047,11 @@ impl Manager {
         if t.find.is_some() {
             return self.go(self.active, self.panes[self.active].tab().path.clone(), None);
         }
-        if let Some(p) = self.panes[self.active].tab().path.parent() {
-            self.go(self.active, p.into(), None);
+        match self.panes[self.active].tab().path.parent() {
+            Some(p) => self.go(self.active, p.into(), None),
+            // Nad koreňom disku je celý počítač.
+            None if !remote::is(&self.panes[self.active].tab().path) => self.show_pc(),
+            None => {}
         }
     }
 
@@ -1070,7 +1132,7 @@ impl Manager {
     fn edit_filter(&mut self, pane: usize) {
         (self.popup, self.active) = (None, pane);
         let line = Line::new(&self.panes[pane].tab().filter);
-        self.edit = Some(Edit { pane, goal: Goal::Filter, line });
+        self.edit = Some(Edit::new(pane, Goal::Filter, line));
         self.dirty = true;
     }
 
@@ -1083,13 +1145,17 @@ impl Manager {
 
     /// Písaný filter platí hneď.
     fn typed(&mut self) {
+        if let Some(e) = self.edit.as_mut().filter(|e| e.goal == Goal::Path) {
+            let from = &self.panes[e.pane].tab().path;
+            (e.hints, e.sel) = (suggest(&e.line.string(), from, self.hidden), None);
+        }
         if let Some(e) = self.edit.as_ref().filter(|e| e.goal == Goal::Filter) {
             self.filter(e.pane, e.line.string());
         }
     }
 
     fn show_palette(&mut self) {
-        (self.popup, self.edit) = (None, None);
+        (self.popup, self.edit, self.context) = (None, None, None);
         self.palette = Some(Palette { line: Line::default(), sel: 0 });
         self.dirty = true;
     }
@@ -1120,7 +1186,55 @@ impl Manager {
     fn run_command(&mut self, row: usize) {
         let Some(p) = self.palette.take() else { return };
         let Some(&i) = commands(&p.line.string()).get(row) else { return };
+        self.pc = None;
         if let Some((key, ctrl, shift, alt)) = shortcut(COMMANDS[i].1) {
+            self.combo(key, ctrl, shift, alt);
+        }
+    }
+
+    fn menu_key(&mut self, key: VIRTUAL_KEY) -> bool {
+        let Some(m) = &mut self.context else { return false };
+        let n = m.rows.len();
+        let step = |from: usize, by: usize| {
+            let mut i = (from + by) % n;
+            while m.rows[i] == "-" {
+                i = (i + by) % n;
+            }
+            i
+        };
+        match key {
+            VK_SHIFT | VK_CONTROL | VK_MENU => {}
+            VK_UP => m.sel = step(m.sel, n - 1),
+            VK_DOWN => m.sel = step(m.sel, 1),
+            VK_HOME => m.sel = 0,
+            VK_END => m.sel = n - 1,
+            VK_ESCAPE | VK_TAB | VK_APPS => self.context = None,
+            VK_RETURN => {
+                let i = m.sel;
+                self.run_menu(i);
+            }
+            // Iný kláves ponuku zavrie a spraví svoje.
+            _ => {
+                self.context = None;
+                self.dirty = true;
+                return false;
+            }
+        }
+        true
+    }
+
+    fn run_menu(&mut self, row: usize) {
+        let Some(m) = self.context.take() else { return };
+        self.dirty = true;
+        let Some(&key) = m.rows.get(row) else { return };
+        let same = self.panes[self.active].tab().path == m.dir
+            && (m.picked.is_empty() || self.chosen(self.active) == m.picked);
+        if !same {
+            return;
+        }
+        if key.is_empty() {
+            self.work.later = Some(work::Later::Menu { at: m.screen, dir: m.dir, picked: m.picked, more: false });
+        } else if let Some((key, ctrl, shift, alt)) = shortcut(key) {
             self.combo(key, ctrl, shift, alt);
         }
     }
@@ -1231,7 +1345,7 @@ impl Manager {
         self.popup = None;
         self.active = pane;
         let line = Line::new(&remote::shown(&self.panes[pane].tab().path));
-        self.edit = Some(Edit { pane, goal: Goal::Path, line });
+        self.edit = Some(Edit::new(pane, Goal::Path, line));
         self.dirty = true;
     }
 
@@ -1275,6 +1389,7 @@ impl Manager {
     }
 
     fn resized(&mut self) {
+        self.context = None;
         let (row, smooth) = (self.row(), false);
         for i in 0..self.shown() {
             let view = self.view(i);
@@ -1395,7 +1510,31 @@ impl Manager {
 
     pub fn act(&mut self, a: Act) {
         self.dirty = true;
+        if self.pc.is_some() && !matches!(a, Act::Min | Act::Max | Act::Close | Act::Side | Act::Work(_)) {
+            self.pc = None;
+            // Späť zo stránky iba zavrie ju.
+            if a == Act::Back {
+                return;
+            }
+        }
         match a {
+            Act::Pc => self.show_pc(),
+            Act::Known(i) => {
+                if let Some(p) = self.known.get(i).map(|k| k.0.clone()) {
+                    self.go(self.active, p, None);
+                }
+            }
+            Act::Hint(i) if self.dialog().is_some() => {
+                self.click_hint(i);
+            }
+            Act::Hint(i) => {
+                if let Some(e) = self.edit.take()
+                    && let Some(text) = e.hints.get(i)
+                    && let Some((dir, name)) = target(text, &self.panes[e.pane].tab().path)
+                {
+                    self.go(e.pane, dir, name);
+                }
+            }
             Act::Side => {
                 self.side = !self.side;
                 self.resized();
@@ -1470,7 +1609,8 @@ impl Manager {
             Act::Command(i) => self.run_command(i),
             Act::Work(a) => self.work_act(a),
             Act::See(a) => self.see(a),
-            Act::Body(_) | Act::Bar(_) => {}
+            Act::Menu(i) => self.run_menu(i),
+            Act::MenuBack | Act::Body(_) | Act::Bar(_) => {}
         }
     }
 
@@ -1496,6 +1636,14 @@ impl Manager {
     fn mouse_down(&mut self, m: (f32, f32), double: bool, ctrl: bool, shift: bool) {
         self.dirty = true;
         let a = self.under(m);
+        if self.context.is_some() {
+            match a {
+                Some(Act::Menu(i)) => self.run_menu(i),
+                Some(Act::MenuBack) => {}
+                _ => self.context = None,
+            }
+            return;
+        }
         if self.palette.is_some() {
             match a {
                 Some(Act::Command(i)) => self.run_command(i),
@@ -1506,7 +1654,7 @@ impl Manager {
             return;
         }
         let was = self.popup.take_if(|_| !matches!(a, Some(Act::Item(_) | Act::Recent(_))));
-        if !matches!(a, Some(Act::Path(_) | Act::Filter(_))) {
+        if !matches!(a, Some(Act::Path(_) | Act::Filter(_) | Act::Hint(_))) {
             self.edit = None;
         }
         match a {
@@ -1614,6 +1762,12 @@ impl Manager {
     fn mouse_moved(&mut self, m: Option<(f32, f32)>) {
         let before = self.hovered();
         self.ui.mouse = m;
+        if let Some(Act::Menu(i)) = m.and_then(|m| self.under(m))
+            && let Some(c) = &mut self.context
+            && c.sel != i
+        {
+            (c.sel, self.dirty) = (i, true);
+        }
         if self.hovered() != before {
             self.dirty = true;
         }
@@ -1627,11 +1781,30 @@ impl Manager {
                 let pane = e.pane;
                 self.act(Act::FilterOff(pane));
             }
+            VK_ESCAPE if !e.hints.is_empty() => (e.hints, e.sel) = (Vec::new(), None),
+            VK_UP | VK_DOWN if !e.hints.is_empty() => {
+                let n = e.hints.len();
+                let i = match (e.sel, key == VK_DOWN) {
+                    (None, true) => 0,
+                    (None, false) => n - 1,
+                    (Some(i), true) => (i + 1) % n,
+                    (Some(i), false) => (i + n - 1) % n,
+                };
+                e.sel = Some(i);
+                e.line = Line::new(&e.hints[i]);
+                e.line.anchor = e.line.caret;
+            }
+            // Tab doplní a ponúkne, čo je ďalej.
+            VK_TAB if !e.hints.is_empty() => {
+                e.line = Line::new(&e.hints[e.sel.unwrap_or(0)]);
+                e.line.anchor = e.line.caret;
+                self.typed();
+            }
             VK_ESCAPE | VK_TAB => self.edit = None,
             // Popri písaní filtra sa dá po zozname chodiť.
             VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if e.goal == Goal::Filter => return false,
             VK_RETURN => {
-                let Some(Edit { pane, goal, line }) = self.edit.take() else { return true };
+                let Some(Edit { pane, goal, line, .. }) = self.edit.take() else { return true };
                 let (text, from) = (line.string(), self.panes[pane].tab().path.clone());
                 match goal {
                     Goal::Filter => {}
@@ -1650,8 +1823,11 @@ impl Manager {
                 }
             }
             _ => {
+                let was = e.line.string();
                 line_key(self.hwnd, &mut e.line, key, ctrl, shift);
-                self.typed();
+                if e.line.string() != was {
+                    self.typed();
+                }
             }
         }
         true
@@ -1685,15 +1861,20 @@ impl Manager {
     }
 
     fn combo(&mut self, key: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> bool {
-        if alt && key != VK_F4 && (self.covered() || self.look.is_some()) {
+        if alt && key != VK_F4 && (self.covered() || self.look.is_some() || self.pc.is_some()) {
             return false;
+        }
+        if !alt && self.menu_key(key) {
+            self.dirty = true;
+            return true;
         }
         if !alt
             && (self.palette_key(key, ctrl, shift)
                 || self.dialog_key(key, ctrl, shift)
+                || self.pc_key(key, ctrl)
                 || self.popup_key(key)
                 || self.edit_key(key, ctrl, shift)
-                || self.view_key(key, ctrl, shift)
+                || self.view_key(key, ctrl)
                 || self.work_key(key, ctrl, shift))
         {
             self.dirty = true;
@@ -1708,6 +1889,8 @@ impl Manager {
             VK_RIGHT if alt => self.history(false),
             VK_UP if alt => self.up(),
             VK_DOWN if alt => self.show_recent(pane),
+            VK_HOME if alt => self.show_pc(),
+            VK_RETURN if alt => self.ask_properties(),
             VK_F1 if alt => self.show_drives(0),
             VK_F2 if alt => self.show_drives(self.shown() - 1),
             VK_F3 if alt => self.ask_compare(),
@@ -1797,7 +1980,7 @@ impl Manager {
         true
     }
 
-    /// Písmeno: do poľa, medzerník označí, inak skočí na súbor, ktorý sa tak začína.
+    /// Písmeno: do poľa, medzerník ukáže náhľad, inak skočí na súbor, ktorý sa tak začína.
     fn letter(&mut self, c: char) {
         if c.is_control() {
             return;
@@ -1807,7 +1990,7 @@ impl Manager {
             p.sel = 0;
             return p.line.insert(c.encode_utf8(&mut [0; 4]));
         }
-        if self.dialog_letter(c) {
+        if self.dialog_letter(c) || self.pc.is_some() {
             return;
         }
         if let Some(e) = &mut self.edit {
@@ -1823,8 +2006,7 @@ impl Manager {
             return;
         }
         if c == ' ' && self.typed.0.is_empty() {
-            let t = self.panes[self.active].tab_mut();
-            return t.toggle(t.cursor);
+            return self.view_file();
         }
         self.typed.0.push(c);
         self.typed.1 = Instant::now();
@@ -1878,13 +2060,14 @@ impl Manager {
                     OPEN => {
                         self.come_back();
                         self.close_view();
+                        self.pc = None;
                         let here = self.panes[self.active].tab().path.clone();
                         if let Some((dir, name)) = target(&text, &here) {
                             self.next += 1;
                             let (id, pane) = (self.next, self.active);
                             self.panes[pane].tab_mut().watch = None;
                             self.panes[pane].bring(id, dir, name);
-                            (self.popup, self.edit, self.palette) = (None, None, None);
+                            (self.popup, self.edit, self.palette, self.context) = (None, None, None, None);
                             self.load(pane);
                         }
                         unsafe {
@@ -1950,6 +2133,10 @@ impl Manager {
                 self.read_drives();
                 return None;
             }
+            WM_ACTIVATE => {
+                self.dirty |= self.context.take().is_some();
+                return None;
+            }
             WM_DEVICECHANGE => self.read_drives(),
             WM_SETTINGCHANGE => self.still = !settings::animations(),
             WM_MOUSEMOVE => {
@@ -1977,6 +2164,11 @@ impl Manager {
             WM_MOUSEWHEEL if self.dialog().is_some() => self.dialog_scroll(-(word(wp.0) as i32).signum() * 3),
             // Pod otázkou sa nedá posúvať ani prejsť inam.
             WM_MBUTTONDOWN | WM_RBUTTONDOWN | WM_XBUTTONUP | WM_MOUSEWHEEL | WM_CONTEXTMENU if self.covered() => {}
+            WM_MOUSEWHEEL if self.pc.is_some() => self.pc_wheel(word(wp.0) as f32),
+            WM_MBUTTONDOWN | WM_RBUTTONDOWN | WM_XBUTTONUP | WM_CONTEXTMENU if self.pc.is_some() => {}
+            WM_MBUTTONDOWN | WM_XBUTTONUP | WM_MOUSEWHEEL if self.context.is_some() => {
+                (self.context, self.dirty) = (None, true);
+            }
             WM_MBUTTONDOWN => self.middle_click(at),
             WM_RBUTTONDOWN => self.right_down(at),
             WM_CONTEXTMENU => self.open_menu(lp),
@@ -2167,13 +2359,12 @@ mod tests {
         let mut s = Settings {
             language: 2,
             theme: 3,
-            deck: "tajne".into(),
             video: "C:\\moje.mp4".into(),
             ..Default::default()
         };
         s.look.on = true;
         let got = Settings::parse(&looks(&s).to_text());
         assert_eq!((got.language, got.theme, got.look), (2, 3, s.look));
-        assert!(got.deck.is_empty() && got.video.is_empty() && got.place.is_none());
+        assert!(got.video.is_empty() && got.place.is_none());
     }
 }

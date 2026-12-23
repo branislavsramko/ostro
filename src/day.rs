@@ -11,8 +11,8 @@ use crate::plan::{self, DAY, Reminder, Reminders, Repeat, Run, Stats, date, days
 use crate::theme::*;
 use std::time::Duration;
 
-const X: f32 = 33.0;
-const CW: f32 = W - 2.0 * X;
+pub const X: f32 = 33.0;
+pub const CW: f32 = W - 2.0 * X;
 pub const ORANGE: Color = rgb(0xe0913a);
 pub const VIOLET: Color = rgb(0x8a78d6);
 const LILAC: Color = rgb(0xb9acf0);

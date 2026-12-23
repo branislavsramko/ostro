@@ -6,7 +6,18 @@ pripomienky, widgety, spúšťač appiek a ďalšie.
 Appka je po anglicky. Slovenčinu, češtinu, nemčinu, španielčinu alebo francúzštinu si vyberieš v nastaveniach
 (**Settings → General**, úplne dole).
 
-## Čo je nové vo verzii 1.2.0
+## Čo je nové vo verzii 1.3.0
+
+- **Priebeh AI agentov:** zavretý ostrov ukazuje, čo agent práve robí („Running a command“, „Reading a file“…).
+  Po kliknutí na agenta vidíš kroky, príkaz sa rozbalí, pri úpravách je názov súboru a počet riadkov +/−.
+  Po aktualizácii klikni pri Claude Code v **Settings → AI agents** na opravu záznamu.
+- Dock: nedávne súbory a ďalšie voľby v ponuke po pravom kliknutí. Ikony pri hodinách, rýchle nastavenia a kalendár
+  sú v ostrove na stránke ovládania.
+- Správca súborov: vlastné rýchle menu, stránka Tento počítač, ponuky pri písaní cesty, samostatná appka Ostro Súbory.
+- Plynulejšie posúvanie v ostrove.
+- Spojenie s mobilom (PC Deck, súbory cez QR) bolo odstránené.
+
+## Vo verzii 1.2.0
 
 **Správca súborov** priamo v Ostre (ikona pri hodinách → Súbory):
 

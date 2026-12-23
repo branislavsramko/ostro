@@ -480,7 +480,7 @@ impl Manager {
     }
 
     /// Kým je náhľad otvorený, zoznam pod ním žiadny kláves nedostane. F8 by zmazal súbor, ktorý nevidno.
-    pub(super) fn view_key(&mut self, key: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
+    pub(super) fn view_key(&mut self, key: VIRTUAL_KEY, ctrl: bool) -> bool {
         let Some(l) = &mut self.look else { return false };
         let (page, line) = (l.view.1 * 0.9, 3.0 * Preview::row(self.k));
         match key {
@@ -497,8 +497,7 @@ impl Manager {
             VK_UP => self.view_scroll(-line, false),
             VK_DOWN => self.view_scroll(line, false),
             VK_PRIOR => self.view_scroll(-page, true),
-            VK_SPACE if shift => self.view_scroll(-page, true),
-            VK_NEXT | VK_SPACE => self.view_scroll(page, true),
+            VK_NEXT => self.view_scroll(page, true),
             VK_HOME => self.view_scroll(-1e12, false),
             VK_END => self.view_scroll(1e12, false),
             VK_RETURN => launch(l.path.clone(), 0, self.tx.clone()),
@@ -512,6 +511,8 @@ impl Manager {
 
     fn view_letter(&mut self, c: char) {
         match c {
+            // Zatvára tu, nie pri klávese: ten istý stlačený medzerník by ho hneď otvoril znova.
+            ' ' if self.look.as_ref().is_some_and(|l| l.film().is_none()) => self.close_view(),
             '+' | '=' => self.see(See::In),
             '-' => self.see(See::Out),
             '0' => self.see(See::Fit),

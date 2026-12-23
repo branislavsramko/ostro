@@ -1,7 +1,10 @@
 //! Správca súborov namiesto Prieskumníka: priečinky a Win+E. Iba register tohto používateľa, vypnutím sa všetko vráti.
 use crate::lang::tr;
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::Registry::*;
-use windows::core::{HSTRING, PCWSTR, Result};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HSTRING, PCWSTR, Result, w};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Take {
@@ -12,8 +15,9 @@ pub enum Take {
 const CLASSES: &str = "Software\\Classes";
 /// Okno, ktoré Windows otvára na Win+E.
 const WIN_E: &str = "CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}";
-/// Skutočné priečinky a disky. Triedu `Folder` nie, patrí k nej aj Kôš a Ovládací panel.
-const FOLDERS: [&str; 2] = ["Directory", "Drive"];
+/// Skutočné priečinky, disky a archívy (ZIP; 7z, RAR, TAR). Triedu `Folder` nie, patrí k nej aj Kôš a Ovládací panel.
+/// Ak si človek pre archív vybral vo Windows inú appku, ostane mu ona.
+const FOLDERS: [&str; 4] = ["Directory", "Drive", "CompressedFolder", "ArchiveFolder"];
 const VERB: &str = "Ostro";
 /// Sem sa odloží, čo na mieste bolo pred Ostrom.
 const BEFORE: &str = "OstroPredtym";
@@ -24,10 +28,36 @@ pub fn on(what: Take) -> bool {
 }
 
 pub fn set(what: Take, on: bool) {
-    let exe = std::env::current_exe().unwrap_or_default();
+    set_to(what, &std::env::current_exe().unwrap_or_default(), on);
+}
+
+/// To isté, ale voľba povedie na `exe`.
+pub fn set_to(what: Take, exe: &std::path::Path, on: bool) {
     if let Err(e) = set_at(CLASSES, what, &exe.display().to_string(), on) {
         eprintln!("register: {e}");
     }
+}
+
+/// Otvorí v Prieskumníkovi. Sloveso `open` vymenované, inak by predvolené znova spustilo Ostro.
+pub fn explorer(path: Option<&str>) {
+    let Some(path) = target(path) else { return };
+    let path = HSTRING::from(path);
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        ShellExecuteW(None, w!("open"), &path, None, None, SW_SHOWNORMAL);
+    }
+}
+
+/// Čo smie ísť do `ShellExecuteW`: z cesty, ktorá neexistuje, by mohol spustiť program s rovnakým názvom.
+fn target(path: Option<&str>) -> Option<String> {
+    // Bez cesty (Win+E) Domov.
+    let Some(p) = path else { return Some("shell:::{f874310e-b6b7-47dc-bc84-b9e6b38f5903}".into()) };
+    let real = std::path::Path::new(p);
+    if real.is_dir() {
+        // S lomkou na konci ho shell neberie ako názov programu.
+        return Some(format!("{}\\", p.trim_end_matches('\\')));
+    }
+    (real.is_absolute() && real.is_file() && crate::archive::known(real)).then(|| p.into())
 }
 
 fn on_at(root: &str, what: Take) -> bool {
@@ -170,6 +200,19 @@ mod tests {
         found
     }
 
+    #[test]
+    fn only_folders_and_archives_go_to_the_shell() {
+        let d = std::env::temp_dir().join(format!("ostro-shell-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for f in ["a.zip", "b.exe"] {
+            std::fs::write(d.join(f), "").unwrap();
+        }
+        let of = |n: &str| target(Some(&d.join(n).display().to_string()));
+        assert!(of("a.zip").is_some() && of("b.exe").is_none() && of("b").is_none());
+        assert!(target(Some(&d.display().to_string())).unwrap().ends_with('\\'));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     /// Na skúšobnom mieste registra, skutočného Prieskumníka sa nedotkne.
     #[test]
     fn taking_over_and_giving_back() {
@@ -193,7 +236,7 @@ mod tests {
             assert!(!on_at(&root, what));
         }
         assert!(!exists(&format!("{root}\\{WIN_E}")), "prázdny kľúč by rozbil Win+E");
-        assert!(!exists(&format!("{root}\\Directory")) && !exists(&format!("{root}\\Drive")));
+        assert!(FOLDERS.iter().all(|c| !exists(&format!("{root}\\{c}"))));
 
         // Čo tu mala iná appka, sa vráti aj po dvoch zapnutiach.
         write(&dir, "", "iny").unwrap();

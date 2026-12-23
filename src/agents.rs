@@ -1,6 +1,6 @@
 //! AI agenti: kto pracuje, kto skončil a kto čaká na povolenie. Všetko je iba v pamäti.
 use crate::card::{Action, Ui, W, empty, time};
-use crate::day::{GREEN, LIGHT, ORANGE, VIOLET, bubble, button, cross, list};
+use crate::day::{CW, GREEN, LIGHT, ORANGE, VIOLET, X, bubble, button, cross, list};
 use crate::gfx::*;
 use crate::hook::{ANSWER, Answer, Kind, News};
 use crate::icons;
@@ -20,6 +20,8 @@ const SILENT: Duration = Duration::from_secs(30 * 60);
 const LONG: Duration = Duration::from_secs(20);
 /// Hlásenie o nástroji ide na pozadí a môže dobehnúť až po konci práce.
 const LATE: Duration = Duration::from_secs(3);
+/// Koľko posledných krokov si úloha pamätá.
+const STEPS: usize = 100;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State {
@@ -56,6 +58,39 @@ impl Drop for Ask {
     }
 }
 
+struct Step {
+    id: u64,
+    label: String,
+    /// Príkaz, súbor alebo správa, ukáže sa po rozbalení.
+    text: String,
+    change: String,
+    /// `text` patrí rovno do riadku (súbor, stránka).
+    inline: bool,
+    at: Instant,
+}
+
+/// Čo nástroj práve robí a ako sa volá v priebehu.
+fn kind_of(name: &str) -> Option<(&'static str, &'static str, bool)> {
+    Some(match name {
+        "Bash" | "PowerShell" | "shell" | "exec_command" => (tr("Spúšťa príkaz"), tr("Príkaz"), false),
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => (tr("Upravuje súbor"), tr("Úprava"), true),
+        "Read" => (tr("Číta súbor"), tr("Čítanie"), true),
+        "Grep" | "Glob" => (tr("Hľadá v súboroch"), tr("Hľadanie"), false),
+        "WebSearch" => (tr("Hľadá na webe"), tr("Hľadanie na webe"), true),
+        "WebFetch" => (tr("Otvára stránku"), tr("Stránka"), true),
+        "AskUserQuestion" => ("", tr("Otázka"), false),
+        "ExitPlanMode" => ("", tr("Plán"), false),
+        _ => return None,
+    })
+}
+
+impl Job {
+    /// Čo ukazuje zavretý ostrov aj riadok pri práci.
+    fn activity(&self) -> &'static str {
+        self.doing.unwrap_or_else(|| tr("Premýšľa"))
+    }
+}
+
 pub struct Job {
     pub id: u64,
     agent: String,
@@ -71,6 +106,12 @@ pub struct Job {
     took: Duration,
     at: Instant,
     pub asks: Vec<Ask>,
+    /// Priebeh, najstarší krok prvý.
+    steps: Vec<Step>,
+    /// Nástroj, ktorý práve beží. Bez neho agent premýšľa.
+    doing: Option<&'static str>,
+    /// Agent hlási aj začiatok nástroja, jeho koniec sa potom nezapisuje druhý raz.
+    starts: bool,
 }
 
 impl Job {
@@ -93,6 +134,16 @@ impl Job {
             (self.tool, self.text) = (a.tool.clone(), a.text.clone());
         }
         self.asks.clear();
+    }
+
+    fn log(&mut self, step: Step) {
+        // Otázku hlási agent dvakrát, do priebehu patrí raz.
+        if self.steps.last().is_none_or(|s| (&s.label, &s.text) != (&step.label, &step.text)) {
+            self.steps.push(step);
+            if self.steps.len() > STEPS {
+                self.steps.remove(0);
+            }
+        }
     }
 
     fn set(&mut self, s: State, now: Instant) {
@@ -119,6 +170,10 @@ pub enum Tell {
 #[derive(Default)]
 pub struct Jobs {
     pub list: Vec<Job>,
+    /// Úloha rozbalená na karte.
+    pub open: Option<u64>,
+    /// Krok, ktorého text je v priebehu rozbalený.
+    pub step: Option<u64>,
     next: u64,
 }
 
@@ -161,6 +216,9 @@ impl Jobs {
                     took,
                     at: now,
                     asks,
+                    steps: Vec::new(),
+                    starts: false,
+                    doing: None,
                 });
                 self.list.len() - 1
             }
@@ -168,7 +226,7 @@ impl Jobs {
         let ask_id = self.id();
         let j = &mut self.list[i];
         let ended = !matches!(j.state, State::Works | State::Waits);
-        if n.kind == Kind::Busy && ended && (n.sub || now - j.at < LATE) {
+        if matches!(n.kind, Kind::Start | Kind::Busy) && ended && (n.sub || now - j.at < LATE) {
             return Tell::Nothing;
         }
         j.at = now;
@@ -176,13 +234,38 @@ impl Jobs {
             j.place = n.place;
         }
         if !n.task.is_empty() {
+            let (label, text, change) = (tr("Zadanie").into(), n.task.clone(), String::new());
+            j.log(Step { id: ask_id, label, text, change, inline: false, at: now });
             j.task = n.task;
         }
         let id = j.id;
         let kind = if n.kind == Kind::Ask && !may_ask { Kind::Wait } else { n.kind };
+        j.starts |= kind == Kind::Start;
+        let (running, label, inline) = match kind_of(&n.name) {
+            Some((running, label, inline)) => (running, label.to_string(), inline),
+            // „Zmeniť súbor, zmeny vidno v appke“: dovetok patrí iba na kartu s povolením.
+            None => (tr("Používa nástroj"), n.tool.split(',').next().unwrap_or_default().to_string(), false),
+        };
+        match kind {
+            Kind::Start => j.doing = Some(running),
+            Kind::Busy | Kind::Work => j.doing = None,
+            _ => {}
+        }
+        let step = match kind {
+            Kind::Start => Some((label, n.text.clone(), inline)),
+            Kind::Busy if !j.starts => Some((label, n.text.clone(), inline)),
+            Kind::Ask | Kind::Wait => Some((label, n.text.clone(), inline)),
+            Kind::Done => Some((tr("Hotovo").into(), n.text.clone(), false)),
+            Kind::Fail => Some((tr("Chyba").into(), n.text.clone(), false)),
+            Kind::Stopped => Some((tr("Prerušené").into(), String::new(), false)),
+            _ => None,
+        };
+        if let Some((label, text, inline)) = step.filter(|s| !s.0.is_empty()) {
+            j.log(Step { id: ask_id, label, text, change: n.change.clone(), inline, at: now });
+        }
         let tell = match kind {
-            Kind::Busy if !j.asks.is_empty() => Tell::Nothing,
-            Kind::Work | Kind::Busy => {
+            Kind::Start | Kind::Busy if !j.asks.is_empty() => Tell::Nothing,
+            Kind::Work | Kind::Start | Kind::Busy => {
                 j.asks.clear();
                 j.set(State::Works, now);
                 (j.tool, j.text) = (n.tool, n.text);
@@ -295,7 +378,7 @@ impl Jobs {
             State::Waits => Pill { icon: icons::BOT, color: ORANGE, text: tr("Čaká na teba"), clock: None },
             _ => {
                 let clock = Some(time(j.since.elapsed().as_secs_f32()));
-                Pill { icon: icons::BOT, color: VIOLET, text: j.name(), clock }
+                Pill { icon: icons::BOT, color: VIOLET, text: j.activity(), clock }
             }
         })
     }
@@ -318,13 +401,41 @@ pub struct Page<'a> {
 pub const WHEEL: f32 = 116.0;
 const ROW: f32 = 58.0;
 const LIST: (f32, f32, f32) = (50.0, 282.0, ROW);
+const STEP: f32 = 24.0;
+/// Koľko krokov rozbalenej úlohy vidno naraz.
+const SEEN: usize = 8;
 
-pub fn height(n: usize) -> f32 {
-    if n == 0 { 212.0 } else { LIST.0 + ROW * n.clamp(2, 4) as f32 + 12.0 }
-}
+impl Jobs {
+    fn opened(&self) -> Option<&Job> {
+        self.get(self.open?)
+    }
 
-pub fn scroll_max(n: usize) -> f32 {
-    n.saturating_sub(4) as f32 * ROW
+    /// Riadky rozbaleného priebehu, najnovší krok prvý: číslo kroku a pri texte aj jeho kus.
+    fn rows(j: &Job, open: Option<u64>) -> Vec<(usize, Option<String>)> {
+        let mut rows = Vec::new();
+        for (i, s) in j.steps.iter().enumerate().rev() {
+            rows.push((i, None));
+            if open == Some(s.id) {
+                rows.extend(s.text.split('⏎').flat_map(lines).map(|l| (i, Some(l))));
+            }
+        }
+        rows
+    }
+
+    pub fn height(&self) -> f32 {
+        match (self.opened(), self.list.len()) {
+            (Some(j), _) => LIST.0 + ROW + STEP * Self::rows(j, self.step).len().clamp(1, SEEN) as f32 + 12.0,
+            (None, 0) => 212.0,
+            (None, n) => LIST.0 + ROW * n.clamp(2, 4) as f32 + 12.0,
+        }
+    }
+
+    pub fn scroll_max(&self) -> f32 {
+        match self.opened() {
+            Some(j) => Self::rows(j, self.step).len().saturating_sub(SEEN) as f32 * STEP,
+            None => self.list.len().saturating_sub(4) as f32 * ROW,
+        }
+    }
 }
 
 fn look(s: State) -> (&'static str, Color) {
@@ -351,43 +462,91 @@ pub fn page(p: &Painter, ui: &mut Ui, d: &Page, scroll: f32) {
         }
         return;
     }
+    if let Some(j) = d.jobs.opened() {
+        row(p, ui, j, rect(X - 9.0, LIST.0, CW + 18.0, ROW - 4.0));
+        let top = LIST.0 + ROW;
+        let rows = Jobs::rows(j, d.jobs.step);
+        if rows.is_empty() {
+            let at = rect(X + 8.0, top, CW - 16.0, STEP);
+            p.text(tr("Zatiaľ žiadne kroky"), at, Font::Regular, 13.0, Align::Left, fade(WHITE, 0.5));
+        }
+        let bottom = top + STEP * rows.len().min(SEEN) as f32;
+        return list(p, ui, rows.len(), (top, bottom, STEP), scroll, |ui, i, r| {
+            let (n, part) = &rows[i];
+            let s = &j.steps[*n];
+            if let Some(part) = part {
+                p.fill(rect(r.left + 24.0, r.top - 2.0, r.right - r.left - 28.0, STEP), 4.0, fade(WHITE, 0.07));
+                let at = rect(r.left + 32.0, r.top, r.right - r.left - 40.0, 20.0);
+                return p.text(part, at, Font::Mono, 13.0, Align::Left, LIGHT);
+            }
+            let hot = !s.text.is_empty() && ui.hot(r, Action::AgentStep(s.id));
+            let now = *n + 1 == j.steps.len() && j.state == State::Works && j.doing.is_some();
+            p.circle(r.left + 14.0, r.top + 10.0, 3.0, if now { VIOLET } else { fade(WHITE, 0.3) });
+            let tint = fade(WHITE, if now || hot { 1.0 } else { 0.72 });
+            let mut what = s.label.clone();
+            if s.inline {
+                // Z celej cesty stačí názov súboru.
+                let path = std::path::Path::new(&s.text);
+                let name = path.file_name().filter(|_| path.is_absolute()).and_then(|f| f.to_str());
+                what = format!("{what} · {}", name.unwrap_or(&s.text));
+            }
+            let room = r.right - r.left - 210.0;
+            p.text(&what, rect(r.left + 28.0, r.top, room, 20.0), Font::Regular, 13.0, Align::Left, tint);
+            if let Some((add, del)) = s.change.split_once(' ') {
+                let x = r.right - 176.0;
+                p.text(add, rect(x, r.top, 38.0, 20.0), Font::Semibold, 12.0, Align::Right, GREEN);
+                p.text(del, rect(x + 42.0, r.top, 38.0, 20.0), Font::Semibold, 12.0, Align::Left, RED);
+            }
+            let when = rect(r.right - 90.0, r.top, 82.0, 20.0);
+            let when_text = if now { tr("teraz").into() } else { ago(0, s.at.elapsed().as_millis() as u64) };
+            p.text(&when_text, when, Font::Regular, 12.0, Align::Right, fade(WHITE, 0.45));
+        });
+    }
     let bottom = LIST.1.min(LIST.0 + ROW * all.len().max(2) as f32);
-    list(p, ui, all.len(), (LIST.0, bottom, ROW), scroll, |ui, i, r| {
-        let j = &all[i];
-        let ask = j.asks.first();
-        let (icon, color) = look(j.state);
-        p.fill(r, 14.0, if j.state == State::Waits { fade(ORANGE, 0.2) } else { fade(WHITE, 0.07) });
-        bubble(p, icon, rect(r.left + 11.0, r.top + 11.0, 32.0, 32.0), color);
-        let line = |y: f32, w: f32| rect(r.left + 55.0, r.top + y, w, 20.0);
-        p.text(j.title(), line(7.0, 330.0), Font::Semibold, 14.5, Align::Left, WHITE);
-        let mut about = j.name().to_string();
-        for s in [j.place.as_str(), ask.map_or(&j.tool, |a| &a.tool), ask.map_or(&j.text, |a| &a.text)] {
-            // Keď úlohu nepoznáme, priečinok je už v nadpise.
-            if !s.is_empty() && s != j.title() {
-                about += &format!(" · {s}");
-            }
+    list(p, ui, all.len(), (LIST.0, bottom, ROW), scroll, |ui, i, r| row(p, ui, &all[i], r));
+}
+
+/// Riadok úlohy. Kliknutím sa rozbalí jej priebeh, druhým zabalí.
+fn row(p: &Painter, ui: &mut Ui, j: &Job, r: Rect) {
+    // Tlačidlá riadku sa pridajú neskôr, takže majú prednosť pred rozbalením.
+    ui.hot(r, Action::AgentOpen(j.id));
+    let ask = j.asks.first();
+    let (icon, color) = look(j.state);
+    p.fill(r, 14.0, if j.state == State::Waits { fade(ORANGE, 0.2) } else { fade(WHITE, 0.07) });
+    bubble(p, icon, rect(r.left + 11.0, r.top + 11.0, 32.0, 32.0), color);
+    let line = |y: f32, w: f32| rect(r.left + 55.0, r.top + y, w, 20.0);
+    p.text(j.title(), line(7.0, 330.0), Font::Semibold, 14.5, Align::Left, WHITE);
+    let mut about = j.name().to_string();
+    let (tool, text) = match j.state {
+        State::Works => (j.activity(), ""),
+        _ => (ask.map_or(&*j.tool, |a| &a.tool), ask.map_or(&*j.text, |a| &a.text)),
+    };
+    for s in [j.place.as_str(), tool, text] {
+        // Keď úlohu nepoznáme, priečinok je už v nadpise.
+        if !s.is_empty() && s != j.title() {
+            about += &format!(" · {s}");
         }
-        p.text(&about, line(27.0, 345.0), Font::Regular, 13.0, Align::Left, fade(WHITE, 0.62));
-        if ask.is_some() {
-            let b = rect(r.right - 97.0, r.top + 12.0, 86.0, 30.0);
-            return button(p, ui, b, tr("Zobraziť"), true, Action::AgentShow(j.id));
+    }
+    p.text(&about, line(27.0, 345.0), Font::Regular, 13.0, Align::Left, fade(WHITE, 0.62));
+    if ask.is_some() {
+        let b = rect(r.right - 97.0, r.top + 12.0, 86.0, 30.0);
+        return button(p, ui, b, tr("Zobraziť"), true, Action::AgentShow(j.id));
+    }
+    let state = match j.state {
+        State::Waits => tr("Čaká na teba").into(),
+        State::Works => tf("Pracuje {}", &[&time(j.since.elapsed().as_secs_f32())]),
+        s => {
+            let word = match s {
+                State::Done => tr("Hotovo"),
+                State::Failed => tr("Chyba"),
+                _ => tr("Prerušené"),
+            };
+            format!("{word} · {}", ago(0, j.at.elapsed().as_millis() as u64))
         }
-        let state = match j.state {
-            State::Waits => tr("Čaká na teba").into(),
-            State::Works => tf("Pracuje {}", &[&time(j.since.elapsed().as_secs_f32())]),
-            s => {
-                let word = match s {
-                    State::Done => tr("Hotovo"),
-                    State::Failed => tr("Chyba"),
-                    _ => tr("Prerušené"),
-                };
-                format!("{word} · {}", ago(0, j.at.elapsed().as_millis() as u64))
-            }
-        };
-        let t = rect(r.right - 178.0, r.top + 17.0, 142.0, 20.0);
-        p.text(&state, t, Font::Semibold, 12.5, Align::Right, fade(WHITE, 0.8));
-        cross(p, ui, r.right - 19.0, r.top + 27.0, Action::AgentRemove(j.id));
-    });
+    };
+    let t = rect(r.right - 178.0, r.top + 17.0, 142.0, 20.0);
+    p.text(&state, t, Font::Semibold, 12.5, Align::Right, fade(WHITE, 0.8));
+    cross(p, ui, r.right - 19.0, r.top + 27.0, Action::AgentRemove(j.id));
 }
 
 // --- Upozornenie ---
@@ -477,7 +636,8 @@ mod tests {
 
     fn n(kind: Kind) -> News {
         let [agent, session, place, task, tool, text] = ["claude", "s", "notch", "", "", ""].map(String::from);
-        News { agent, session, kind, place, task, tool, text, whole: true, sub: false }
+        let [name, change] = [String::new(), String::new()];
+        News { agent, session, kind, place, task, tool, text, whole: true, sub: false, name, change }
     }
 
     #[test]
@@ -499,6 +659,17 @@ mod tests {
         assert_eq!((j.list[0].state, j.list[0].since), (State::Works, t + s(95)));
         assert_eq!(j.news(n(Kind::Done), 0, true, t + s(97)), Tell::Nothing);
         j.news(n(Kind::Work), 0, true, t + s(99));
+        // Priebeh: so začiatkami nástrojov sa konce nezapisujú znova.
+        let step = |kind| News { name: "Read".into(), text: r"C:\a\x.rs".into(), ..n(kind) };
+        let before = j.list[0].steps.len();
+        j.news(step(Kind::Start), 0, true, t + s(99));
+        assert_eq!(j.list[0].activity(), "Číta súbor");
+        j.news(step(Kind::Busy), 0, true, t + s(99));
+        assert_eq!((j.list[0].activity(), j.list[0].steps.len()), ("Premýšľa", before + 1));
+        // Rozbalený krok pridá riadky s textom hneď pod seba, najnovší je prvý.
+        let id = j.list[0].steps.last().unwrap().id;
+        let rows = Jobs::rows(&j.list[0], Some(id));
+        assert_eq!((rows.len(), rows[1].1.as_deref()), (before + 2, Some(r"C:\a\x.rs")));
         j.tick(t + s(99) + SILENT, |_| true);
         assert!(j.list.is_empty());
     }

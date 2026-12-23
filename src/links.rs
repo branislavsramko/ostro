@@ -78,7 +78,7 @@ fn groups(i: usize, exe: &str) -> Vec<(&'static str, Json)> {
     let events: &[(&str, &str, &str)] = match i {
         0 => &[
             ("UserPromptSubmit", "", BACK),
-            ("PreToolUse", "AskUserQuestion|ExitPlanMode", BACK),
+            ("PreToolUse", "", BACK),
             ("PostToolUse", "", BACK),
             ("PermissionRequest", "", ASK),
             ("Notification", "idle_prompt", BACK),

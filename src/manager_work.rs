@@ -105,6 +105,10 @@ pub struct Dialog {
     pub bad: bool,
     /// Namiesto písmen sa kreslia bodky.
     pub secret: bool,
+    /// Ponuky priečinkov k ceste v prvom poli, vybratá a čo za kurzorom po doplnení ostane.
+    pub hints: Vec<String>,
+    pub hint: Option<usize>,
+    tail: String,
     what: Ask,
     /// Kedy sa ukázala. Klávesy, ktoré patrili zoznamu, ju nesmú hneď potvrdiť.
     since: Option<Instant>,
@@ -196,6 +200,41 @@ impl Dialog {
         self.text(1).split_whitespace().next().map(String::from)
     }
 
+    /// Od ktorého priečinka sa počíta cesta v prvom poli, ak v ňom cesta je.
+    fn path_from(&self) -> Option<&Path> {
+        match &self.what {
+            Ask::Into(_, _, p) | Ask::Pack(_, p) | Ask::Unpack(_, p) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// Ponúkne priečinky k tomu, čo je napísané po kurzor.
+    fn suggest(&mut self, hidden: bool) {
+        (self.hints, self.hint) = (Vec::new(), None);
+        let Some(from) = self.path_from().filter(|_| self.at == 0) else { return };
+        let l = &self.fields[0].1;
+        let head: String = l.text[..l.caret].iter().collect();
+        let rest: String = l.text[l.caret..].iter().collect();
+        // Pri balení je za kurzorom aj bez lomky názov archívu, inak iba zvyšok priečinka.
+        let tail = match rest.split_once('\\') {
+            Some((_, t)) => t.into(),
+            None if matches!(self.what, Ask::Pack(..)) => rest,
+            None => String::new(),
+        };
+        let mut hints = suggest(&head, from, hidden);
+        hints.retain(|h| h.ends_with('\\'));
+        (self.hints, self.tail) = (hints, tail);
+    }
+
+    /// Doplní ponuku do poľa, kurzor ostane za priečinkom.
+    pub fn take_hint(&mut self, i: usize) {
+        let Some(h) = self.hints.get(i) else { return };
+        let caret = h.chars().count();
+        let line = Line::new(&format!("{h}{}", self.tail));
+        self.fields[0].1 = Line { caret, anchor: caret, ..line };
+        self.review();
+    }
+
     fn toggle(&mut self, i: usize) {
         if let Some(c) = self.checks.get_mut(i) {
             c.1 = !c.1;
@@ -212,6 +251,8 @@ impl Dialog {
 pub(super) enum Later {
     Drag(Vec<PathBuf>),
     Menu { at: POINT, dir: PathBuf, picked: Vec<PathBuf>, more: bool },
+    /// Okno vlastností si vybavuje správy, nesmie sa otvoriť pod požičaným správcom.
+    Properties(PathBuf),
 }
 
 /// Stlačená myš na riadku, z ktorej môže byť ťahanie.
@@ -419,7 +460,7 @@ impl Manager {
     }
 
     /// Vo výsledkoch hľadania môže byť označený priečinok aj súbor v ňom, ten ide už s ním.
-    fn chosen(&self, pane: usize) -> Vec<PathBuf> {
+    pub(super) fn chosen(&self, pane: usize) -> Vec<PathBuf> {
         let all: Vec<PathBuf> = self.chosen_rows(pane).into_iter().map(|p| p.0).collect();
         if self.panes[pane].tab().find.is_none() {
             return all;
@@ -466,7 +507,8 @@ impl Manager {
 
     /// Otvorená otázka. Kým sa niekde píše, počká.
     pub fn dialog(&self) -> Option<&Dialog> {
-        let free = self.edit.is_none() && self.popup.is_none() && self.palette.is_none();
+        let free =
+            self.edit.is_none() && self.popup.is_none() && self.palette.is_none() && self.context.is_none();
         self.work.dialogs.first().filter(|_| free)
     }
 
@@ -916,6 +958,12 @@ impl Manager {
             .unwrap_or_default()
     }
 
+    /// Aktuálny priečinok, v archíve ten, v ktorom archív je.
+    fn here_dir(&self, pane: usize) -> PathBuf {
+        let p = &self.panes[pane].tab().path;
+        archive::split(p).and_then(|(f, _)| f.parent().map(Into::into)).unwrap_or_else(|| p.clone())
+    }
+
     pub(super) fn ask_pack(&mut self) {
         let (pane, files) = (self.active, self.chosen(self.active));
         if files.is_empty() || self.sealed(pane) || self.on_server(pane) {
@@ -927,7 +975,7 @@ impl Manager {
             [f] => f.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
             _ => label(&here).replace(':', ""),
         };
-        let to = self.other_place(false).join("x").to_string_lossy().into_owned();
+        let to = here.join("x").to_string_lossy().into_owned();
         let line = Line::new(&format!("{}{name}.zip", &to[..to.len() - 1]));
         // Vybratý je iba názov, priečinok a prípona sa menia málokedy.
         let end = line.text.len() - 4;
@@ -956,7 +1004,7 @@ impl Manager {
         if files.is_empty() {
             return self.toast(tr("Najprv označ archív ZIP, 7z, RAR alebo TAR").into(), false);
         }
-        let to = self.other_place(false);
+        let to = self.here_dir(self.active);
         self.ask_form(
             Dialog {
                 title: tr("Rozbaliť do priečinka").into(),
@@ -976,8 +1024,8 @@ impl Manager {
             return;
         }
         let here = self.panes[pane].tab().path.clone();
-        let to = self.other_place(true);
         let what = if self.in_archive(pane) { What::Unpack } else { what };
+        let to = if what == What::Unpack { self.here_dir(pane) } else { self.other_place(true) };
         let (title, button) = match what {
             What::Unpack => (tr("Rozbaliť do priečinka"), tr("Rozbaliť")),
             What::Copy => (tr("Kopírovať do priečinka"), tr("Kopírovať")),
@@ -1132,8 +1180,35 @@ impl Manager {
         if self.dialog().is_none() {
             return false;
         }
-        let hwnd = self.hwnd;
+        let (hwnd, hidden) = (self.hwnd, self.hidden);
         let d = &mut self.work.dialogs[0];
+        if d.at == 0 && !d.hints.is_empty() {
+            let all = d.hints.len();
+            match key {
+                VK_ESCAPE => {
+                    d.hints.clear();
+                    return true;
+                }
+                VK_UP | VK_DOWN => {
+                    let i = match (d.hint, key == VK_DOWN) {
+                        (None, true) => 0,
+                        (None, false) => all - 1,
+                        (Some(i), true) => (i + 1) % all,
+                        (Some(i), false) => (i + all - 1) % all,
+                    };
+                    d.hint = Some(i);
+                    d.take_hint(i);
+                    return true;
+                }
+                // Tab doplní a ponúkne, čo je ďalej.
+                VK_TAB if !shift => {
+                    d.take_hint(d.hint.unwrap_or(0));
+                    d.suggest(hidden);
+                    return true;
+                }
+                _ => {}
+            }
+        }
         let (n, first) = (d.buttons.len(), d.first_button());
         // V otázke bez polí sa chodí iba po tlačidlách, Enter na políčku by inak stlačil prvé, teda prepísať.
         let from = if d.fields.is_empty() { first } else { 0 };
@@ -1156,7 +1231,11 @@ impl Manager {
             // Heslo nesmie skončiť v histórii schránky.
             VK_C | VK_X if ctrl && d.secret => {}
             _ if let Some(f) = d.fields.get_mut(d.at) => {
+                let before = f.1.string();
                 line_key(hwnd, &mut f.1, key, ctrl, shift);
+                if f.1.string() != before {
+                    d.suggest(hidden);
+                }
                 d.review();
             }
             VK_LEFT | VK_UP => turn(d, true),
@@ -1166,6 +1245,14 @@ impl Manager {
             _ => {}
         }
         true
+    }
+
+    /// Kliknutie na ponuku ju doplní a zavrie ponuky.
+    pub(super) fn click_hint(&mut self, i: usize) {
+        if let Some(d) = self.work.dialogs.first_mut() {
+            d.take_hint(i);
+            d.hints.clear();
+        }
     }
 
     pub(super) fn dialog_scroll(&mut self, by: i32) {
@@ -1180,6 +1267,7 @@ impl Manager {
         let d = &mut self.work.dialogs[0];
         if let Some(f) = d.fields.get_mut(d.at) {
             f.1.insert(c.encode_utf8(&mut [0; 4]));
+            d.suggest(self.hidden);
             d.review();
         }
         true
@@ -1194,7 +1282,7 @@ impl Manager {
         let (name, dir) = (e.name.clone(), e.is_dir());
         let text = e.file().to_string_lossy().into_owned();
         let line = Line { caret: stem(&text, dir), anchor: 0, text: text.chars().collect() };
-        self.edit = Some(Edit { pane, goal: Goal::Name(name), line });
+        self.edit = Some(Edit::new(pane, Goal::Name(name), line));
         self.cursor(self.panes[pane].tab().cursor, false);
     }
 
@@ -1276,7 +1364,7 @@ impl Manager {
         } else if self.edit.is_none()
             && let Ok(row) = dir.join(old).strip_prefix(&self.panes[pane].tab().path)
         {
-            self.edit = Some(Edit { pane, goal: Goal::Name(row.into()), line: ending(text) });
+            self.edit = Some(Edit::new(pane, Goal::Name(row.into()), ending(text)));
         }
     }
 
@@ -1392,7 +1480,8 @@ impl Manager {
     pub(super) fn work_key(&mut self, key: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
         let pane = self.active;
         let changes = match key {
-            VK_C | VK_X | VK_V | VK_M | VK_K | VK_J => ctrl,
+            VK_C => ctrl && !shift,
+            VK_X | VK_V | VK_M | VK_K | VK_J => ctrl,
             VK_P => ctrl && !shift,
             VK_INSERT => ctrl || shift,
             VK_F8 | VK_DELETE => shift && !ctrl,
@@ -1407,6 +1496,16 @@ impl Manager {
             return true;
         }
         match key {
+            VK_C if ctrl && shift => {
+                let files = self.chosen(pane);
+                let text = files.iter().map(|p| remote::shown(p)).collect::<Vec<_>>().join("\r\n");
+                if !files.is_empty() {
+                    match clips::copy_text(self.hwnd, &text) {
+                        Ok(()) => self.toast(tf("V schránke: {}", &[&files.len()]), false),
+                        Err(e) => self.toast(e.message(), false),
+                    }
+                }
+            }
             VK_C | VK_INSERT if ctrl => self.copy(self.chosen(pane), false),
             VK_X if ctrl => self.copy(self.chosen(pane), true),
             VK_V if ctrl => _ = self.place(pane).map(|dir| self.paste(dir)),
@@ -1469,6 +1568,10 @@ impl Manager {
     }
 
     pub(super) fn right_down(&mut self, m: (f32, f32)) {
+        if matches!(self.under(m), Some(Act::Menu(_) | Act::MenuBack)) {
+            return;
+        }
+        self.dirty |= self.context.take().is_some();
         let Some(Act::Body(p)) = self.under(m) else { return };
         (self.active, self.edit, self.popup) = (p, None, None);
         let row = self.row_at(p, m.1);
@@ -1483,10 +1586,20 @@ impl Manager {
         self.dirty = true;
     }
 
-    /// Ponuka Windows na mieste kliknutia, z klávesnice pri kurzore.
+    pub(super) fn ask_properties(&mut self) {
+        let pane = self.active;
+        if !self.sealed(pane)
+            && !self.on_server(pane)
+            && let Some((p, _)) = self.full_path(pane, self.panes[pane].tab().cursor)
+        {
+            self.work.later = Some(Later::Properties(p));
+        }
+    }
+
+    /// Ponuka na mieste kliknutia, z klávesnice pri kurzore. So Shiftom hneď tá od Windows.
     pub(super) fn open_menu(&mut self, lp: LPARAM) {
-        let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
         let (pane, keyboard) = (self.active, lp.0 as i32 == -1);
+        let shift = !keyboard && unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
         let t = self.panes[pane].tab();
         let (x, y) = crate::mouse(lp);
         let (mut at, mut empty) = (POINT { x: x as i32, y: y as i32 }, t.order.is_empty());
@@ -1503,12 +1616,57 @@ impl Manager {
                 _ => return,
             }
         }
-        if empty && t.find.is_some() || self.sealed(pane) || self.on_server(pane) {
+        if empty && t.find.is_some() || self.look.is_some() || self.sealed(pane) || self.on_server(pane) {
             return;
         }
         let t = self.panes[pane].tab();
         let picked = if empty { Vec::new() } else { self.chosen(pane) };
-        self.work.later = Some(Later::Menu { at, dir: t.path.clone(), picked, more: shift });
+        let dir = t.path.clone();
+        if shift {
+            self.work.later = Some(Later::Menu { at, dir, picked, more: true });
+            return;
+        }
+        let rows = self.menu_rows(pane, &picked);
+        shell::warm(picked.clone());
+        let mut c = at;
+        unsafe { _ = ScreenToClient(self.hwnd, &mut c) };
+        let at_window = (c.x as f32 / self.k, c.y as f32 / self.k);
+        self.context = Some(Context { at: at_window, screen: at, rows, sel: 0, dir, picked });
+        (self.popup, self.edit, self.dirty) = (None, None, true);
+    }
+
+    fn menu_rows(&self, pane: usize, picked: &[PathBuf]) -> Vec<&'static str> {
+        if picked.is_empty() {
+            return vec!["Ctrl+V", "F7", "-", "Ctrl+A", "Ctrl+R", "-", ""];
+        }
+        let folder = self.full_path(pane, self.panes[pane].tab().cursor).is_some_and(|p| p.1);
+        let one = picked.len() == 1;
+        let mut rows = Vec::new();
+        if one {
+            rows.push("Enter");
+            if folder && self.dual {
+                rows.push("Ctrl+Right");
+            }
+            if !folder {
+                rows.extend(["F3", "F4"]);
+            }
+            rows.push("-");
+        }
+        rows.extend(["Ctrl+X", "Ctrl+C", "Ctrl+Shift+C", "-"]);
+        if one {
+            rows.push("F2");
+        } else {
+            rows.push("Ctrl+M");
+        }
+        rows.extend(["F8", "-", "Ctrl+P", "Alt+F5"]);
+        if one && !folder && archive::known(&picked[0]) {
+            rows.push("Alt+F9");
+        }
+        if one {
+            rows.push("Alt+Enter");
+        }
+        rows.extend(["-", ""]);
+        rows
     }
 
     fn menu_pick(&mut self, pick: Pick, dir: PathBuf, picked: Vec<PathBuf>) {
@@ -1695,7 +1853,7 @@ pub(super) fn closing(m: &mut Manager, msg: u32) -> Option<isize> {
         unsafe { _ = ShowWindowAsync(m.hwnd, SW_HIDE) };
     } else {
         // Bez odpovede by sa skryté okno nikdy nedokončilo.
-        (m.edit, m.popup, m.palette) = (None, None, None);
+        (m.edit, m.popup, m.palette, m.context) = (None, None, None, None);
         unsafe { _ = MessageBeep(MB_ICONASTERISK) };
     }
     Some(0)
@@ -1710,6 +1868,11 @@ pub(super) fn later(hwnd: HWND) {
             // Presunuté súbory zmaže ten, kto ich prevzal. Tu sa po ťahaní nemaže nikdy nič.
             if let Err(e) = files::drag(hwnd, &files, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK) {
                 eprintln!("ťahanie: {e:?}");
+            }
+        }
+        Later::Properties(p) => {
+            if let Err(e) = shell::execute(&p, w!("properties"), SEE_MASK_INVOKEIDLIST) {
+                eprintln!("vlastnosti: {e:?}");
             }
         }
         Later::Menu { at, dir, picked, more } => {
@@ -1888,6 +2051,22 @@ mod tests {
         d.fields[1].1 = Line::new("c");
         d.review();
         assert!(d.bad && d.rows[0].bad && !d.note.is_empty());
+    }
+
+    #[test]
+    fn path_hints_keep_the_archive_name() {
+        let d = std::env::temp_dir().join(format!("ostro-ponuky-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("Stiahnuté")).unwrap();
+        std::fs::write(d.join("Stary.txt"), "").unwrap();
+        let text = format!("{}\\Stmoje.zip", d.display());
+        let caret = text.chars().count() - "moje.zip".len();
+        let line = Line { caret, anchor: caret, ..Line::new(&text) };
+        let mut q = Dialog { fields: vec![("", line)], what: Ask::Pack(vec![], d.clone()), ..Default::default() };
+        q.suggest(false);
+        assert_eq!(q.hints.len(), 1, "súbory sa neponúkajú");
+        q.take_hint(0);
+        assert_eq!(q.text(0), format!("{}\\Stiahnuté\\moje.zip", d.display()));
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

@@ -5,7 +5,6 @@ use crate::gfx::*;
 use crate::icons;
 use crate::lang::{self, LANGS, tf, tr};
 use crate::links::{self, AGENTS, Status};
-use crate::phone;
 use crate::takeover::Take;
 use crate::settings::{ALPHA, DOCK_SIZE, DOCK_ZOOM, EDGE, Edge, Motion, PARTS, PROGRESS, ROUND, SIZE, Settings};
 use crate::theme::*;
@@ -29,8 +28,6 @@ pub struct State<'a> {
     pub k: f32,
     /// Ukážky vstavaných tapiet.
     pub previews: &'a [ID2D1Bitmap1],
-    /// Pripojenie PC Decku, kým je zapnutý.
-    pub deck: Option<phone::View>,
     /// Pripojenie agentov v poradí `AGENTS`.
     pub links: &'a [Status],
 }
@@ -47,7 +44,6 @@ pub fn draw(p: &Painter, ui: &mut Ui, s: &State) {
         (icons::RECORD, tr("Farby a okraj")),
         (icons::DESKTOP, tr("Plocha")),
         (icons::DOCK, tr("Dock")),
-        (icons::PHONE, tr("Mobil")),
         (icons::BOT, tr("Agenti")),
         (icons::FOLDER, tr("Súbory")),
         (icons::INFO, tr("O appke")),
@@ -89,15 +85,14 @@ pub fn draw(p: &Painter, ui: &mut Ui, s: &State) {
         2 => colors(p, ui, s),
         3 => desktop(p, ui, s),
         4 => dock(p, ui, s),
-        5 => mobile(p, ui, s),
         AGENTS_AT => agents(p, ui, s),
-        7 => files(p, ui, s),
+        6 => files(p, ui, s),
         _ => about(p),
     }
 }
 
 /// Poradie sekcie s agentmi.
-pub const AGENTS_AT: usize = 6;
+pub const AGENTS_AT: usize = 5;
 const X: f32 = SIDE + 32.0;
 const CW: f32 = W - SIDE - 64.0;
 
@@ -240,7 +235,7 @@ fn colors(p: &Painter, ui: &mut Ui, s: &State) {
     segments(p, ui, 530.0, &lines, l.progress);
     name(tr("Farby podľa obalu skladby"), 573.0);
     switch(p, ui, 574.0, l.cover, Action::LookCover);
-    phone::button(p, ui, rect(X, 614.0, 196.0, 32.0), tr("Prevziať farby z témy"), Action::LookReset);
+    card::text_button(p, ui, rect(X, 614.0, 196.0, 32.0), tr("Prevziať farby z témy"), Action::LookReset);
 }
 
 /// Posuvník jednej zložky farby. Pozadie ukazuje, čo z posunutia vznikne.
@@ -345,7 +340,7 @@ fn desktop(p: &Painter, ui: &mut Ui, s: &State) {
     let name =
         video.file_name().map_or(tr("Zatiaľ žiadne nie je vybraté.").into(), |n| n.to_string_lossy().into_owned());
     row(p, 396.0, tr("Vlastné video"), &name);
-    phone::button(p, ui, rect(X + CW - 100.0, 399.0, 100.0, 32.0), tr("Vybrať…"), Action::PickVideo);
+    card::text_button(p, ui, rect(X + CW - 100.0, 399.0, 100.0, 32.0), tr("Vybrať…"), Action::PickVideo);
     p.fill(rect(X, 450.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
     row(p, 466.0, tr("Tapeta aj na batérii"), tr("Vypnuté šetrí batériu, tapeta bez zásuvky stojí."));
     switch(p, ui, 472.0, s.settings.on_battery, Action::OnBattery);
@@ -385,23 +380,6 @@ fn files(p: &Painter, ui: &mut Ui, s: &State) {
     p.text(more, rect(X, 216.0, CW, 60.0), Font::Regular, 12.5, Align::Left, fade(WHITE, 0.55));
 }
 
-fn mobile(p: &Painter, ui: &mut Ui, s: &State) {
-    heading(p, tr("Mobil"), 20.0);
-    row(p, 76.0, "PC Deck", tr("Mobil ako ovládač: hudba, hlasitosť, mikrofón, appky."));
-    switch(p, ui, 82.0, s.deck.is_some(), Action::Deck);
-    p.fill(rect(X, 130.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    if let Some(v) = &s.deck {
-        let hint = tr(
-            "Mobil musí byť na rovnakej Wi\u{2011}Fi. Stránku si v ňom ulož na plochu, kód potom netreba. Neukazuj ho nikomu, komu nechceš dať ovládanie počítača.",
-        );
-        phone::draw(p, ui, (X, 150.0), CW, v, (tr("Naskenuj mobilom"), hint));
-        p.fill(rect(X, 340.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    }
-    let y = if s.deck.is_some() { 356.0 } else { 146.0 };
-    row(p, y, tr("Appky v PC Decku"), tr("Sú to tie, ktoré máš pripnuté v Spúšťači."));
-    row(p, y + 60.0, tr("Súbory do mobilu"), tr("Daj ich na policu a klikni na Do mobilu."));
-}
-
 fn agents(p: &Painter, ui: &mut Ui, s: &State) {
     heading(p, tr("Agenti"), 20.0);
     let mut y = 76.0;
@@ -417,7 +395,7 @@ fn agents(p: &Painter, ui: &mut Ui, s: &State) {
         };
         row(p, y, a.name, hint);
         if let Some(b) = button {
-            phone::button(p, ui, rect(X + CW - 116.0, y + 4.0, 116.0, 32.0), b, Action::AgentLink(i));
+            card::text_button(p, ui, rect(X + CW - 116.0, y + 4.0, 116.0, 32.0), b, Action::AgentLink(i));
         }
         y += 54.0;
         p.fill(rect(X, y, CW, 1.0), 0.0, fade(WHITE, 0.08));
@@ -429,7 +407,7 @@ fn agents(p: &Painter, ui: &mut Ui, s: &State) {
     p.fill(rect(X, y, CW, 1.0), 0.0, fade(WHITE, 0.08));
     y += 14.0;
     row(p, y, tr("Vlastný agent"), tr("Nech spustí: ostro.exe --agent Meno pracuje \"úloha\""));
-    phone::button(p, ui, rect(X + CW - 116.0, y + 4.0, 116.0, 32.0), tr("Kopírovať"), Action::AgentCopy);
+    card::text_button(p, ui, rect(X + CW - 116.0, y + 4.0, 116.0, 32.0), tr("Kopírovať"), Action::AgentCopy);
     let more = tr("Namiesto pracuje môže byť caka, hotovo alebo chyba.");
     p.text(more, rect(X, y + 39.0, CW, 18.0), Font::Regular, 12.5, Align::Left, fade(WHITE, 0.55));
 }
@@ -483,7 +461,7 @@ fn about(p: &Painter) {
     let v = &tf("Verzia {}, fáza 11", &[&env!("CARGO_PKG_VERSION")]);
     p.text(v, rect(X, 58.0, CW, 22.0), Font::Regular, 14.0, Align::Left, fade(WHITE, 0.6));
     let lines = tr(
-        "Nastavenia sú v priečinku %APPDATA%\\Ostro. Na internet ide iba názov skladby a interpret, ak si zapneš texty piesní, mesto, ak si zapneš počasie, a stránky, ktoré si sám otvoríš v paneli. Súbory do mobilu a PC Deck idú iba po domácej sieti. Čo robia AI agenti, Ostro neukladá ani nikam neposiela. Počasie: Open-Meteo.com (CC BY 4.0).",
+        "Nastavenia sú v priečinku %APPDATA%\\Ostro. Na internet ide iba názov skladby a interpret, ak si zapneš texty piesní, mesto, ak si zapneš počasie, a stránky, ktoré si sám otvoríš v paneli. Čo robia AI agenti, Ostro neukladá ani nikam neposiela. Počasie: Open-Meteo.com (CC BY 4.0).",
     );
     p.text(lines, rect(X, 98.0, CW, 160.0), Font::Regular, 14.0, Align::Left, fade(WHITE, 0.8));
 }

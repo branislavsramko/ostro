@@ -5,7 +5,7 @@ use crate::apps::{self, Apps, Helper};
 use crate::card::{Action, Ui};
 use crate::gfx::*;
 use crate::icons;
-use crate::lang::{tf, tr};
+use crate::lang::tr;
 use crate::mic;
 use crate::settings::{self, Dock};
 use crate::theme::*;
@@ -16,7 +16,7 @@ use std::f32::consts::{PI, TAU};
 use std::ffi::c_void;
 use std::io;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::*;
@@ -26,12 +26,15 @@ use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
-use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Shell::{ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, NIN_SELECT, SHAppBarMessage};
+use windows::Win32::UI::Shell::{
+    ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, ADLT_RECENT, APPBARDATA, ApplicationDocumentLists, IApplicationDocumentLists,
+    IShellItem, IShellItem2, SHAppBarMessage, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+};
+use windows::Win32::UI::Shell::Common::IObjectArray;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, GUID, HRESULT, HSTRING, IUnknown, PCSTR, PWSTR, Result, interface, w};
 
@@ -39,11 +42,6 @@ use windows::core::{BOOL, GUID, HRESULT, HSTRING, IUnknown, PCSTR, PWSTR, Result
 pub enum Slot {
     Start,
     App(usize),
-    /// Šípka, ktorá ukáže ikony pri hodinách.
-    More,
-    Tray(usize),
-    Quick,
-    Clock,
     /// Náhľad okna a jeho krížik, poradie v `Item::wins`.
     Win(usize),
     Shut(usize),
@@ -61,7 +59,14 @@ pub struct Item {
 /// Položka ponuky na pravý klik.
 pub enum Pick {
     Line,
+    /// Nadpis, nedá sa naň kliknúť.
+    Head,
     Launch(PathBuf),
+    /// Nedávny súbor, otvorí sa presne on.
+    Open(PathBuf),
+    Admin(PathBuf),
+    /// Ukáže súbor appky v jeho priečinku.
+    Reveal(PathBuf),
     Show(isize),
     Close(Vec<isize>),
     /// Pridať na dock alebo z neho odobrať.
@@ -257,12 +262,12 @@ pub fn close(wins: &[isize]) {
 }
 
 /// Kalendár má vo Windows 10 inú skratku než v jedenástke.
-fn calendar_keys(build: u32) -> &'static [VIRTUAL_KEY] {
+pub fn calendar_keys(build: u32) -> &'static [VIRTUAL_KEY] {
     if build >= 22000 { &[VK_LWIN, VK_N] } else { &[VK_LWIN, VK_MENU, VK_D] }
 }
 
 /// Číslo zostavy Windows. `GetVersionEx` ho appke bez manifestu zatají.
-fn windows_build() -> u32 {
+pub fn windows_build() -> u32 {
     let (mut b, mut n) = ([0u16; 16], 32u32);
     let key = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
     let to = Some(b.as_mut_ptr().cast());
@@ -271,7 +276,7 @@ fn windows_build() -> u32 {
 }
 
 /// Štart, rýchle nastavenia a notifikácie otvára Windows sám, stačia ich skratky.
-fn press(keys: &[VIRTUAL_KEY]) {
+pub fn press(keys: &[VIRTUAL_KEY]) {
     let key = |k: &VIRTUAL_KEY, flags| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: *k, dwFlags: flags, ..Default::default() } },
@@ -289,18 +294,12 @@ const GAP: f32 = 3.0;
 const PAD: f32 = 8.0;
 const APP: f32 = 40.0;
 const ICON: f32 = 32.0;
-const MORE: f32 = 28.0;
-const CLOCK: f32 = 72.0;
 /// Spodok ikon.
 const FLOOR: f32 = 38.0;
 /// Ako ďaleko od myši siaha zväčšenie.
 const REACH: f32 = 90.0;
 /// Koľko pixelov skrytého docku ostane pri okraji, aby ho myš vedela vytiahnuť.
 const STRIP: i32 = 2;
-/// Okienko so skrytými ikonami.
-const CELL: f32 = 40.0;
-const COLS: usize = 5;
-
 /// Náhľady okien: jedno políčko, obrázok v ňom a koľko radov sa najviac ukáže.
 const TILE: (f32, f32) = (212.0, 156.0);
 const SHOT: (f32, f32) = (196.0, 112.0);
@@ -386,9 +385,6 @@ impl Drop for Shot {
 
 pub struct Bar {
     main: Pane,
-    /// Skryté ikony, okno existuje iba kým je otvorené.
-    fly: Option<Pane>,
-    open: bool,
     peek: Option<Peek>,
     /// Appka, ktorej náhľad má byť vidno, keď dobehne časovač.
     goal: Option<PathBuf>,
@@ -396,7 +392,6 @@ pub struct Bar {
     big: Option<isize>,
     /// Ľavý horný roh docku na obrazovke a okienka voči nemu, v pixeloch.
     at: (i32, i32),
-    fly_at: (f32, f32),
     /// Zväčšenie ikon 0..1 a miesto myši, okolo ktorého rastú.
     mag: Spring,
     mag_x: f32,
@@ -439,13 +434,10 @@ impl Bar {
             let _ = RegisterShellHookWindow(view);
             Ok(Self {
                 main,
-                fly: None,
-                open: false,
                 peek: None,
                 goal: None,
                 big: None,
                 at: (0, 0),
-                fly_at: (0.0, 0.0),
                 mag: Spring::new(0.0, 0.22, 1.0),
                 mag_x: 0.0,
                 out: Spring::new(1.0, 0.3, 1.0),
@@ -473,7 +465,7 @@ impl Bar {
     }
 
     pub fn owns(&self, hwnd: HWND) -> bool {
-        self.main.hwnd == hwnd || self.fly.as_ref().is_some_and(|f| f.hwnd == hwnd) || self.in_peek(hwnd)
+        self.main.hwnd == hwnd || self.in_peek(hwnd)
     }
 
     fn in_peek(&self, hwnd: HWND) -> bool {
@@ -487,7 +479,7 @@ impl Bar {
     /// Bez animácií vo Windows sa ikony nezväčšujú a skrytý dock sa ukáže naraz.
     pub fn step(&mut self, dt: f32, still: bool) {
         let was = (self.mag.x, self.out.x);
-        self.out.target = (!self.look.hide || self.open || self.peek.is_some() || self.ui.mouse.is_some()) as u8 as f32;
+        self.out.target = (!self.look.hide || self.peek.is_some() || self.ui.mouse.is_some()) as u8 as f32;
         if still {
             self.mag.snap(0.0);
             self.out.snap(self.out.target);
@@ -501,24 +493,6 @@ impl Bar {
     /// Miesto okolo docku, do ktorého sa zväčšené ikony roztiahnu: po bokoch a hore.
     fn spare(&self) -> (f32, f32) {
         spare(self.look.zoom)
-    }
-
-    /// Okienko so skrytými ikonami. Dock je kvôli nemu aktívne okno, klik inam ho tak zavrie.
-    fn set_open(&mut self, on: bool) {
-        (self.open, self.dirty) = (on, true);
-        let h = if on { self.main.hwnd } else { HWND(self.front as _) };
-        unsafe { _ = SetForegroundWindow(h) };
-    }
-
-    /// Aktívne je už iné okno.
-    pub fn deactivated(&mut self) {
-        (self.open, self.dirty) = (false, true);
-    }
-
-    pub fn escape(&mut self) {
-        if self.open {
-            self.set_open(false);
-        }
     }
 
     /// Prieskumník sa reštartoval a ukázal svoj panel.
@@ -540,7 +514,6 @@ impl Bar {
     pub fn new_graphics(&mut self, g: &Gfx) -> Result<()> {
         self.pics.clear();
         self.icon_pics.clear();
-        self.fly = None;
         self.end_peek();
         self.main.surf.detach();
         self.main.surf = Surface::new(g, self.main.hwnd, 8, 8)?;
@@ -618,7 +591,6 @@ impl Bar {
                 self.icon_pics.push((px.clone(), b));
             }
         }
-        self.open &= !self.icons.is_empty();
         self.dirty = true;
     }
 
@@ -629,7 +601,7 @@ impl Bar {
         let at = match &self.peek {
             _ if hwnd == self.main.hwnd => (0.0, 0.0),
             Some(p) if p.pane.hwnd == hwnd => p.at,
-            _ => self.fly_at,
+            _ => (0.0, 0.0),
         };
         (m.0 + at.0, m.1 + at.1)
     }
@@ -689,6 +661,32 @@ impl Bar {
         }
     }
 
+    // --- Služby Windows v ostrove ---
+
+    /// Ikony pri hodinách: obrázok a popis, v poradí pre `tray_click`.
+    pub fn tray(&self) -> Vec<(Option<ID2D1Bitmap1>, &str)> {
+        let pic = |i: &tray::Icon| {
+            let px = i.px.as_ref()?;
+            self.icon_pics.iter().find(|x| Arc::ptr_eq(&x.0, px)).map(|x| x.1.clone())
+        };
+        self.icons.iter().map(|i| (pic(i), i.tip.as_str())).collect()
+    }
+
+    pub fn tray_count(&self) -> usize {
+        self.icons.len()
+    }
+
+    pub fn tray_click(&self, n: usize, msgs: &[u32]) {
+        if let Some(i) = self.icons.get(n) {
+            i.click(msgs);
+        }
+    }
+
+    /// Appky, ktoré sa prihlásili, kým bol prvý Prieskumník, sa prihlásia znova.
+    pub fn ask_tray(&self) {
+        self.tray.ask();
+    }
+
     // --- Náhľady okien ---
 
     /// Dobehol časovač: ukáže náhľady appky pod myšou, alebo ich zavrie.
@@ -740,28 +738,21 @@ impl Bar {
         let text = match s {
             None => String::new(),
             Some(Slot::Start) => tr("Štart").into(),
-            Some(Slot::More) if self.open => tr("Skryť").into(),
-            Some(Slot::More) => tr("Zobraziť skryté ikony").into(),
-            Some(Slot::Quick) => tr("Rýchle nastavenia").into(),
-            Some(Slot::Clock) => tr("Kalendár a notifikácie").into(),
-            Some(Slot::Tray(i)) => self.icons.get(i).map(|i| i.tip.clone()).unwrap_or_default(),
             // Pri otvorenej appke popisok nahradia náhľady okien.
             Some(Slot::App(i)) => {
                 self.items.get(i).filter(|i| i.wins.is_empty()).map_or(String::new(), |i| i.name.clone())
             }
             Some(Slot::Win(_) | Slot::Shut(_)) => String::new(),
         };
-        let in_fly = matches!(s, Some(Slot::Tray(_)));
-        self.main.describe(&if in_fly { HSTRING::new() } else { HSTRING::from(&text) });
-        if let Some(f) = &self.fly {
-            f.describe(&if in_fly { HSTRING::from(&text) } else { HSTRING::new() });
-        }
+        self.main.describe(&HSTRING::from(&text));
     }
 
     /// Popisok patrí nad okno, inak by zakryl susedné ikony. Vráti, či ho treba nechať tam.
     pub fn place_tip(&self, n: &NMHDR) -> bool {
-        let pane = Some(&self.main).into_iter().chain(&self.fly).find(|p| p.tip == n.hwndFrom);
-        let Some(pane) = pane.filter(|_| n.code == TTN_SHOW) else { return false };
+        let pane = &self.main;
+        if pane.tip != n.hwndFrom || n.code != TTN_SHOW {
+            return false;
+        }
         let (mut t, mut w, mut p) = (RECT::default(), RECT::default(), POINT::default());
         unsafe {
             _ = GetWindowRect(pane.tip, &mut t);
@@ -774,20 +765,9 @@ impl Bar {
         }
     }
 
-    pub fn double_click(&self, hwnd: HWND, m: (f32, f32)) {
-        if let Some(Slot::Tray(i)) = self.under(self.local(hwnd, m))
-            && let Some(i) = self.icons.get(i)
-        {
-            i.click(&[WM_LBUTTONDBLCLK]);
-        }
-    }
-
     /// Klik. Ak má otvoriť ponuku, vráti jej položky.
     pub fn click(&mut self, hwnd: HWND, m: (f32, f32), left: bool) -> Menu {
         let slot = self.under(self.local(hwnd, m));
-        if self.open && matches!(slot, Some(Slot::Start | Slot::App(_) | Slot::Quick | Slot::Clock)) {
-            self.deactivated();
-        }
         if let Some(h) = self.window(slot) {
             if left && matches!(slot, Some(Slot::Shut(_))) {
                 self.set_big(None);
@@ -803,23 +783,11 @@ impl Bar {
             self.end_peek();
         }
         match (slot, left) {
-            (Some(Slot::More), _) => self.set_open(!self.open),
             (Some(Slot::Win(_) | Slot::Shut(_)), _) => {}
-            // Medzery medzi ikonami v okienku.
+            // Medzery medzi náhľadmi.
             (None, _) if hwnd != self.main.hwnd => {}
             (Some(Slot::Start), true) => press(&[VK_LWIN]),
             (Some(Slot::Start), false) => press(&[VK_LWIN, VK_X]),
-            (Some(Slot::Quick), _) => press(&[VK_LWIN, VK_A]),
-            (Some(Slot::Clock), _) => press(calendar_keys(windows_build())),
-            (Some(Slot::Tray(i)), _) => {
-                if let Some(i) = self.icons.get(i) {
-                    i.click(if left {
-                        &[WM_LBUTTONDOWN, WM_LBUTTONUP, NIN_SELECT]
-                    } else {
-                        &[WM_RBUTTONDOWN, WM_RBUTTONUP, WM_CONTEXTMENU]
-                    });
-                }
-            }
             (Some(Slot::App(i)), left) => {
                 let Some(i) = self.items.get(i) else { return Vec::new() };
                 match (left, &i.wins[..]) {
@@ -829,7 +797,10 @@ impl Bar {
                         self.goal = Some(i.path.clone());
                         unsafe { SetTimer(Some(self.view), T_PEEK, 1, None) };
                     }
-                    (false, _) => return app_menu(i),
+                    (false, _) => {
+                        let id = app_id_of(i, self.resolver.as_ref());
+                        return app_menu(i, id.map_or(Vec::new(), |id| recent(&id)), target(&i.path));
+                    }
                 }
             }
             (None, true) => {}
@@ -848,12 +819,10 @@ impl Bar {
 
     // --- Kreslenie ---
 
-    pub fn render(&mut self, g: &Gfx, th: &Theme, battery: Option<(u8, bool)>) -> Result<()> {
+    pub fn render(&mut self, g: &Gfx, th: &Theme) -> Result<()> {
         self.dirty = false;
-        let quick = if battery.is_some() { 84.0 } else { 40.0 };
-        let more = if self.icons.is_empty() { 0.0 } else { MORE };
-        // Odsadenie, Štart, appky, čiara, šípka, rýchle nastavenia, hodiny, odsadenie.
-        let rest = 2.0 * PAD + APP + 2.0 * PAD + more + quick + CLOCK;
+        // Odsadenie, Štart, appky, odsadenie.
+        let rest = 2.0 * PAD + APP;
         let (side, top) = self.spare();
         let room = (self.mon.right - self.mon.left) as f32 / self.k - 2.0 * side - rest;
         let cell = cell(room, self.items.len());
@@ -903,7 +872,6 @@ impl Bar {
             ui.hot(at, Action::Bar(s));
             at
         };
-        let glow = |r: Rect, hot: bool| p.fill(r, 9.0, fade(WHITE, if hot { 0.12 } else { 0.0 }));
 
         let r = icon(ui, APP, Slot::Start);
         let size = r.right - r.left;
@@ -929,41 +897,8 @@ impl Bar {
             }
         }
 
-        x.set(x.get() + 2.0 * PAD);
-        p.fill(rect(go(end + PAD) - 0.5, 12.0, 1.0, H - 24.0), 0.5, fade(WHITE, 0.22));
-
-        let mut arrow = 0.0;
-        if more > 0.0 {
-            let (r, hot) = spot(ui, more, Slot::More);
-            glow(r, hot || self.open);
-            arrow = (r.left + r.right) / 2.0;
-            let way = if self.open { icons::DOWN } else { icons::UP };
-            p.icon(way, arrow, H / 2.0, 15.0, 2.2, fade(WHITE, 0.9));
-        }
-
-        let (r, hot) = spot(ui, quick, Slot::Quick);
-        glow(r, hot);
-        p.icon(icons::SLIDERS, r.left + 20.0, H / 2.0, 19.0, 1.7, fade(WHITE, 0.9));
-        if let Some((percent, plugged)) = battery {
-            let c = if percent <= 15 && !plugged { crate::panels::RED } else { fade(WHITE, 0.9) };
-            if plugged {
-                p.icon(icons::BOLT, r.left + 41.0, H / 2.0, 13.0, 0.0, c);
-            }
-            let text = rect(r.left + 36.0, H / 2.0 - 10.0, 42.0, 20.0);
-            p.text(&format!("{percent} %"), text, Font::Regular, 12.5, Align::Right, c);
-        }
-
-        let (r, hot) = spot(ui, CLOCK, Slot::Clock);
-        glow(r, hot);
-        let t = unsafe { GetLocalTime() };
-        let line = |y: f32| rect(r.left, y, CLOCK, 17.0);
-        let clock = format!("{}:{:02}", t.wHour, t.wMinute);
-        p.text(&clock, line(7.0), Font::Semibold, 13.5, Align::Center, WHITE);
-        let date = format!("{}. {}. {}", t.wDay, t.wMonth, t.wYear);
-        p.text(&date, line(24.0), Font::Regular, 11.5, Align::Center, fade(WHITE, 0.7));
         // Kým sa ikony hýbu, čaká sa na obrazovku, inak by sa kreslilo bez prestávky.
         self.main.surf.end((big || self.out.moving()) as u32)?;
-        self.render_fly(g, th, self.at.0 + ((side + arrow) * k) as i32)?;
         self.render_peek(g, th)
     }
 
@@ -1027,43 +962,6 @@ impl Bar {
         unsafe { SetWindowPos(peek.pane.hwnd, Some(HWND_TOPMOST), x, y, pw, ph, show) }
     }
 
-    /// `cx` je stred šípky na obrazovke.
-    fn render_fly(&mut self, g: &Gfx, th: &Theme, cx: i32) -> Result<()> {
-        if !self.open {
-            self.fly = None;
-            return Ok(());
-        }
-        if self.fly.is_none() {
-            self.fly = Some(Pane::new(g)?);
-        }
-        let Self { fly: Some(fly), ui, icons, icon_pics, mon, k, at, fly_at, .. } = self else { return Ok(()) };
-        let (n, k) = (icons.len(), *k);
-        let (cols, rows) = (n.min(COLS), n.div_ceil(COLS));
-        let (w, h) = (cols as f32 * CELL + 2.0 * PAD, rows as f32 * CELL + 2.0 * PAD);
-        let (pw, ph) = ((w * k).ceil() as i32, (h * k).ceil() as i32);
-        let x = (cx - pw / 2).min(mon.right - pw).max(mon.left);
-        let y = mon.bottom - ((H + 6.0) * k) as i32 - ph;
-        *fly_at = ((x - at.0) as f32, (y - at.1) as f32);
-        ui.at = (fly_at.0, fly_at.1, k);
-        fly.surf.resize(pw as u32, ph as u32)?;
-        let p = fly.surf.begin(g);
-        p.place(0.0, 0.0, k);
-        // Pod okienkom sú okná appiek, viac priehľadnosti by ikony zneprehľadnilo.
-        glass(&p, rect(0.0, 0.0, w, h), 14.0, th, 0.98);
-        for (i, icon) in icons.iter().enumerate() {
-            let r = rect(PAD + (i % COLS) as f32 * CELL, PAD + (i / COLS) as f32 * CELL, CELL, CELL);
-            if ui.hot(r, Action::Bar(Slot::Tray(i))) {
-                p.fill(rect(r.left + 2.0, r.top + 2.0, CELL - 4.0, CELL - 4.0), 9.0, fade(WHITE, 0.12));
-            }
-            let pic = icon.px.as_ref().and_then(|px| icon_pics.iter().find(|x| Arc::ptr_eq(&x.0, px)));
-            if let Some((_, b)) = pic {
-                p.small_image(b, rect(r.left + 11.0, r.top + 11.0, 18.0, 18.0));
-            }
-        }
-        fly.surf.end(0)?;
-        let show = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-        unsafe { SetWindowPos(fly.hwnd, Some(HWND_TOPMOST), x, y, pw, ph, show) }
-    }
 }
 
 impl Drop for Bar {
@@ -1136,20 +1034,80 @@ fn cell(room: f32, n: usize) -> f32 {
     (room / n.max(1) as f32).clamp(20.0, APP)
 }
 
-fn app_menu(i: &Item) -> Menu {
-    let mut m: Menu = i.wins.iter().map(|h| (Pick::Show(*h), title(*h))).collect();
-    if !m.is_empty() {
+/// Appky z ponuky Štart majú ID v ceste, ostatným ho povie okno.
+fn app_id_of(i: &Item, r: Option<&IApplicationResolver>) -> Option<String> {
+    let listed = i.path.to_str().and_then(|p| p.strip_prefix("shell:AppsFolder\\")).map(String::from);
+    listed.or_else(|| app_id(r?, HWND(*i.wins.first()? as _)))
+}
+
+/// Nedávne súbory appky, tie isté, čo ukazuje panel Windows.
+fn recent(id: &str) -> Vec<PathBuf> {
+    let read = || -> Result<Vec<PathBuf>> {
+        unsafe {
+            let list: IApplicationDocumentLists = CoCreateInstance(&ApplicationDocumentLists, None, CLSCTX_INPROC_SERVER)?;
+            list.SetAppID(&HSTRING::from(id))?;
+            let all: IObjectArray = list.GetList(ADLT_RECENT, RECENT)?;
+            Ok((0..all.GetCount()?.min(RECENT))
+                .filter_map(|n| {
+                    let name = all.GetAt::<IShellItem>(n).ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+                    let path = name.to_string().ok();
+                    CoTaskMemFree(Some(name.0 as *const c_void));
+                    path.map(PathBuf::from)
+                })
+                .collect())
+        }
+    };
+    read().unwrap_or_default()
+}
+
+/// Súbor, ktorý appka spúšťa. Appky zo Storu ho nemajú.
+fn target(p: &Path) -> Option<PathBuf> {
+    // PKEY_Link_TargetParsingPath
+    const TARGET: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
+    if p.is_file() {
+        return Some(p.into());
+    }
+    unsafe {
+        let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(p), None).ok()?;
+        let s = item.GetString(&TARGET).ok()?;
+        let path = s.to_string().ok().map(PathBuf::from);
+        CoTaskMemFree(Some(s.0 as *const c_void));
+        path.filter(|p| p.is_file())
+    }
+}
+
+/// Ako vo Windows: nedávne, appka, pripnutie a zatvorenie.
+fn app_menu(i: &Item, recent: Vec<PathBuf>, file: Option<PathBuf>) -> Menu {
+    let mut m = Menu::new();
+    // Jedno okno otvorí aj klik na ikonu.
+    if i.wins.len() > 1 {
+        m.extend(i.wins.iter().map(|h| (Pick::Show(*h), title(*h))));
         m.push((Pick::Line, String::new()));
     }
-    m.push((Pick::Launch(i.path.clone()), if m.is_empty() { i.name.clone() } else { tf("Spustiť {}", &[&i.name]) }));
+    if !recent.is_empty() {
+        m.push((Pick::Head, tr("Nedávne").into()));
+        for p in recent {
+            let name = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().chars().take(60).collect();
+            m.push((Pick::Open(p), name));
+        }
+        m.push((Pick::Line, String::new()));
+    }
+    m.push((Pick::Launch(i.path.clone()), i.name.clone()));
+    if let Some(file) = file {
+        m.push((Pick::Admin(i.path.clone()), tr("Spustiť ako správca").into()));
+        m.push((Pick::Reveal(file), tr("Otvoriť umiestnenie súboru").into()));
+    }
     let t = if i.pinned { tr("Odobrať z docku") } else { tr("Pridať na dock") };
     m.push((Pick::Pin(i.path.clone(), !i.pinned), t.into()));
     if !i.wins.is_empty() {
         let t = if i.wins.len() == 1 { tr("Zavrieť okno") } else { tr("Zavrieť všetky okná") };
+        m.push((Pick::Line, String::new()));
         m.push((Pick::Close(i.wins.clone()), t.into()));
     }
     m
 }
+
+const RECENT: u32 = 8;
 
 // --- Popisky ---
 
@@ -1199,6 +1157,20 @@ fn tooltip(hwnd: HWND, inst: HINSTANCE) -> HWND {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Skutočné nedávne súbory a cesty appiek z tohto PC.
+    #[test]
+    #[ignore]
+    fn pc_dock_menu_reads_windows() {
+        unsafe { _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        for a in crate::apps::start_menu().expect("ponuka Štart") {
+            let id = a.path.to_str().and_then(|p| p.strip_prefix("shell:AppsFolder\\"));
+            let (n, file) = (id.map_or(0, |id| recent(id).len()), target(&a.path));
+            if n > 0 || a.name.contains("Code") {
+                println!("{}: {n} nedávnych, {file:?}", a.name);
+            }
+        }
+    }
 
     #[test]
     fn calendar_by_windows_version() {
@@ -1309,8 +1281,6 @@ mod tests {
             let paths: Vec<_> = files.iter().map(|f| PathBuf::from(r"C:\Windows").join(f)).collect();
             let pic = |f: &PathBuf| p.bitmap(apps::ICON, apps::ICON, &apps::icon(f).ok()?).ok();
             let pics: HashMap<_, _> = paths.iter().map(|f| (f.clone(), pic(f))).collect();
-            let px = Arc::new((apps::ICON, apps::ICON, apps::icon(&paths[1]).unwrap()));
-            let icon_pics = vec![(px.clone(), p.bitmap(px.0, px.1, &px.2).unwrap())];
             let items = paths.iter().enumerate().map(|(i, f)| Item {
                 path: f.clone(),
                 name: "Appka".into(),
@@ -1321,13 +1291,10 @@ mod tests {
             // Pustenie by ukázalo panel Windows, preto sa zahodí bez upratania.
             let mut b = std::mem::ManuallyDrop::new(Bar {
                 main,
-                fly: None,
-                open: false,
                 peek: None,
                 goal: None,
                 big: None,
                 at: (0, 0),
-                fly_at: (0.0, 0.0),
                 mag: Spring::new(0.0, 0.22, 1.0),
                 mag_x: 0.0,
                 out: Spring::new(1.0, 0.3, 1.0),
@@ -1342,8 +1309,8 @@ mod tests {
                 hook: HWINEVENTHOOK::default(),
                 resolver: None,
                 tray: Tray::default(),
-                icons: vec![tray::sample(px); 13],
-                icon_pics,
+                icons: Vec::new(),
+                icon_pics: Vec::new(),
                 items: items.collect(),
                 front: 1,
                 flash: vec![3],
@@ -1356,19 +1323,17 @@ mod tests {
             let mut own = settings::Settings::default();
             (own.look.on, own.look.colors[0], own.look.colors[2]) = (true, [0.1, 0.05, 0.95], [0.6, 0.5, 0.15]);
             (own.look.edge, own.look.round) = (3.0, 0.5);
-            for (name, open, mag, look, th) in [
-                ("pokoj", false, 0.0, plain, THEMES[0]),
-                ("mys", false, 1.0, plain, THEMES[0]),
-                ("ikony", true, 0.0, plain, THEMES[0]),
-                ("velky", false, 1.0, large, THEMES[0]),
-                ("farby", true, 0.0, plain, own.theme()),
+            for (name, mag, look, th) in [
+                ("pokoj", 0.0, plain, THEMES[0]),
+                ("mys", 1.0, plain, THEMES[0]),
+                ("velky", 1.0, large, THEMES[0]),
+                ("farby", 0.0, plain, own.theme()),
             ] {
-                b.open = open;
                 (b.look, b.k) = (look, k * look.size);
                 let (k, (side, _)) = (b.k, b.spare());
                 b.mag.snap(mag);
                 b.mag_x = PAD + APP * 2.5;
-                b.render(&g, &th, Some((99, false))).unwrap();
+                b.render(&g, &th).unwrap();
                 b.show(true);
                 std::thread::sleep(std::time::Duration::from_millis(250));
                 // Miesto nad dockom chytá myš, iba kým sú ikony zväčšené.
@@ -1381,12 +1346,12 @@ mod tests {
                 shoot(&wic, name, r);
             }
             // Náhľady skutočných okien nad prvou appkou.
-            (b.look, b.k, b.open) = (plain, k, false);
+            (b.look, b.k) = (plain, k);
             b.items[0].wins = windows().into_iter().map(|h| h.0 as isize).collect();
             (b.goal, b.view) = (Some(b.items[0].path.clone()), b.main.hwnd);
             b.mag.snap(0.0);
             b.peek(&g).unwrap();
-            b.render(&g, &THEMES[0], None).unwrap();
+            b.render(&g, &THEMES[0]).unwrap();
             let peek = b.peek.as_ref().unwrap();
             println!(
                 "okná: {}, náhľady: {:?}",
@@ -1425,7 +1390,7 @@ mod tests {
             // Skrytému docku ostane iba prúžok pri okraji.
             b.mag.snap(0.0);
             b.out.snap(0.0);
-            b.render(&g, &THEMES[0], None).unwrap();
+            b.render(&g, &THEMES[0]).unwrap();
             let x = mon.right / 2;
             assert_eq!(WindowFromPoint(POINT { x, y: mon.bottom - 1 }), b.main.hwnd);
             assert_ne!(WindowFromPoint(POINT { x, y: mon.bottom - 6 }), b.main.hwnd);
@@ -1434,12 +1399,11 @@ mod tests {
                 let dock = b.main.hwnd;
                 b.hover(dock, m);
                 (0..200).for_each(|_| b.step(0.01, false));
-                b.render(&g, &THEMES[0], None).unwrap();
+                b.render(&g, &THEMES[0]).unwrap();
                 (b.out.x, b.mag.x)
             };
             let edge = (settle(None), settle(Some((200.0, 1e3))), settle(None));
             assert_eq!(edge, ((0.0, 0.0), (1.0, 1.0), (0.0, 0.0)));
-            b.fly = None;
             b.show(false);
         }
     }
