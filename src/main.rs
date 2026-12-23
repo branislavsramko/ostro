@@ -3,23 +3,30 @@
 mod agents;
 mod anim;
 mod apps;
+mod archive;
+mod browse;
 mod card;
 mod clips;
 mod controls;
 mod day;
 mod drawer;
 mod files;
+mod find;
+mod ftp;
 mod game;
 mod gfx;
 mod glass;
 mod hook;
 mod icons;
 mod install;
+mod jobs;
 mod json;
 mod lan;
 mod lang;
 mod links;
 mod lyrics;
+mod manager;
+mod manager_ui;
 mod media;
 mod mic;
 mod net;
@@ -30,12 +37,20 @@ mod panels;
 mod phone;
 mod picture;
 mod plan;
+mod preview;
 mod qr;
+mod remote;
+mod rename;
 mod server;
 mod settings;
 mod settings_ui;
+mod sftp;
+mod shell;
+mod sums;
+mod takeover;
 mod taskbar;
 mod theme;
+mod tls;
 mod tray;
 mod volume;
 mod wallpaper;
@@ -78,7 +93,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, OleInitialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
@@ -128,6 +143,8 @@ const T_OBS: usize = 14;
 const T_AGENTS: usize = 15;
 const T_GAME: usize = 16;
 const T_PANEL: usize = 17;
+// 18 a 19 má panel úloh.
+const T_WORK: usize = 20;
 // 18 a 19 sú `taskbar::T_PEEK` a `T_BIG`.
 
 /// Kto práve klikal inam, nesmie omylom potvrdiť otázku, ktorá sa mu pod myšou objavila.
@@ -291,6 +308,8 @@ struct App {
     deck_told: String,
 
     agents: Jobs,
+    /// Čo práve robí správca súborov.
+    work: Option<manager::Doing>,
     links: Vec<links::Status>,
     /// Otázka agenta na karte a odkedy ju vidno.
     shown: (u64, Instant),
@@ -310,6 +329,10 @@ struct App {
 }
 
 fn main() -> Result<()> {
+    if let Some(pipe) = std::env::var_os(remote::ASKPASS) {
+        remote::helper(&pipe);
+        return Ok(());
+    }
     lang::load();
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--agent") {
@@ -345,6 +368,12 @@ fn main() -> Result<()> {
         return Ok(());
     }
     unsafe { _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    if arg("--subory") {
+        let path = std::env::args().skip_while(|a| a != "--subory").nth(1);
+        // Z `"C:\"` príde koreň disku s úvodzovkou namiesto lomky.
+        manager::serve(path.map(|p| p.strip_suffix('"').map(|d| format!("{d}\\")).unwrap_or(p)));
+        return Ok(());
+    }
     if arg("--straz") {
         taskbar::guard();
         return Ok(());
@@ -431,7 +460,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     if msg == MSG_DRAG {
         // Mimo `with`: ťahanie trvá až do pustenia a appka medzitým musí vybavovať správy.
         let files = with(|a| a.drag_files()).unwrap_or_default();
-        if let Err(e) = files::drag(hwnd, &files) {
+        if let Err(e) = files::drag(hwnd, &files, DROPEFFECT_COPY | DROPEFFECT_LINK) {
             eprintln!("ťahanie: {e:?}");
         }
         with(|a| a.drag_done());
@@ -466,8 +495,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
 }
 
 fn tray_menu(hwnd: HWND) {
-    let [a, b] = [tr("Nastavenia"), tr("Ukončiť Ostro")].map(windows::core::HSTRING::from);
-    match popup(hwnd, &[(1, PCWSTR(a.as_ptr())), (0, PCWSTR::null()), (2, PCWSTR(b.as_ptr()))]) {
+    let [f, a, b] = [tr("Súbory"), tr("Nastavenia"), tr("Ukončiť Ostro")].map(windows::core::HSTRING::from);
+    let items = [(3, PCWSTR(f.as_ptr())), (1, PCWSTR(a.as_ptr())), (0, PCWSTR::null()), (2, PCWSTR(b.as_ptr()))];
+    match popup(hwnd, &items) {
+        3 => _ = with(|a| a.act(Action::Manager)),
         1 => unsafe { _ = PostMessageW(Some(hwnd), MSG_SETTINGS, WPARAM(0), LPARAM(0)) },
         2 => unsafe { PostQuitMessage(0) },
         _ => {}
@@ -715,6 +746,7 @@ impl App {
                 share: None,
                 deck_told: String::new(),
                 agents: Jobs::default(),
+                work: None,
                 links: Vec::new(),
                 shown: (0, Instant::now()),
                 strip: None,
@@ -743,6 +775,7 @@ impl App {
         self.start_mic();
         // Nie W: Ctrl+Alt+W na slovenskej klávesnici píše znak |.
         self.web_key = self.shortcut(2, b'T');
+        self.shortcut(3, b'O');
         self.watch_notes();
         self.watch_obs();
         self.read_links();
@@ -1197,7 +1230,8 @@ impl App {
     /// Zavretý ostrov ukazuje niečo iné než hudbu alebo hodiny.
     fn special(&self) -> bool {
         let rings = self.reminders.ringing(plan::now()).next().is_some();
-        let busy = self.call.is_some() || self.notice || self.run.is_some() || self.agents.waits();
+        let busy =
+            self.call.is_some() || self.notice || self.run.is_some() || self.agents.waits() || self.work.is_some();
         busy || rings || self.obs.seconds().is_some()
     }
 
@@ -1407,6 +1441,41 @@ impl App {
             _ => {}
         }
         Some(if matches!(tell, Tell::Ask(_)) { hook::WAIT } else { hook::TAKEN })
+    }
+
+    /// Správca súborov hlási priebeh alebo posiela súbory na policu.
+    fn manager_news(&mut self, lp: LPARAM) -> Option<isize> {
+        let d = unsafe { (lp.0 as *const COPYDATASTRUCT).as_ref()? };
+        if !matches!(d.dwData, manager::PROGRESS | manager::SHELF) || d.cbData > 1 << 20 {
+            return None;
+        }
+        let b = match d.cbData {
+            0 => &[][..],
+            _ if d.lpData.is_null() => return None,
+            n => unsafe { std::slice::from_raw_parts(d.lpData as *const u8, n as usize) },
+        };
+        let text = String::from_utf8_lossy(b);
+        if d.dwData == manager::PROGRESS {
+            self.file_work(manager::Doing::parse(&text));
+        } else {
+            let files: Vec<PathBuf> = text.lines().map(PathBuf::from).filter(|p| p.has_root()).collect();
+            if files.is_empty() || !self.drag_enter() {
+                return None;
+            }
+            self.dropped(files);
+        }
+        Some(1)
+    }
+
+    fn file_work(&mut self, w: Option<manager::Doing>) {
+        match w {
+            Some(_) => self.timer(T_WORK, 5000),
+            None => self.stop(T_WORK),
+        }
+        if self.work != w {
+            self.work = w;
+            self.wake();
+        }
     }
 
     /// Časovač beží, iba kým niekto pracuje alebo čaká.
@@ -2104,6 +2173,7 @@ impl App {
                 let run = self.run.as_ref().filter(|_| recording.is_none());
                 let live = live.or_else(|| self.agents.live(agents::State::Waits));
                 let live = live.or_else(|| day::live(&self.reminders, run, now));
+                let live = live.or_else(|| self.work.as_ref().map(manager::Doing::pill));
                 let dot = recording.is_some() && live.is_some();
                 let live = live.or_else(|| recording.map(panels::recording));
                 // Prácu agenta hudba prekryje, čakanie na človeka nie.
@@ -2147,6 +2217,7 @@ impl App {
                     height: card_h,
                     leaving: self.leaving,
                     desk: Some(pages::Desk {
+                        accent: th.accent,
                         clips: &self.clips.items,
                         filter: self.filter,
                         shelf: &self.shelf.items,
@@ -2249,6 +2320,7 @@ impl App {
             section: win.section,
             part: win.part,
             autostart: settings::autostart(),
+            takes: [takeover::Take::Folders, takeover::Take::WinE].map(takeover::on),
             sample: win.sample.as_ref(),
             previews: &win.previews,
             k: win.k,
@@ -2277,6 +2349,11 @@ impl App {
                 }
                 if let Some(w) = &mut self.win {
                     w.section = i;
+                }
+            }
+            Action::Manager => {
+                if let Err(e) = manager::open("") {
+                    eprintln!("správca súborov: {e}");
                 }
             }
             Action::SetTheme(i) => {
@@ -2310,6 +2387,7 @@ impl App {
             Action::Shape(notch) => self.settings.notch = notch,
             Action::Motion(m) => self.settings.motion = [Motion::Fluid, Motion::Balanced, Motion::Saver][m as usize],
             Action::Autostart => settings::set_autostart(!settings::autostart()),
+            Action::Take(t) => takeover::set(t, !takeover::on(t)),
             Action::Edge(e) => self.settings.edge = e,
             Action::Lyrics => {
                 self.settings.lyrics = !self.settings.lyrics;
@@ -2597,7 +2675,7 @@ impl App {
                 self.settings.dock.dots = !self.settings.dock.dots;
                 self.place_bar();
             }
-            Action::DockSize | Action::DockZoom | Action::Bar(_) => {}
+            Action::DockSize | Action::DockZoom | Action::Bar(_) | Action::Files(_) => {}
             Action::WebBack | Action::WebReload | Action::WebPin | Action::WebBrowser => {}
         }
         if self.settings != old {
@@ -2758,6 +2836,7 @@ impl App {
     }
 
     fn save(&self) {
+        manager::dress(&self.settings);
         if let Err(e) = self.settings.save() {
             let text = windows::core::HSTRING::from(lang::tf("Nastavenia sa nepodarilo uložiť: {}", &[&e]));
             unsafe { MessageBoxW(None, &text, w!("Ostro"), MB_ICONWARNING) };
@@ -2943,7 +3022,7 @@ impl App {
                     b.collect(&self.g);
                 }
             }
-            WM_COPYDATA => return self.agent_news(wp, lp),
+            WM_COPYDATA => return self.agent_news(wp, lp).or_else(|| self.manager_news(lp)),
             WM_POWERBROADCAST => {
                 self.sys.read_battery();
                 self.redraw_desk();
@@ -2952,6 +3031,7 @@ impl App {
                 return Some(1);
             }
             WM_HOTKEY if wp.0 == 2 => self.toggle_web(),
+            WM_HOTKEY if wp.0 == 3 => self.act(Action::Manager),
             WM_HOTKEY => self.toggle_mic(),
             MSG_LAYOUT => self.layout(),
             WM_DISPLAYCHANGE | WM_DPICHANGED => unsafe {
@@ -3005,6 +3085,8 @@ impl App {
                 T_FOCUS => self.focus_tick(),
                 T_OBS => self.watch_obs(),
                 T_AGENTS => self.watch_agents(),
+                // Správca sa odmlčal, asi už nebeží.
+                T_WORK => self.file_work(None),
                 T_GAME => self.watch_game(),
                 taskbar::T_PEEK => {
                     if let Some(b) = &mut self.bar {
@@ -3342,6 +3424,7 @@ impl App {
         };
         if v != *now {
             *now = v;
+            manager::dress(&self.settings);
             match a {
                 Action::DockSize | Action::DockZoom => self.place_bar(),
                 Action::Size | Action::OpenSize => self.changed(false),

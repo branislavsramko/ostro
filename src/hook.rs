@@ -95,7 +95,7 @@ impl News {
 // --- Čo agent posiela ---
 
 /// Znaky, ktoré nevidno alebo otáčajú poradie písmen, by mohli zakryť, čo sa naozaj povoľuje.
-fn hidden(c: char) -> bool {
+pub fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}')
         || matches!(c as u32, 0x180b..=0x180f | 0x200b..=0x200f | 0x2028..=0x202e | 0x2060..=0x206f | 0xfe00..=0xfe0f | 0xfff0..=0xfffb | 0xe0000..=0xe0fff)

@@ -6,13 +6,17 @@ pripomienky, widgety, spúšťač appiek a ďalšie.
 Appka je po anglicky. Slovenčinu, češtinu, nemčinu, španielčinu alebo francúzštinu si vyberieš v nastaveniach
 (**Settings → General**, úplne dole).
 
-## Čo je nové vo verzii 1.1.0
+## Čo je nové vo verzii 1.2.0
 
-- Notch ukazuje batériu, na počítači bez batérie sa nezobrazí.
-- Stránky sa prepínajú potiahnutím dvoma prstami do strany a prechod cez hudbu už neseká.
-- Vlastné farby, okraj a zaoblenie, šesť jazykov.
-- Dock dole má náhľady okien, vlastné pripnuté appky a nastavenie veľkosti, zväčšenia a skrývania.
-- Nižšia spotreba pamäte.
+**Správca súborov** priamo v Ostre (ikona pri hodinách → Súbory):
+
+- Jeden alebo dva panely, karty, obľúbené, rýchly filter, hľadanie podľa názvu a obsahu, hromadné premenovanie.
+- Kopírovanie a presun s pauzou, mazanie do Koša, vrátenie späť.
+- Náhľad (F3) obrázkov, textu, kódu, PDF a videa. Archívy ZIP, 7z a RAR.
+- Porovnanie a synchronizácia priečinkov, duplicity, miesto na disku, kontrolné súčty.
+- Servery SFTP, FTP a FTPS. Zatiaľ skúšané iba proti miestnym skúšobným serverom.
+- V nastaveniach (**Files**) sa dá zapnúť otváranie priečinkov a Win+E v Ostre. Predvolene je to vypnuté a zatiaľ
+  to nie je vyskúšané skutočným dvojklikom. Pred zmazaním alebo presunutím Ostra voľby vypni.
 
 ## Inštalácia
 

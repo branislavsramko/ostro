@@ -17,7 +17,7 @@ use windows::Win32::System::Ole::*;
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
-use windows::core::{HSTRING, Ref, Result, implement};
+use windows::core::{GUID, HSTRING, Interface, Ref, Result, implement};
 
 // --- Polica ---
 
@@ -73,8 +73,7 @@ impl Shelf {
 /// Archivátory pri ťahaní rozbalia súbor do Temp a hneď po pustení ho zmažú, preto sa odtiaľ kopíruje.
 // shortcut: celé priečinky z Temp sa nekopírujú, doplniť, ak ich niekto bude ťahať z archívu.
 fn keep(p: PathBuf) -> PathBuf {
-    let real = |p: &Path| p.canonicalize().unwrap_or(p.into());
-    if !p.is_file() || !real(&p).starts_with(real(&std::env::temp_dir())) {
+    if !p.is_file() || !is_temp(&p) {
         return p;
     }
     let to = store().join(now().to_string());
@@ -88,6 +87,11 @@ fn keep(p: PathBuf) -> PathBuf {
         eprintln!("kópia na policu: {e}");
         p.clone()
     })
+}
+
+pub fn is_temp(p: &Path) -> bool {
+    let real = |p: &Path| p.canonicalize().unwrap_or(p.into());
+    real(p).starts_with(real(&std::env::temp_dir()))
 }
 
 /// Maže iba vlastnú kópiu. Súborov používateľa sa polica nikdy nedotkne.
@@ -253,7 +257,7 @@ impl IDropTarget_Impl for Target_Impl {
         _: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
-        let files = data.as_ref().is_some_and(|d| unsafe { d.QueryGetData(&HDROP_FORMAT) } == S_OK);
+        let files = has_files(data.as_ref());
         self.ok.store(files && with(|a| a.drag_enter()).unwrap_or(false), Relaxed);
         answer(self.ok.load(Relaxed), effect);
         Ok(())
@@ -287,26 +291,31 @@ pub fn accept(hwnd: HWND) -> Result<()> {
     unsafe { RegisterDragDrop(hwnd, &t) }
 }
 
-/// Súbory v podobe, akú pri ťahaní ponúka Prieskumník.
-fn package(files: &[PathBuf]) -> Result<IDataObject> {
+/// Súbory tak, ako ich ponúka Prieskumník: na ťahanie alebo ponuku na pravý klik.
+pub fn handler<T: Interface>(files: &[PathBuf], kind: &GUID) -> Result<T> {
     unsafe {
         let mut ids = Vec::new();
         for f in files {
             let mut id = std::ptr::null_mut();
             // Súbor mohol medzitým zmiznúť, ostatné sa dajú ťahať ďalej.
+            let Ok(f) = crate::shell::exact(f) else { continue };
             if SHParseDisplayName(&HSTRING::from(f.as_path()), None, &mut id, 0, None).is_ok() {
                 ids.push(id.cast_const());
             }
         }
         // SHCreateDataObject by neponúkol zoznam ciest, ktorý väčšina appiek čaká.
-        let data = SHCreateShellItemArrayFromIDLists(&ids).and_then(|a| a.BindToHandler(None, &BHID_DataObject));
+        let data = SHCreateShellItemArrayFromIDLists(&ids).and_then(|a| a.BindToHandler(None, kind));
         ids.iter().for_each(|id| ILFree(Some(*id)));
         data
     }
 }
 
+pub fn has_files(d: Option<&IDataObject>) -> bool {
+    d.is_some_and(|d| unsafe { d.QueryGetData(&HDROP_FORMAT) } == S_OK)
+}
+
 /// Zoznam súborov z ťahaného obsahu.
-fn unpack(d: &IDataObject) -> Result<Vec<PathBuf>> {
+pub fn unpack(d: &IDataObject) -> Result<Vec<PathBuf>> {
     unsafe {
         let mut m = d.GetData(&HDROP_FORMAT)?;
         let files = paths(HDROP(m.u.hGlobal.0));
@@ -316,11 +325,11 @@ fn unpack(d: &IDataObject) -> Result<Vec<PathBuf>> {
 }
 
 /// Ťahanie von. Vráti sa až po pustení, dovtedy správy vybavuje Windows.
-pub fn drag(hwnd: HWND, files: &[PathBuf]) -> Result<()> {
+pub fn drag(hwnd: HWND, files: &[PathBuf], how: DROPEFFECT) -> Result<()> {
     if files.is_empty() {
         return Ok(());
     }
-    unsafe { SHDoDragDrop(Some(hwnd), &package(files)?, None, DROPEFFECT_COPY | DROPEFFECT_LINK)? };
+    unsafe { SHDoDragDrop(Some(hwnd), &handler::<IDataObject>(files, &BHID_DataObject)?, None, how)? };
     Ok(())
 }
 
@@ -344,7 +353,7 @@ mod tests {
         // Z rôznych priečinkov, tretí neexistuje.
         let win = PathBuf::from(std::env::var("windir").unwrap());
         let files = [win.join("explorer.exe"), win.join("System32"), win.join("nie je.txt")];
-        let got = unpack(&package(&files).unwrap()).unwrap();
+        let got = unpack(&handler(&files, &BHID_DataObject).unwrap()).unwrap();
         // Windows vráti skutočnú veľkosť písmen v ceste.
         assert!(
             got.len() == 2 && got.iter().zip(&files).all(|(a, b)| a.as_os_str().eq_ignore_ascii_case(b)),

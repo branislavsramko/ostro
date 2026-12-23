@@ -319,7 +319,7 @@ fn show(hwnd: HWND, mon: HMONITOR, r: RECT, what: &OsStr, on_battery: bool) -> R
     let (d3d, ctx) = device()?;
     let screen = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
     let scene = KINDS[1..VIDEO].iter().find(|k| what == k.0).map(|k| Scene::new(&d3d, k.0)).transpose()?;
-    let video = if scene.is_none() { Some(Video::open(&d3d, what)?) } else { None };
+    let video = if scene.is_none() { Some(Video::open(&d3d, what, None)?) } else { None };
     let (size, crop) = match &video {
         // Mäkkým scénam stačí polovičné rozlíšenie, grafika tak má štvrtinu práce.
         None => ((screen.0.div_ceil(2), screen.1.div_ceil(2)), MFVideoNormalizedRect::default()),
@@ -507,23 +507,33 @@ impl Scene {
 }
 
 #[implement(IMFMediaEngineNotify)]
-struct Events(Sender<MF_MEDIA_ENGINE_EVENT>);
+struct Events(Sender<MF_MEDIA_ENGINE_EVENT>, Option<(isize, u32)>);
 
 impl IMFMediaEngineNotify_Impl for Events_Impl {
     fn EventNotify(&self, event: u32, _: usize, _: u32) -> Result<()> {
         let _ = self.0.send(MF_MEDIA_ENGINE_EVENT(event as i32));
+        if let Some((hwnd, message)) = self.1 {
+            unsafe { _ = PostMessageW(Some(HWND(hwnd as _)), message, WPARAM(0), LPARAM(0)) };
+        }
         Ok(())
     }
 }
 
-struct Video {
-    engine: IMFMediaEngine,
+pub struct Video {
+    pub engine: IMFMediaEngine,
     events: Receiver<MF_MEDIA_ENGINE_EVENT>,
-    size: (u32, u32),
+    pub size: (u32, u32),
+}
+
+impl Drop for Video {
+    fn drop(&mut self) {
+        unsafe { _ = self.engine.Shutdown() };
+    }
 }
 
 impl Video {
-    fn open(d: &ID3D11Device, path: &OsStr) -> Result<Self> {
+    /// Tapeta je bez zvuku a opakuje sa. S `wake` je to náhľad: hrá raz, aj so zvukom, a okno dostane správu o každej zmene.
+    pub fn open(d: &ID3D11Device, path: &OsStr, wake: Option<(isize, u32)>) -> Result<Self> {
         unsafe {
             let dll = w!("mfplat.dll");
             let start: unsafe extern "system" fn(u32, u32) -> HRESULT = load(dll, s!("MFStartup"))?;
@@ -538,16 +548,19 @@ impl Video {
             let (m, a) = (m.unwrap(), a.unwrap());
             m.ResetDevice(d, token)?;
             let (tx, events) = channel();
-            let notify: IMFMediaEngineNotify = Events(tx).into();
+            let notify: IMFMediaEngineNotify = Events(tx, wake).into();
             a.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &notify)?;
             a.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, &m)?;
             a.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32)?;
             let make: IMFMediaEngineClassFactory =
                 CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER)?;
-            let engine = make.CreateInstance(MF_MEDIA_ENGINE_FORCEMUTE.0 as u32, &a)?;
-            engine.SetLoop(true)?;
+            let engine =
+                make.CreateInstance(if wake.is_none() { MF_MEDIA_ENGINE_FORCEMUTE.0 as u32 } else { 0 }, &a)?;
+            engine.SetLoop(wake.is_none())?;
             engine.SetSource(&BSTR::from(path.to_string_lossy().as_ref()))?;
-            engine.Play()?;
+            if wake.is_none() {
+                engine.Play()?;
+            }
             let mut v = Self { engine, events, size: (0, 0) };
             let bad = || Error::new(E_FAIL, tr("Video sa nedá prehrať, súbor chýba alebo má nepodporovaný formát."));
             loop {
@@ -565,7 +578,7 @@ impl Video {
     }
 
     /// Je pripravená nová snímka?
-    fn next_frame(&self) -> Result<bool> {
+    pub fn next_frame(&self) -> Result<bool> {
         if self.events.try_iter().any(|e| e == MF_MEDIA_ENGINE_EVENT_ERROR) {
             return Err(Error::new(E_FAIL, tr("Prehrávanie videa zlyhalo.")));
         }

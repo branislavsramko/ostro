@@ -1,0 +1,214 @@
+//! Správca súborov namiesto Prieskumníka: priečinky a Win+E. Iba register tohto používateľa, vypnutím sa všetko vráti.
+use crate::lang::tr;
+use windows::Win32::System::Registry::*;
+use windows::core::{HSTRING, PCWSTR, Result};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Take {
+    Folders,
+    WinE,
+}
+
+const CLASSES: &str = "Software\\Classes";
+/// Okno, ktoré Windows otvára na Win+E.
+const WIN_E: &str = "CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}";
+/// Skutočné priečinky a disky. Triedu `Folder` nie, patrí k nej aj Kôš a Ovládací panel.
+const FOLDERS: [&str; 2] = ["Directory", "Drive"];
+const VERB: &str = "Ostro";
+/// Sem sa odloží, čo na mieste bolo pred Ostrom.
+const BEFORE: &str = "OstroPredtym";
+const ARG: &str = " --subory";
+
+pub fn on(what: Take) -> bool {
+    on_at(CLASSES, what)
+}
+
+pub fn set(what: Take, on: bool) {
+    let exe = std::env::current_exe().unwrap_or_default();
+    if let Err(e) = set_at(CLASSES, what, &exe.display().to_string(), on) {
+        eprintln!("register: {e}");
+    }
+}
+
+fn on_at(root: &str, what: Take) -> bool {
+    match what {
+        Take::Folders => {
+            FOLDERS.iter().any(|c| read(&format!("{root}\\{c}\\shell"), "").as_deref() == Some(VERB))
+        }
+        Take::WinE => read(&win_e(root), "").is_some_and(|c| ours(&c)),
+    }
+}
+
+fn win_e(root: &str) -> String {
+    format!("{root}\\{WIN_E}\\shell\\opennewwindow\\command")
+}
+
+fn ours(command: &str) -> bool {
+    command.ends_with(ARG)
+}
+
+fn set_at(root: &str, what: Take, exe: &str, on: bool) -> Result<()> {
+    match what {
+        Take::Folders => {
+            for class in FOLDERS {
+                let shell = format!("{root}\\{class}\\shell");
+                let verb = format!("{shell}\\{VERB}");
+                let now = read(&shell, "");
+                let taken = now.as_deref() == Some(VERB);
+                if on {
+                    if let Some(before) = now.filter(|_| !taken) {
+                        write(&verb, BEFORE, &before)?;
+                    }
+                    write(&verb, "", tr("Otvoriť v Ostre"))?;
+                    write(&format!("{verb}\\command"), "", &format!("\"{exe}\"{ARG} \"%1\""))?;
+                    write(&shell, "", VERB)?;
+                } else {
+                    // Ak si priečinky medzitým vzala iná appka, ostanú jej.
+                    if taken {
+                        match read(&verb, BEFORE) {
+                            Some(before) => write(&shell, "", &before)?,
+                            None => erase(&shell, ""),
+                        }
+                    }
+                    unsafe { _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(&verb)) };
+                    drop_empty(&shell);
+                    drop_empty(&format!("{root}\\{class}"));
+                }
+            }
+        }
+        Take::WinE => {
+            let key = win_e(root);
+            let now = read(&key, "");
+            let mine = now.as_deref().is_some_and(ours);
+            if on {
+                if let Some(before) = now.filter(|_| !mine) {
+                    write(&key, BEFORE, &before)?;
+                }
+                write(&key, "", &format!("\"{exe}\"{ARG}"))?;
+                // Prázdna hodnota zakryje tú od Windows, inak by príkaz nebral.
+                // shortcut: cudziu neprázdnu hodnotu neodkladáme, doplniť, ak sa taká appka objaví.
+                write(&key, "DelegateExecute", "")?;
+            } else if mine {
+                if let Some(before) = read(&key, BEFORE) {
+                    write(&key, "", &before)?;
+                    erase(&key, BEFORE);
+                } else {
+                    erase(&key, "");
+                    erase(&key, "DelegateExecute");
+                    // Aj prázdny kľúč by prekryl ten od Windows a Win+E by prestalo fungovať.
+                    let mut k = key.as_str();
+                    while k.len() > root.len() + "\\CLSID".len() {
+                        drop_empty(k);
+                        k = &k[..k.rfind('\\').unwrap_or(0)];
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read(key: &str, name: &str) -> Option<String> {
+    let (key, name) = (HSTRING::from(key), HSTRING::from(name));
+    let mut buf = [0u16; 2048];
+    let mut size = size_of_val(&buf) as u32;
+    let into = Some(buf.as_mut_ptr().cast());
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, &key, &name, RRF_RT_REG_SZ, None, into, Some(&mut size)) }.ok().ok()?;
+    Some(String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)]))
+}
+
+fn write(key: &str, name: &str, value: &str) -> Result<()> {
+    let (key, name, v) = (HSTRING::from(key), HSTRING::from(name), HSTRING::from(value));
+    let size = (v.len() as u32 + 1) * 2;
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, &name, REG_SZ.0, Some(v.as_ptr().cast()), size) }.ok()
+}
+
+fn erase(key: &str, name: &str) {
+    unsafe { _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name)) };
+}
+
+/// Zmaže kľúč, iba ak v ňom nič nie je.
+fn drop_empty(key: &str) {
+    let key = HSTRING::from(key);
+    unsafe {
+        let mut h = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, &key, None, KEY_READ, &mut h).is_err() {
+            return;
+        }
+        let (mut keys, mut values) = (0, 0);
+        let r = RegQueryInfoKeyW(
+            h,
+            None,
+            None,
+            None,
+            Some(&mut keys),
+            None,
+            None,
+            Some(&mut values),
+            None,
+            None,
+            None,
+            None,
+        );
+        let _ = RegCloseKey(h);
+        if r.is_ok() && keys == 0 && values == 0 {
+            let _ = RegDeleteKeyW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn exists(key: &str) -> bool {
+        let mut h = HKEY::default();
+        let found = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(key), None, KEY_READ, &mut h) }.is_ok();
+        if found {
+            unsafe { _ = RegCloseKey(h) };
+        }
+        found
+    }
+
+    /// Na skúšobnom mieste registra, skutočného Prieskumníka sa nedotkne.
+    #[test]
+    fn taking_over_and_giving_back() {
+        let top = format!("Software\\OstroTest-{}", std::process::id());
+        let root = format!("{top}\\Classes");
+        let exe = "C:\\Môj priečinok\\ostro.exe";
+        let dir = format!("{root}\\Directory\\shell");
+        let both = [Take::Folders, Take::WinE];
+
+        // Na prázdnom mieste po vypnutí nič neostane.
+        for what in both {
+            assert!(!on_at(&root, what));
+            set_at(&root, what, exe, true).unwrap();
+            assert!(on_at(&root, what));
+        }
+        assert_eq!(read(&win_e(&root), "").unwrap(), format!("\"{exe}\" --subory"));
+        assert_eq!(read(&win_e(&root), "DelegateExecute").unwrap(), "");
+        assert_eq!(read(&format!("{dir}\\Ostro\\command"), "").unwrap(), format!("\"{exe}\" --subory \"%1\""));
+        for what in both {
+            set_at(&root, what, exe, false).unwrap();
+            assert!(!on_at(&root, what));
+        }
+        assert!(!exists(&format!("{root}\\{WIN_E}")), "prázdny kľúč by rozbil Win+E");
+        assert!(!exists(&format!("{root}\\Directory")) && !exists(&format!("{root}\\Drive")));
+
+        // Čo tu mala iná appka, sa vráti aj po dvoch zapnutiach.
+        write(&dir, "", "iny").unwrap();
+        write(&win_e(&root), "", "iny.exe").unwrap();
+        for what in both {
+            set_at(&root, what, exe, true).unwrap();
+            set_at(&root, what, exe, true).unwrap();
+            set_at(&root, what, exe, false).unwrap();
+        }
+        assert_eq!(read(&dir, "").unwrap(), "iny");
+        assert_eq!(read(&win_e(&root), "").unwrap(), "iny.exe");
+        // Vypnutie bez zapnutia cudzie nezmaže.
+        set_at(&root, Take::WinE, exe, false).unwrap();
+        assert_eq!(read(&win_e(&root), "").unwrap(), "iny.exe");
+
+        unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(&top)) }.ok().unwrap();
+    }
+}

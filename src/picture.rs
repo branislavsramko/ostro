@@ -2,9 +2,10 @@
 use std::path::Path;
 use windows::Win32::Foundation::{E_INVALIDARG, GENERIC_READ, GENERIC_WRITE};
 use windows::Win32::Graphics::Imaging::*;
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::*;
 use windows::Win32::UI::WindowsAndMessaging::HICON;
-use windows::core::{GUID, HSTRING, Result};
+use windows::core::{GUID, HSTRING, Result, w};
 
 pub fn factory() -> Result<IWICImagingFactory> {
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
@@ -80,6 +81,65 @@ pub fn cover(wic: &IWICImagingFactory, src: &IWICBitmapFrameDecode, w: u32, h: u
         let (x, y) = ((bw - w) as i32 / 2, (bh - h) as i32 / 2);
         clip.Initialize(&scaled, &WICRect { X: x, Y: y, Width: w as i32, Height: h as i32 })?;
         pixels(wic, &clip.into(), &GUID_WICPixelFormat32bppPBGRA, w as usize * 4, h as usize)
+    }
+}
+
+/// Ako fotku otočiť, aby stála tak, ako bola odfotená (EXIF).
+fn turn(src: &IWICBitmapFrameDecode) -> WICBitmapTransformOptions {
+    let read = || unsafe {
+        let mut v = PROPVARIANT::default();
+        src.GetMetadataQueryReader()?.GetMetadataByName(w!("System.Photo.Orientation"), &mut v)?;
+        u16::try_from(&v)
+    };
+    let (r90, r270, flip) = (WICBitmapTransformRotate90, WICBitmapTransformRotate270, WICBitmapTransformFlipHorizontal);
+    // Najprv sa preklopí, potom otočí.
+    match read().unwrap_or(1) {
+        2 => flip,
+        3 => WICBitmapTransformRotate180,
+        4 => WICBitmapTransformFlipVertical,
+        5 => WICBitmapTransformOptions(r270.0 | flip.0),
+        6 => r90,
+        7 => WICBitmapTransformOptions(r90.0 | flip.0),
+        8 => r270,
+        _ => WICBitmapTransformRotate0,
+    }
+}
+
+/// Šírka, výška a pixely BGRA.
+pub type Pixels = (u32, u32, Vec<u8>);
+
+/// Celý obrázok na prezeranie, správne otočený. Vráti jeho rozmery a pixely BGRA, veľký je zmenšený.
+// shortcut: nad 16 miliónov pixelov sa priblížením už ďalšie podrobnosti neukážu, potom čítať iba viditeľný výrez.
+pub fn upright(wic: &IWICImagingFactory, src: &IWICBitmapFrameDecode) -> Result<((u32, u32), Pixels)> {
+    const PIXELS: f64 = 16e6;
+    /// Väčšiu stranu bitmapy grafika neprijme.
+    const SIDE: f64 = 16384.0;
+    let (w, h) = size(src, MAX_SIDE)?;
+    let k = (PIXELS / (w as f64 * h as f64)).sqrt().min(SIDE / w.max(h) as f64).min(1.0);
+    let small = |v: u32| ((v as f64 * k) as u32).max(1);
+    let (sw, sh) = (small(w), small(h));
+    let format = &GUID_WICPixelFormat32bppPBGRA;
+    unsafe {
+        let px = if k < 1.0 {
+            let scaled = wic.CreateBitmapScaler()?;
+            scaled.Initialize(src, sw, sh, WICBitmapInterpolationModeFant)?;
+            pixels(wic, &scaled.into(), format, sw as usize * 4, sh as usize)?
+        } else {
+            pixels(wic, &src.clone().into(), format, sw as usize * 4, sh as usize)?
+        };
+        let turn = turn(src);
+        if turn == WICBitmapTransformRotate0 {
+            return Ok(((w, h), (sw, sh, px)));
+        }
+        let b = wic.CreateBitmapFromMemory(sw, sh, format, sw * 4, &px)?;
+        let r = wic.CreateBitmapFlipRotator()?;
+        r.Initialize(&b, turn)?;
+        let (mut rw, mut rh) = (0, 0);
+        r.GetSize(&mut rw, &mut rh)?;
+        let px = pixels(wic, &r.into(), format, rw as usize * 4, rh as usize)?;
+        // Na bok otočená fotka má šírku a výšku vymenené.
+        let real = if turn.0 & 1 != 0 { (h, w) } else { (w, h) };
+        Ok((real, (rw, rh, px)))
     }
 }
 
@@ -163,6 +223,31 @@ mod tests {
         let back = to_dib(&wic, &from_file(&wic, &file).unwrap()).unwrap();
         std::fs::remove_file(file).unwrap();
         assert_eq!(back[40..], [0, 0, 255, 0, 255, 0, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0]);
+    }
+
+    /// Dva pixely vedľa seba, čierny a biely, uložené v TIFF s otočením `turn`.
+    fn tiff(turn: u32) -> Vec<u8> {
+        let tags =
+            [(256, 2), (257, 1), (258, 8), (259, 1), (262, 1), (273, 134), (274, turn), (277, 1), (278, 1), (279, 2)];
+        let mut b = b"II*\0\x08\0\0\0\x0a\0".to_vec();
+        for (tag, v) in tags {
+            b.extend([(tag as u16).to_le_bytes(), 3u16.to_le_bytes()].concat());
+            b.extend([1, v].map(u32::to_le_bytes).concat());
+        }
+        b.extend([0, 0, 0, 0, 0, 255]);
+        b
+    }
+
+    #[test]
+    fn photos_stand_upright() {
+        unsafe { _ = CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let wic = factory().unwrap();
+        let wide = [(1, [0, 255]), (2, [255, 0]), (3, [255, 0]), (4, [0, 255])].map(|t| (t.0, (2, 1), t.1));
+        let tall = [(5, [0, 255]), (6, [0, 255]), (7, [255, 0]), (8, [255, 0])].map(|t| (t.0, (1, 2), t.1));
+        for (turn, size, want) in wide.into_iter().chain(tall) {
+            let (real, (w, h, px)) = from_bytes(&wic, &tiff(turn), |f| upright(&wic, f)).unwrap();
+            assert_eq!((real, (w, h), [px[0], px[4]]), (size, size, want), "{turn}");
+        }
     }
 
     #[test]

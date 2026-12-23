@@ -6,6 +6,7 @@ use crate::icons;
 use crate::lang::{self, LANGS, tf, tr};
 use crate::links::{self, AGENTS, Status};
 use crate::phone;
+use crate::takeover::Take;
 use crate::settings::{ALPHA, DOCK_SIZE, DOCK_ZOOM, EDGE, Edge, Motion, PARTS, PROGRESS, ROUND, SIZE, Settings};
 use crate::theme::*;
 use crate::wallpaper::{KINDS, VIDEO};
@@ -22,6 +23,8 @@ pub struct State<'a> {
     /// Farba, ktorá sa práve upravuje, poradie v `PARTS`.
     pub part: usize,
     pub autostart: bool,
+    /// Priečinky a Win+E v správcovi súborov.
+    pub takes: [bool; 2],
     pub sample: Option<&'a Track>,
     pub k: f32,
     /// Ukážky vstavaných tapiet.
@@ -46,6 +49,7 @@ pub fn draw(p: &Painter, ui: &mut Ui, s: &State) {
         (icons::DOCK, tr("Dock")),
         (icons::PHONE, tr("Mobil")),
         (icons::BOT, tr("Agenti")),
+        (icons::FOLDER, tr("Súbory")),
         (icons::INFO, tr("O appke")),
     ]
     .into_iter()
@@ -87,6 +91,7 @@ pub fn draw(p: &Painter, ui: &mut Ui, s: &State) {
         4 => dock(p, ui, s),
         5 => mobile(p, ui, s),
         AGENTS_AT => agents(p, ui, s),
+        7 => files(p, ui, s),
         _ => about(p),
     }
 }
@@ -365,6 +370,19 @@ fn dock(p: &Painter, ui: &mut Ui, s: &State) {
     p.fill(rect(X, 340.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
     row(p, 356.0, tr("Bodky pod otvorenými appkami"), tr("Appku, ktorá ťa volá, označí oranžová aj bez nich."));
     switch(p, ui, 362.0, d.dots, Action::DockDots);
+}
+
+fn files(p: &Painter, ui: &mut Ui, s: &State) {
+    heading(p, tr("Súbory"), 20.0);
+    row(p, 76.0, tr("Priečinky otvárať v Ostre"), tr("Dvojklik na priečinok alebo disk otvorí správcu súborov."));
+    switch(p, ui, 82.0, s.takes[0], Action::Take(Take::Folders));
+    p.fill(rect(X, 130.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+    row(p, 146.0, tr("Win+E otvorí Ostro"), tr("Správca súborov namiesto Prieskumníka."));
+    switch(p, ui, 152.0, s.takes[1], Action::Take(Take::WinE));
+    p.fill(rect(X, 200.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+    let more = tr("Prieskumník ostáva v PC a po vypnutí je všetko ako predtým. „Zobraziť v priečinku“ z iných appiek, \
+                   Kôš a Ovládací panel ostávajú v ňom.");
+    p.text(more, rect(X, 216.0, CW, 60.0), Font::Regular, 12.5, Align::Left, fade(WHITE, 0.55));
 }
 
 fn mobile(p: &Painter, ui: &mut Ui, s: &State) {

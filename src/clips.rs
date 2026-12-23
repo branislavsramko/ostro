@@ -12,6 +12,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
+use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
 use windows::Win32::UI::Shell::{DROPFILES, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
@@ -474,22 +475,55 @@ fn put(f: u32, data: &[u8]) -> Result<()> {
     }
 }
 
+pub fn copy_text(hwnd: HWND, s: &str) -> Result<()> {
+    write(hwnd, &Data::Text(s.into()))
+}
+
+/// Podľa tohto Prieskumník aj ostatní vedia, či sa súbory po vložení majú presunúť.
+fn effect() -> u32 {
+    format(w!("Preferred DropEffect"))
+}
+
+pub fn copy_files(hwnd: HWND, files: &[PathBuf], cut: bool) -> Result<()> {
+    let how = if cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY | DROPEFFECT_LINK };
+    store(hwnd, &[(CF_HDROP, hdrop(files)), (effect(), how.0.to_le_bytes().into())])
+}
+
+/// Súbory v schránke a či sa majú presunúť.
+pub fn files(hwnd: HWND) -> Option<(Vec<PathBuf>, bool)> {
+    let _open = Opened::new(hwnd).ok()?;
+    let f = paths(HDROP(unsafe { GetClipboardData(CF_HDROP) }.ok()?.0));
+    let how = bytes(effect(), 64).and_then(|b| Some(u32::from_le_bytes(*b.first_chunk()?)));
+    Some((f, how.is_some_and(|h| h & DROPEFFECT_MOVE.0 != 0)))
+}
+
+pub fn clear(hwnd: HWND) {
+    if let Ok(_open) = Opened::new(hwnd) {
+        unsafe { _ = EmptyClipboard() };
+    }
+}
+
+fn hdrop(f: &[PathBuf]) -> Vec<u8> {
+    let head = DROPFILES { pFiles: size_of::<DROPFILES>() as u32, fWide: true.into(), ..Default::default() };
+    let head = unsafe { std::slice::from_raw_parts((&raw const head).cast::<u8>(), size_of::<DROPFILES>()) };
+    let names = f.iter().flat_map(|p| p.as_os_str().encode_wide().chain([0])).chain([0]);
+    head.iter().copied().chain(names.flat_map(u16::to_le_bytes)).collect()
+}
+
 fn write(hwnd: HWND, d: &Data) -> Result<()> {
-    let wide = |s: &mut dyn Iterator<Item = u16>| s.flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
     let list: Vec<(u32, Vec<u8>)> = match d {
-        Data::Text(s) => vec![(CF_UNICODETEXT, wide(&mut s.encode_utf16().chain([0])))],
-        Data::Files(f) => {
-            let head = DROPFILES { pFiles: size_of::<DROPFILES>() as u32, fWide: true.into(), ..Default::default() };
-            let head = unsafe { std::slice::from_raw_parts((&raw const head).cast::<u8>(), size_of::<DROPFILES>()) };
-            let names = wide(&mut f.iter().flat_map(|p| p.as_os_str().encode_wide().chain([0])).chain([0]));
-            vec![(CF_HDROP, [head, &names].concat())]
-        }
+        Data::Text(s) => vec![(CF_UNICODETEXT, s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect())],
+        Data::Files(f) => vec![(CF_HDROP, hdrop(f))],
         Data::Image(p) => {
             let wic = picture::factory()?;
             let dib = picture::to_dib(&wic, &picture::from_file(&wic, p)?)?;
             vec![(format(w!("PNG")), std::fs::read(p)?), (CF_DIB, dib)]
         }
     };
+    store(hwnd, &list)
+}
+
+fn store(hwnd: HWND, list: &[(u32, Vec<u8>)]) -> Result<()> {
     let _open = Opened::new(hwnd)?;
     unsafe { EmptyClipboard()? };
     list.iter().try_for_each(|(f, b)| put(*f, b))
@@ -586,6 +620,14 @@ mod tests {
             let files = vec![PathBuf::from("C:\\á\\b.txt"), PathBuf::from("D:\\c")];
             write(a, &Data::Files(files.clone())).unwrap();
             assert!(matches!(read(b, &d).unwrap().data, Data::Files(f) if f == files));
+            // Bez údaja o presune sa súbory iba kopírujú.
+            assert_eq!(super::files(b), Some((files.clone(), false)));
+            for cut in [true, false] {
+                copy_files(a, &files, cut).unwrap();
+                assert_eq!(super::files(b), Some((files.clone(), cut)));
+            }
+            clear(b);
+            assert_eq!(super::files(a), None);
 
             let mut dib = Vec::new();
             for v in [40u32, 3, 2, 1 | 24 << 16, 0, 24, 0, 0, 0, 0] {

@@ -35,6 +35,8 @@ pub struct Desk<'a> {
     pub agents: agents::Page<'a>,
     /// Kým sa polica posiela do mobilu.
     pub send: Option<phone::View>,
+    /// Farba témy.
+    pub accent: Color,
     /// Koľko sekúnd nahráva OBS.
     pub recording: Option<f32>,
 }
@@ -241,6 +243,7 @@ pub fn shelf(p: &Painter, ui: &mut Ui, d: &Desk) {
     }
     x -= p.width(tr("Do mobilu"), Font::Semibold, 14.0) + 24.0;
     pill(p, ui, x, tr("Do mobilu"), false, Action::Send);
+    files_pill(p, ui, x - 6.0);
     for (i, path) in d.shelf.iter().enumerate() {
         let x = X + ITEM * i as f32 - d.scroll;
         if x < -ITEM || x > W {
@@ -261,6 +264,12 @@ pub fn shelf(p: &Painter, ui: &mut Ui, d: &Desk) {
         }
     }
     arrows(p, ui, d, 138.0);
+}
+
+/// Tlačidlo, ktoré otvorí správcu súborov. Končí na `right`.
+pub fn files_pill(p: &Painter, ui: &mut Ui, right: f32) {
+    let text = tr("Súbory");
+    pill(p, ui, right - p.width(text, Font::Semibold, 14.0) - 24.0, text, false, Action::Manager);
 }
 
 /// Polica počas posielania do mobilu.

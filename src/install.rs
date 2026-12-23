@@ -1,6 +1,7 @@
 //! Inštalácia pre jedného používateľa, bez práv správcu a bez ďalších programov. Inštalátor je ten istý súbor
 //! s názvom `Ostro-instalator.exe`.
 use crate::lang::{tf, tr};
+use crate::takeover::{self, Take};
 use crate::{lan, links, settings};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -69,14 +70,21 @@ fn put(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Ukončí bežiace Ostro. Staršie verzie na zavretie okna nereagujú, tie skončí Windows.
+/// Ukončí bežiace Ostro aj správcu súborov, oba držia ten istý program. Staršie verzie na zavretie okna nereagujú, tie skončí Windows.
 fn stop_running() {
+    for class in [w!("OstroView"), w!("OstroSubory")] {
+        stop(class);
+    }
+}
+
+fn stop(class: PCWSTR) {
     unsafe {
-        let Ok(h) = FindWindowW(w!("OstroView"), None) else { return };
+        let Ok(h) = FindWindowW(class, None) else { return };
         let mut pid = 0;
         GetWindowThreadProcessId(h, Some(&mut pid));
         let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) else { return };
         let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+        // shortcut: rozrobené kopírovanie správcu súborov sa po 4 s preruší (originály ostanú), čakať, ak to bude vadiť.
         if WaitForSingleObject(p, 4000) != WAIT_OBJECT_0 {
             let _ = TerminateProcess(p, 0);
             WaitForSingleObject(p, 2000);
@@ -93,6 +101,12 @@ pub fn register() {
     }
     if settings::autostart() {
         settings::set_autostart(true);
+    }
+    // Zapnuté voľby z inej kópie majú odteraz viesť na nainštalovanú.
+    for t in [Take::Folders, Take::WinE] {
+        if takeover::on(t) {
+            takeover::set(t, true);
+        }
     }
 }
 
@@ -145,6 +159,9 @@ pub fn uninstall() {
         links::set(i, false);
     }
     settings::set_autostart(false);
+    // Inak by priečinky a Win+E viedli na zmazaný súbor.
+    takeover::set(Take::Folders, false);
+    takeover::set(Take::WinE, false);
     lan::forget();
     unsafe { _ = RegDeleteTreeW(HKEY_CURRENT_USER, ENTRY) };
     let _ = fs::remove_file(shortcut());

@@ -56,6 +56,21 @@ pub const OPEN: &str = "M 13.6 4.4 L 19.6 4.4 L 19.6 10.4 M 19.6 4.4 L 11 13 M 1
 pub const PHONE: &str = "R 6.4 2.6 11.2 18.8 2.6 M 10.6 18 L 13.4 18";
 pub const BOT: &str = "R 4 8 16 11.6 3.6 M 12 8 L 12 5.2 O 12 4 1.2 M 9 12.6 L 9 15 M 15 12.6 L 15 15 M 1.6 12.4 L 1.6 15.4 M 22.4 12.4 L 22.4 15.4";
 pub const RECORD: &str = "O 12 12 8.4 O 12 12 3";
+pub const HOME: &str =
+    "M 3.6 11.4 L 12 4 L 20.4 11.4 M 6 9.6 L 6 19.6 L 18 19.6 L 18 9.6 M 10 19.4 L 10 14 L 14 14 L 14 19.4";
+pub const DOWNLOAD: &str = "M 12 3.6 L 12 14.6 M 7.4 10.4 L 12 15 L 16.6 10.4 M 4 19.6 L 20 19.6";
+pub const VIDEO: &str = "R 3 5 18 14 2.6 M 10 9 L 15 12 L 10 15 Z";
+pub const DRIVE: &str = "R 3 6 18 12 2.6 M 3.4 13 L 20.6 13 M 16.8 15.5 L 17 15.5";
+pub const STAR: &str =
+    "M 12 3.4 L 14.6 9 L 20.6 9.7 L 16.2 13.9 L 17.3 19.9 L 12 17 L 6.7 19.9 L 7.8 13.9 L 3.4 9.7 L 9.4 9 Z";
+pub const HISTORY: &str = "O 12 12 8.4 M 12 7.4 L 12 12.2 L 15.4 14";
+pub const SIDEBAR: &str = "R 3 4.4 18 15.2 2.8 M 9.4 4.6 L 9.4 19.4";
+pub const PANES: &str = "R 3 4.4 18 15.2 2.8 M 12 4.6 L 12 19.4";
+pub const EYE: &str = "M 2.6 12 C 6.6 4.6 17.4 4.6 21.4 12 C 17.4 19.4 6.6 19.4 2.6 12 Z O 12 12 2.8";
+pub const PLUS: &str = "M 12 5 L 12 19 M 5 12 L 19 12";
+pub const MINUS: &str = "M 5 12 L 19 12";
+pub const SQUARE: &str = "R 5.4 5.4 13.2 13.2 2";
+pub const SQUARES: &str = "R 4.4 8 11.6 11.6 2 M 8.6 5 L 17 5 C 18.4 5 19.4 6 19.4 7.4 L 19.4 15.6";
 // Plné tvary
 pub const SHEET: &str = "M 4 2 L 14 2 L 20 8 L 20 22 L 4 22 Z";
 pub const FOLD: &str = "M 14 2 L 14 8 L 20 8 Z";
@@ -134,7 +149,8 @@ mod tests {
             MUSIC, GLOBE, BELL, RELOAD, OPEN, RECORD, FOLDER, CLIPBOARD, GRID, SLIDERS, DOTS, HEADSET, GEAR, PALETTE,
             SPEAKER, INFO, PREV, NEXT, PLAY, PAUSE, HEART, PIN, TRASH, CLOSE, CHECK, LEFT, RIGHT, TEXT, LINK, IMAGE,
             PAGE, SHEET, FOLD, WIFI, BLUETOOTH, SUN, NIGHT, MOON, LEAF, GAUGE, BOLT, MIC, MIC_OFF, SEARCH, TARGET, CUP,
-            CLOUD, RAIN, SNOW, STORM, FOG, DESKTOP, PHONE, BOT, UP, DOWN,
+            CLOUD, RAIN, SNOW, STORM, FOG, DESKTOP, PHONE, BOT, UP, DOWN, HOME, DOWNLOAD, VIDEO, DRIVE, STAR, HISTORY,
+            SIDEBAR, PANES, EYE, PLUS, MINUS, SQUARE, SQUARES,
         ] {
             let segs = parse(p);
             assert!(matches!(segs[0], Seg::Move(..)));

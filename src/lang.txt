@@ -410,3 +410,294 @@ Zmazať sa nepodarilo, spravíš to ručne: | These could not be deleted, please
 Používateľ to zamietol. | The user denied it. | Uživatel to zamítl. | Der Benutzer hat es abgelehnt. | El usuario lo ha denegado. | L’utilisateur a refusé.
 Súbory do mobilu a PC Deck. Iba zariadenia v tej istej súkromnej sieti. | Files to your phone and PC Deck. Only devices on the same private network. | Soubory do mobilu a PC Deck. Jen zařízení ve stejné privátní síti. | Dateien aufs Handy und PC Deck. Nur Geräte im selben privaten Netzwerk. | Archivos al móvil y PC Deck. Solo dispositivos de la misma red privada. | Fichiers vers le mobile et PC Deck. Uniquement les appareils du même réseau privé.
 Ostro sa nepodarilo spustiť: {} | Ostro could not start: {} | Ostro se nepodařilo spustit: {} | Ostro konnte nicht gestartet werden: {} | No se pudo iniciar Ostro: {} | Impossible de démarrer Ostro : {}
+
+# Správca súborov
+Správcu súborov sa nepodarilo otvoriť: {} | The file manager could not be opened: {} | Správce souborů se nepodařilo otevřít: {} | Der Dateimanager konnte nicht geöffnet werden: {} | No se pudo abrir el gestor de archivos: {} | Impossible d’ouvrir le gestionnaire de fichiers : {}
+Tento priečinok už neexistuje | This folder no longer exists | Tato složka už neexistuje | Dieser Ordner existiert nicht mehr | Esta carpeta ya no existe | Ce dossier n’existe plus
+Do tohto priečinka nemáš prístup | You don’t have access to this folder | Do této složky nemáš přístup | Du hast keinen Zugriff auf diesen Ordner | No tienes acceso a esta carpeta | Vous n’avez pas accès à ce dossier
+Priečinok sa nedá otvoriť: {} | The folder can’t be opened: {} | Složku nelze otevřít: {} | Der Ordner lässt sich nicht öffnen: {} | No se puede abrir la carpeta: {} | Impossible d’ouvrir le dossier : {}
+Priečinok je prázdny | This folder is empty | Složka je prázdná | Dieser Ordner ist leer | La carpeta está vacía | Ce dossier est vide
+Priečinky: {} · Súbory: {} | Folders: {} · Files: {} | Složky: {} · Soubory: {} | Ordner: {} · Dateien: {} | Carpetas: {} · Archivos: {} | Dossiers : {} · Fichiers : {}
+Vybrané: {} | Selected: {} | Vybráno: {} | Ausgewählt: {} | Seleccionados: {} | Sélection : {}
+Voľné: {} | Free: {} | Volné: {} | Frei: {} | Libre: {} | Libre : {}
+Názov | Name | Název | Name | Nombre | Nom
+Typ | Type | Typ | Typ | Tipo | Type
+Zmenené | Modified | Změněno | Geändert | Modificado | Modifié
+Obľúbené | Favorites | Oblíbené | Favoriten | Favoritos | Favoris
+Disky | Drives | Disky | Laufwerke | Unidades | Disques
+Domov | Home | Domů | Persönlicher Ordner | Inicio | Accueil
+Stiahnuté | Downloads | Stažené | Downloads | Descargas | Téléchargements
+Dokumenty | Documents | Dokumenty | Dokumente | Documentos | Documents
+Videá | Videos | Videa | Videos | Vídeos | Vidéos
+Premenovať | Rename | Přejmenovat | Umbenennen | Renombrar | Renommer
+Upraviť | Edit | Upravit | Bearbeiten | Editar | Modifier
+Presunúť | Move | Přesunout | Verschieben | Mover | Déplacer
+Priečinok | Folder | Složka | Ordner | Carpeta | Dossier
+priečinok | folder | složka | Ordner | carpeta | dossier
+Zmazať | Delete | Smazat | Löschen | Eliminar | Supprimer
+Zrušiť | Cancel | Zrušit | Abbrechen | Cancelar | Annuler
+Vrátiť | Undo | Vrátit | Rückgängig | Deshacer | Annuler
+Vytvoriť | Create | Vytvořit | Erstellen | Crear | Créer
+Zastaviť | Stop | Zastavit | Stoppen | Detener | Arrêter
+Prepísať | Replace | Přepsat | Ersetzen | Reemplazar | Remplacer
+Iba novšie | Only if newer | Jen novější | Nur neuere | Solo si es más nuevo | Si plus récent
+Ponechať oba | Keep both | Ponechat oba | Beide behalten | Conservar ambos | Garder les deux
+Preskočiť | Skip | Přeskočit | Überspringen | Omitir | Ignorer
+Pre všetky ďalšie | For all the rest | Pro všechny další | Für alle weiteren | Para todos los demás | Pour tous les suivants
+Kopírujem | Copying | Kopíruji | Kopiere | Copiando | Copie de
+Presúvam | Moving | Přesouvám | Verschiebe | Moviendo | Déplacement de
+Mažem | Deleting | Mažu | Lösche | Eliminando | Suppression de
+Vraciam | Undoing | Vracím | Mache rückgängig | Deshaciendo | Annulation de
+zostáva {} s | {} s left | zbývá {} s | noch {} s | quedan {} s | reste {} s
+zostáva {} min | {} min left | zbývá {} min | noch {} min | quedan {} min | reste {} min
+zostáva {} h {} min | {} h {} min left | zbývá {} h {} min | noch {} h {} min | quedan {} h {} min | reste {} h {} min
+Zisťujem veľkosť… | Checking size… | Zjišťuji velikost… | Größe wird ermittelt… | Calculando el tamaño… | Calcul de la taille…
++{} čaká | +{} waiting | +{} čeká | +{} wartet | +{} en espera | +{} en attente
+Vrátené: {} | Undone: {} | Vráceno: {} | Rückgängig gemacht: {} | Deshecho: {} | Annulé : {}
+Skopírované: {} | Copied: {} | Zkopírováno: {} | Kopiert: {} | Copiado: {} | Copié : {}
+Presunuté: {} | Moved: {} | Přesunuto: {} | Verschoben: {} | Movido: {} | Déplacé : {}
+V Koši: {} | In the Recycle Bin: {} | V Koši: {} | Im Papierkorb: {} | En la papelera: {} | Dans la corbeille : {}
+Zmazané: {} | Deleted: {} | Smazáno: {} | Gelöscht: {} | Eliminado: {} | Supprimé : {}
+Preskočené: {} | Skipped: {} | Přeskočeno: {} | Übersprungen: {} | Omitido: {} | Ignoré : {}
+Zastavené | Stopped | Zastaveno | Gestoppt | Detenido | Arrêté
+V schránke: {} | On the clipboard: {} | Ve schránce: {} | In der Zwischenablage: {} | En el portapapeles: {} | Dans le presse-papiers : {}
+Na polici: {} | On the Shelf: {} | Na polici: {} | In der Ablage: {} | En el Estante: {} | Sur l’Étagère : {}
+Nie je čo vrátiť | Nothing to undo | Není co vrátit | Nichts rückgängig zu machen | Nada que deshacer | Rien à annuler
+Kopírovať do priečinka | Copy to folder | Kopírovat do složky | In Ordner kopieren | Copiar a la carpeta | Copier dans le dossier
+Presunúť do priečinka | Move to folder | Přesunout do složky | In Ordner verschieben | Mover a la carpeta | Déplacer dans le dossier
+Nový priečinok | New folder | Nová složka | Neuer Ordner | Nueva carpeta | Nouveau dossier
+Do Koša sa to nedá presunúť. | This can’t go to the Recycle Bin. | Do Koše to přesunout nelze. | Das lässt sich nicht in den Papierkorb verschieben. | No se puede enviar a la papelera. | Impossible à mettre à la corbeille.
+Zmazané natrvalo sa už nedá vrátiť. | This can’t be undone. | Trvale smazané už vrátit nejde. | Das lässt sich nicht rückgängig machen. | Esto no se puede deshacer. | C’est irréversible.
+Zmazať natrvalo | Delete permanently | Smazat trvale | Endgültig löschen | Eliminar para siempre | Supprimer définitivement
+Zmazať natrvalo? | Delete permanently? | Smazat trvale? | Endgültig löschen? | ¿Eliminar para siempre? | Supprimer définitivement ?
+Takáto cesta neexistuje | There is no such path | Taková cesta neexistuje | Diesen Pfad gibt es nicht | Esa ruta no existe | Ce chemin n’existe pas
+Taký názov už v cieli je | The destination already has this name | Takový název už v cíli je | Der Name ist am Ziel schon vergeben | Ese nombre ya existe en el destino | Ce nom existe déjà à destination
+Taký názov tu už je | This name is already used here | Takový název tu už je | Der Name ist hier schon vergeben | Ese nombre ya existe aquí | Ce nom existe déjà ici
+Nový: {} | New: {} | Nový: {} | Neu: {} | Nuevo: {} | Nouveau : {}
+Pôvodný: {} | Existing: {} | Původní: {} | Vorhanden: {} | Existente: {} | Existant : {}
+Toto sa nepodarilo | This didn’t work | Tohle se nepovedlo | Das hat nicht geklappt | Esto no ha funcionado | Cela n’a pas fonctionné
+Ostro ešte pracuje so súbormi | Ostro is still working with files | Ostro ještě pracuje se soubory | Ostro arbeitet noch mit Dateien | Ostro todavía está trabajando con archivos | Ostro travaille encore sur des fichiers
+Pridať na policu | Add to Shelf | Přidat na polici | Zur Ablage hinzufügen | Añadir al Estante | Ajouter à l’Étagère
+Názov sa končí bodkou alebo medzerou, Windows by vzal iný súbor | The name ends with a dot or a space, Windows would pick another file | Název končí tečkou nebo mezerou, Windows by vzal jiný soubor | Der Name endet mit Punkt oder Leerzeichen, Windows nähme eine andere Datei | El nombre termina en punto o espacio, Windows tomaría otro archivo | Le nom finit par un point ou une espace, Windows prendrait un autre fichier
+Názov nemôže byť prázdny | The name can’t be empty | Název nemůže být prázdný | Der Name darf nicht leer sein | El nombre no puede estar vacío | Le nom ne peut pas être vide
+Názov nesmie obsahovať tieto znaky: {} | A name can’t contain these characters: {} | Název nesmí obsahovat tyto znaky: {} | Der Name darf diese Zeichen nicht enthalten: {} | El nombre no puede contener estos caracteres: {} | Le nom ne peut pas contenir ces caractères : {}
+Tento názov si Windows necháva pre seba | Windows reserves this name | Tento název si Windows nechává pro sebe | Dieser Name ist für Windows reserviert | Windows reserva este nombre | Ce nom est réservé à Windows
+Súbor používa iná appka alebo sa nedá zmazať | Another app is using the file or it can’t be deleted | Soubor používá jiná aplikace nebo ho nelze smazat | Eine andere App nutzt die Datei oder sie lässt sich nicht löschen | Otra app está usando el archivo o no se puede eliminar | Une autre app utilise le fichier ou il ne peut pas être supprimé
+Kópia sa nezhoduje s originálom | The copy doesn’t match the original | Kopie se neshoduje s originálem | Die Kopie stimmt nicht mit dem Original überein | La copia no coincide con el original | La copie ne correspond pas à l’original
+Je to odkaz na iné miesto, ten sa kopírovať nedá | It’s a link to another place, which can’t be copied | Je to odkaz na jiné místo, ten kopírovat nejde | Das ist ein Link zu einem anderen Ort, der sich nicht kopieren lässt | Es un enlace a otro lugar y no se puede copiar | C’est un lien vers un autre emplacement, impossible à copier
+Priečinok sa nedá vložiť sám do seba | A folder can’t go inside itself | Složku nelze vložit samu do sebe | Ein Ordner passt nicht in sich selbst | Una carpeta no cabe dentro de sí misma | Un dossier ne peut pas aller dans lui-même
+
+# Správca súborov: hľadanie, filter, paleta a hromadné premenovanie
+Hľadať súbory | Search files | Hledat soubory | Dateien suchen | Buscar archivos | Rechercher des fichiers
+Hľadanie: {} | Search: {} | Hledání: {} | Suche: {} | Búsqueda: {} | Recherche : {}
+Názov, napríklad *.jpg;*.png alebo časť názvu | Name, for example *.jpg;*.png or part of a name | Název, například *.jpg;*.png nebo část názvu | Name, zum Beispiel *.jpg;*.png oder ein Teil davon | Nombre, por ejemplo *.jpg;*.png o parte del nombre | Nom, par exemple *.jpg;*.png ou une partie du nom
+Text v súbore | Text in the file | Text v souboru | Text in der Datei | Texto en el archivo | Texte dans le fichier
+Text je regulárny výraz | Text is a regular expression | Text je regulární výraz | Text ist ein regulärer Ausdruck | El texto es una expresión regular | Le texte est une expression régulière
+Rozlišovať veľké a malé písmená | Match case | Rozlišovat velká a malá písmena | Groß- und Kleinschreibung beachten | Distinguir mayúsculas y minúsculas | Respecter la casse
+Regulárny výraz nie je platný | The regular expression isn’t valid | Regulární výraz není platný | Der reguläre Ausdruck ist ungültig | La expresión regular no es válida | L’expression régulière n’est pas valide
+Hľadám, zatiaľ: {} | Searching, so far: {} | Hledám, zatím: {} | Suche läuft, bisher: {} | Buscando, por ahora: {} | Recherche en cours, trouvés : {}
+Nájdené: {} | Found: {} | Nalezeno: {} | Gefunden: {} | Encontrados: {} | Trouvés : {}
+Viac ako {} sa neukáže | Only the first {} are shown | Víc než {} se neukáže | Nur die ersten {} werden gezeigt | Solo se muestran los primeros {} | Seuls les {} premiers sont affichés
+Neprečítané: {} | Couldn’t read: {} | Nepřečteno: {} | Nicht gelesen: {} | Sin leer: {} | Non lus : {}
+Filtru nič nevyhovuje | Nothing matches the filter | Filtru nic nevyhovuje | Nichts passt zum Filter | Nada coincide con el filtro | Rien ne correspond au filtre
+Výsledky hľadania nie sú priečinok, najprv nejaký otvor | Search results aren’t a folder, open one first | Výsledky hledání nejsou složka, nejdřív nějakou otevři | Suchergebnisse sind kein Ordner, öffne zuerst einen | Los resultados no son una carpeta, abre una primero | Les résultats ne sont pas un dossier, ouvres-en un d’abord
+Hromadne premenovať | Rename in bulk | Hromadně přejmenovat | Mehrere umbenennen | Renombrar en lote | Renommer en lot
+{n} je poradové číslo, {nnn} číslo s nulami, $1 časť v zátvorke regulárneho výrazu | {n} is a counter, {nnn} a counter with zeros, $1 a group of the regular expression | {n} je pořadové číslo, {nnn} číslo s nulami, $1 část v závorce regulárního výrazu | {n} ist die laufende Nummer, {nnn} mit Nullen, $1 eine Gruppe des regulären Ausdrucks | {n} es el número de orden, {nnn} con ceros, $1 un grupo de la expresión regular | {n} est le numéro d’ordre, {nnn} avec des zéros, $1 un groupe de l’expression régulière
+Nájsť v názve, prázdne je celý názov | Find in the name, empty means the whole name | Najít v názvu, prázdné je celý název | Im Namen suchen, leer heißt der ganze Name | Buscar en el nombre, vacío es el nombre entero | Chercher dans le nom, vide = le nom entier
+Nahradiť za | Replace with | Nahradit za | Ersetzen durch | Reemplazar por | Remplacer par
+Regulárny výraz | Regular expression | Regulární výraz | Regulärer Ausdruck | Expresión regular | Expression régulière
+Aj príponu | Extension too | I příponu | Auch die Endung | También la extensión | L’extension aussi
+Zmení sa: {} | Will change: {} | Změní se: {} | Wird geändert: {} | Se cambiarán: {} | À modifier : {}
+Názvy, ktoré nejdú použiť: {} | Names that can’t be used: {} | Názvy, které nejdou použít: {} | Nicht verwendbare Namen: {} | Nombres que no se pueden usar: {} | Noms inutilisables : {}
+Premenúvam | Renaming | Přejmenovávám | Benenne um | Renombrando | Renommage de
+Premenované: {} | Renamed: {} | Přejmenováno: {} | Umbenannt: {} | Renombrados: {} | Renommés : {}
+Čo chceš spraviť? | What do you want to do? | Co chceš udělat? | Was möchtest du tun? | ¿Qué quieres hacer? | Que veux-tu faire ?
+Taký príkaz tu nie je | There is no such command | Takový příkaz tu není | Diesen Befehl gibt es nicht | No existe ese comando | Cette commande n’existe pas
+Filtrovať priečinok | Filter the folder | Filtrovat složku | Ordner filtern | Filtrar la carpeta | Filtrer le dossier
+Ukázať výsledok v jeho priečinku | Show the result in its folder | Ukázat výsledek v jeho složce | Ergebnis in seinem Ordner zeigen | Mostrar el resultado en su carpeta | Afficher le résultat dans son dossier
+Zmazať do Koša | Delete to the Recycle Bin | Smazat do Koše | In den Papierkorb löschen | Enviar a la papelera | Mettre à la corbeille
+Vrátiť poslednú zmenu | Undo the last change | Vrátit poslední změnu | Letzte Änderung rückgängig machen | Deshacer el último cambio | Annuler la dernière modification
+Kopírovať do schránky | Copy to the clipboard | Kopírovat do schránky | In die Zwischenablage kopieren | Copiar al portapapeles | Copier dans le presse-papiers
+Vystrihnúť do schránky | Cut to the clipboard | Vyjmout do schránky | In die Zwischenablage ausschneiden | Cortar al portapapeles | Couper vers le presse-papiers
+Vložiť zo schránky | Paste from the clipboard | Vložit ze schránky | Aus der Zwischenablage einfügen | Pegar del portapapeles | Coller depuis le presse-papiers
+Označiť všetko | Select all | Označit vše | Alles auswählen | Seleccionar todo | Tout sélectionner
+Otočiť výber | Invert the selection | Obrátit výběr | Auswahl umkehren | Invertir la selección | Inverser la sélection
+Nová karta | New tab | Nová karta | Neuer Tab | Nueva pestaña | Nouvel onglet
+Zavrieť kartu | Close the tab | Zavřít kartu | Tab schließen | Cerrar la pestaña | Fermer l’onglet
+Ďalšia karta | Next tab | Další karta | Nächster Tab | Pestaña siguiente | Onglet suivant
+Napísať cestu | Type a path | Napsat cestu | Pfad eingeben | Escribir una ruta | Saisir un chemin
+Nedávne priečinky | Recent folders | Nedávné složky | Letzte Ordner | Carpetas recientes | Dossiers récents
+Vybrať disk | Choose a drive | Vybrat disk | Laufwerk wählen | Elegir una unidad | Choisir un disque
+Pridať medzi obľúbené alebo odobrať | Add to or remove from favorites | Přidat do oblíbených nebo odebrat | Zu Favoriten hinzufügen oder entfernen | Añadir a favoritos o quitar | Ajouter aux favoris ou retirer
+Dopredu | Forward | Dopředu | Vorwärts | Adelante | Avancer
+O úroveň vyššie | Up one level | O úroveň výš | Eine Ebene höher | Subir un nivel | Remonter d’un niveau
+Obnoviť | Refresh | Obnovit | Aktualisieren | Actualizar | Actualiser
+Skryté súbory | Hidden files | Skryté soubory | Versteckte Dateien | Archivos ocultos | Fichiers cachés
+Bočný panel | Sidebar | Boční panel | Seitenleiste | Barra lateral | Barre latérale
+Dva panely | Two panes | Dva panely | Zwei Fensterbereiche | Dos paneles | Deux volets
+Vymeniť panely | Swap the panes | Prohodit panely | Bereiche tauschen | Intercambiar los paneles | Échanger les volets
+Druhý panel | The other pane | Druhý panel | Anderer Bereich | El otro panel | L’autre volet
+Otvoriť priečinok vo vedľajšom paneli | Open the folder in the other pane | Otevřít složku ve vedlejším panelu | Ordner im anderen Bereich öffnen | Abrir la carpeta en el otro panel | Ouvrir le dossier dans l’autre volet
+Zoradiť podľa názvu | Sort by name | Seřadit podle názvu | Nach Name sortieren | Ordenar por nombre | Trier par nom
+Zoradiť podľa typu | Sort by type | Seřadit podle typu | Nach Typ sortieren | Ordenar por tipo | Trier par type
+Zoradiť podľa času | Sort by time | Seřadit podle času | Nach Zeit sortieren | Ordenar por fecha | Trier par date
+Zoradiť podľa veľkosti | Sort by size | Seřadit podle velikosti | Nach Größe sortieren | Ordenar por tamaño | Trier par taille
+
+# Správca súborov: náhľad
+Náhľad | View | Náhled | Vorschau | Vista previa | Aperçu
+Náhľad súboru | Preview the file | Náhled souboru | Dateivorschau | Vista previa del archivo | Aperçu du fichier
+Náhľad je iba pre súbory | Only files can be previewed | Náhled je jen pro soubory | Eine Vorschau gibt es nur für Dateien | La vista previa es solo para archivos | L’aperçu est réservé aux fichiers
+Obrázok je poškodený, príliš veľký, alebo na jeho formát chýba doplnok Windows | The image is damaged, too large, or Windows is missing the extension for its format | Obrázek je poškozený, příliš velký, nebo na jeho formát chybí doplněk Windows | Das Bild ist beschädigt, zu groß, oder Windows fehlt die Erweiterung für sein Format | La imagen está dañada, es demasiado grande o a Windows le falta la extensión para su formato | L’image est endommagée, trop grande, ou il manque à Windows l’extension pour son format
+PDF je chránené heslom | The PDF is password protected | PDF je chráněné heslem | Die PDF-Datei ist passwortgeschützt | El PDF está protegido con contraseña | Le PDF est protégé par un mot de passe
+PDF je poškodené alebo sa nedá prečítať | The PDF is damaged or can’t be read | PDF je poškozené nebo se nedá přečíst | Die PDF-Datei ist beschädigt oder nicht lesbar | El PDF está dañado o no se puede leer | Le PDF est endommagé ou illisible
+Tento typ súboru sa tu nedá zobraziť | This type of file can’t be shown here | Tento typ souboru se tu nedá zobrazit | Dieser Dateityp kann hier nicht angezeigt werden | Este tipo de archivo no se puede mostrar aquí | Ce type de fichier ne peut pas être affiché ici
+Enter ho otvorí v appke, ktorá k nemu patrí | Enter opens it in its own app | Enter ho otevře v aplikaci, která k němu patří | Enter öffnet sie in der zugehörigen App | Intro lo abre en su aplicación | Entrée l’ouvre dans son application
+Strana {} z {} | Page {} of {} | Strana {} z {} | Seite {} von {} | Página {} de {} | Page {} sur {}
+Iba začiatok súboru | Only the start of the file | Jen začátek souboru | Nur der Anfang der Datei | Solo el principio del archivo | Seulement le début du fichier
+Riadky: {} | Lines: {} | Řádky: {} | Zeilen: {} | Líneas: {} | Lignes : {}
+
+# Správca súborov: archívy
+Rozbaliť | Extract | Rozbalit | Entpacken | Extraer | Extraire
+Zabaliť | Compress | Zabalit | Packen | Comprimir | Compresser
+Rozbaľujem | Extracting | Rozbaluji | Wird entpackt | Extrayendo | Extraction
+Balím | Compressing | Balím | Wird gepackt | Comprimiendo | Compression
+Rozbalené: {} | Extracted: {} | Rozbaleno: {} | Entpackt: {} | Extraídos: {} | Extraits : {}
+Zabalené: {} | Compressed: {} | Zabaleno: {} | Gepackt: {} | Comprimidos: {} | Compressés : {}
+Zabaliť do archívu | Compress to an archive | Zabalit do archivu | In ein Archiv packen | Comprimir en un archivo | Compresser dans une archive
+Rozbaliť archív | Extract the archive | Rozbalit archiv | Archiv entpacken | Extraer el archivo comprimido | Extraire l’archive
+Rozbaliť do priečinka | Extract to folder | Rozbalit do složky | In Ordner entpacken | Extraer en la carpeta | Extraire dans le dossier
+Každý archív do vlastného priečinka | Each archive into its own folder | Každý archiv do vlastní složky | Jedes Archiv in einen eigenen Ordner | Cada uno en su propia carpeta | Chaque archive dans son propre dossier
+Archív, prípona .zip alebo .7z (menší, ale pomalší) | Archive, ending in .zip or .7z (smaller but slower) | Archiv, přípona .zip nebo .7z (menší, ale pomalejší) | Archiv mit der Endung .zip oder .7z (kleiner, aber langsamer) | Archivo con extensión .zip o .7z (más pequeño, pero más lento) | Archive en .zip ou .7z (plus petite, mais plus lente)
+Najprv označ archív ZIP, 7z, RAR alebo TAR | Select a ZIP, 7z, RAR or TAR archive first | Nejdřív označ archiv ZIP, 7z, RAR nebo TAR | Zuerst ein ZIP-, 7z-, RAR- oder TAR-Archiv auswählen | Primero selecciona un archivo ZIP, 7z, RAR o TAR | Sélectionne d’abord une archive ZIP, 7z, RAR ou TAR
+Archív sa dá iba čítať, súbory z neho rozbalíš cez F5 | Archives are read-only, press F5 to extract files | Archiv se dá jen číst, soubory z něj rozbalíš přes F5 | Archive sind schreibgeschützt, mit F5 werden Dateien entpackt | Los archivos comprimidos son de solo lectura, extrae con F5 | Les archives sont en lecture seule, F5 extrait les fichiers
+Do archívu sa pridávať nedá, vytvor nový cez Alt+F5 | Files can’t be added to an archive, create a new one with Alt+F5 | Do archivu se přidávat nedá, vytvoř nový přes Alt+F5 | Zu einem Archiv lässt sich nichts hinzufügen, mit Alt+F5 ein neues erstellen | No se puede añadir a un archivo comprimido, crea uno nuevo con Alt+F5 | Impossible d’ajouter à une archive, crée-en une avec Alt+F5
+V archíve sa hľadať nedá, použi filter (Ctrl+F) | Archives can’t be searched, use the filter (Ctrl+F) | V archivu se hledat nedá, použij filtr (Ctrl+F) | In Archiven kann nicht gesucht werden, nutze den Filter (Strg+F) | No se puede buscar dentro de un archivo comprimido, usa el filtro (Ctrl+F) | Impossible de chercher dans une archive, utilise le filtre (Ctrl+F)
+Archív chce heslo | The archive needs a password | Archiv chce heslo | Das Archiv braucht ein Passwort | El archivo pide una contraseña | L’archive demande un mot de passe
+Heslo nesedí | Wrong password | Heslo nesedí | Falsches Passwort | Contraseña incorrecta | Mot de passe incorrect
+Súbor je chránený heslom. Rozbaľ ho cez F5, potom sa otvorí aj tu. | The file is password protected. Extract it with F5, then it opens here too. | Soubor je chráněný heslem. Rozbal ho přes F5, pak se otevře i tady. | Die Datei ist passwortgeschützt. Mit F5 entpacken, danach öffnet sie sich auch hier. | El archivo está protegido con contraseña. Extráelo con F5 y después se abrirá también aquí. | Le fichier est protégé par un mot de passe. Extrais-le avec F5, il s’ouvrira ensuite ici aussi.
+Archív je zašifrovaný. Windows vie heslo použiť iba pri ZIP. | The archive is encrypted. Windows can only use a password with ZIP. | Archiv je zašifrovaný. Windows umí heslo použít jen u ZIP. | Das Archiv ist verschlüsselt. Windows kann ein Passwort nur bei ZIP verwenden. | El archivo está cifrado. Windows solo puede usar contraseñas con ZIP. | L’archive est chiffrée. Windows ne gère les mots de passe que pour ZIP.
+Archív je poškodený alebo ho Windows nevie prečítať: {} | The archive is damaged or Windows can’t read it: {} | Archiv je poškozený nebo ho Windows neumí přečíst: {} | Das Archiv ist beschädigt oder für Windows nicht lesbar: {} | El archivo está dañado o Windows no puede leerlo: {} | L’archive est endommagée ou illisible pour Windows : {}
+Do archívu sa nedá zapísať: {} | Can’t write to the archive: {} | Do archivu se nedá zapsat: {} | In das Archiv kann nicht geschrieben werden: {} | No se puede escribir en el archivo: {} | Impossible d’écrire dans l’archive : {}
+Táto verzia Windows archívy čítať nevie | This version of Windows can’t read archives | Tato verze Windows archivy číst neumí | Diese Windows-Version kann keine Archive lesen | Esta versión de Windows no puede leer archivos comprimidos | Cette version de Windows ne lit pas les archives
+Súbor v archíve nie je celý | The file in the archive is incomplete | Soubor v archivu není celý | Die Datei im Archiv ist unvollständig | El archivo comprimido está incompleto | Le fichier dans l’archive est incomplet
+Súbor je väčší, ako archív uvádza | The file is larger than the archive says | Soubor je větší, než archiv uvádí | Die Datei ist größer, als das Archiv angibt | El archivo es más grande de lo que indica el archivo comprimido | Le fichier est plus gros que ne l’indique l’archive
+Súbor je na otvorenie z archívu priveľký. Rozbaľ ho cez F5. | This file is too large to open from the archive. Extract it with F5. | Soubor je na otevření z archivu příliš velký. Rozbal ho přes F5. | Die Datei ist zu groß, um sie aus dem Archiv zu öffnen. Mit F5 entpacken. | El archivo es demasiado grande para abrirlo desde aquí. Extráelo con F5. | Le fichier est trop gros pour être ouvert depuis l’archive. Extrayez-le avec F5.
+Tento súbor už v archíve nie je | This file is no longer in the archive | Tento soubor už v archivu není | Diese Datei ist nicht mehr im Archiv | Este archivo ya no está en el comprimido | Ce fichier n’est plus dans l’archive
+Súbor v archíve chce ísť mimo priečinka, vynechá sa | A file in the archive points outside the folder, it will be left out | Soubor v archivu chce jít mimo složku, vynechá se | Eine Datei im Archiv zeigt aus dem Ordner hinaus und wird ausgelassen | Un archivo apunta fuera de la carpeta y se omitirá | Un fichier de l’archive pointe hors du dossier, il sera ignoré
+Súbor sa počas balenia zmenil | The file changed while being compressed | Soubor se během balení změnil | Die Datei wurde beim Packen geändert | El archivo cambió durante la compresión | Le fichier a changé pendant la compression
+
+# Správca súborov: porovnanie, duplicity, miesto na disku, súčty a delenie
+Duplicity: {} | Duplicates: {} | Duplicity: {} | Duplikate: {} | Duplicados: {} | Doublons : {}
+Miesto: {} | Space: {} | Místo: {} | Speicherplatz: {} | Espacio: {} | Espace : {}
+Porovnanie: {} | Comparison: {} | Porovnání: {} | Vergleich: {} | Comparación: {} | Comparaison : {}
+V súbore nie sú žiadne kontrolné súčty | The file contains no checksums | V souboru nejsou žádné kontrolní součty | Die Datei enthält keine Prüfsummen | El archivo no contiene sumas de verificación | Le fichier ne contient aucune somme de contrôle
+Kontrolný súčet nesedí, súbor je iný alebo poškodený | The checksum doesn’t match, the file is different or damaged | Kontrolní součet nesedí, soubor je jiný nebo poškozený | Die Prüfsumme stimmt nicht, die Datei ist anders oder beschädigt | La suma no coincide, el archivo es distinto o está dañado | La somme ne correspond pas, le fichier est différent ou endommagé
+Častí by bolo priveľa, zväčši ich | There would be too many parts, make them larger | Částí by bylo příliš mnoho, zvětši je | Es wären zu viele Teile, mach sie größer | Habría demasiadas partes, hazlas más grandes | Il y aurait trop de parties, agrandis-les
+Súbor sa medzitým zmenil | The file has changed in the meantime | Soubor se mezitím změnil | Die Datei hat sich inzwischen geändert | El archivo ha cambiado mientras tanto | Le fichier a changé entre-temps
+Kontrolný súčet nesedí, niektorá časť je poškodená | The checksum doesn’t match, one of the parts is damaged | Kontrolní součet nesedí, některá část je poškozená | Die Prüfsumme stimmt nicht, ein Teil ist beschädigt | La suma no coincide, alguna parte está dañada | La somme ne correspond pas, une partie est endommagée
+Priečinok v archíve sa takto prejsť nedá | This doesn’t work for a folder inside an archive | Složku v archivu takto projít nelze | Das geht nicht mit einem Ordner in einem Archiv | Esto no funciona con una carpeta dentro de un archivo comprimido | Impossible avec un dossier dans une archive
+iba vľavo | left only | jen vlevo | nur links | solo a la izquierda | à gauche seulement
+novší vľavo | newer on the left | novější vlevo | links neuer | más nuevo a la izquierda | plus récent à gauche
+iba vpravo | right only | jen vpravo | nur rechts | solo a la derecha | à droite seulement
+novší vpravo | newer on the right | novější vpravo | rechts neuer | más nuevo a la derecha | plus récent à droite
+rozdielny | different | rozdílný | unterschiedlich | distinto | différent
+Priečinky sú rovnaké | The folders are identical | Složky jsou stejné | Die Ordner sind gleich | Las carpetas son iguales | Les dossiers sont identiques
+Nájdené rozdiely sú vyriešené. Znova porovnáš cez Ctrl+R | The differences found are resolved. Press Ctrl+R to compare again | Nalezené rozdíly jsou vyřešené. Znovu porovnáš přes Ctrl+R | Die gefundenen Unterschiede sind gelöst. Mit Strg+R erneut vergleichen | Las diferencias encontradas están resueltas. Ctrl+R compara de nuevo | Les différences trouvées sont résolues. Ctrl+R compare à nouveau
+Synchronizovať | Synchronize | Synchronizovat | Synchronisieren | Sincronizar | Synchroniser
+Označiť kópie | Select copies | Označit kopie | Kopien markieren | Seleccionar copias | Sélectionner les copies
+Počítam, zatiaľ: {} | Counting, so far: {} | Počítám, zatím: {} | Wird berechnet, bisher: {} | Calculando, por ahora: {} | Calcul en cours : {}
+Spolu: {} | Total: {} | Celkem: {} | Gesamt: {} | Total: {} | Total : {}
+Porovnávam obsah: {} % | Comparing contents: {}% | Porovnávám obsah: {} % | Inhalt wird verglichen: {} % | Comparando contenido: {} % | Comparaison du contenu : {} %
+Kópie navyše: {} · Zaberajú: {} | Extra copies: {} · Taking up: {} | Kopie navíc: {} · Zabírají: {} | Überzählige Kopien: {} · Belegen: {} | Copias de más: {} · Ocupan: {} | Copies en trop : {} · Occupent : {}
+Rozdiely: {} | Differences: {} | Rozdíly: {} | Unterschiede: {} | Diferencias: {} | Différences : {}
+Toto nie je súčet SHA-256, SHA-512, SHA-1 ani MD5 | This isn’t a SHA-256, SHA-512, SHA-1 or MD5 checksum | Tohle není součet SHA-256, SHA-512, SHA-1 ani MD5 | Das ist keine SHA-256-, SHA-512-, SHA-1- oder MD5-Prüfsumme | Esto no es una suma SHA-256, SHA-512, SHA-1 ni MD5 | Ce n’est pas une somme SHA-256, SHA-512, SHA-1 ou MD5
+Počet častí: {} | Parts: {} | Počet částí: {} | Anzahl der Teile: {} | Partes: {} | Nombre de parties : {}
+Synchronizujem | Synchronizing | Synchronizuji | Wird synchronisiert | Sincronizando | Synchronisation
+Počítam súčty | Calculating checksums | Počítám součty | Prüfsummen werden berechnet | Calculando sumas | Calcul des sommes
+Rozdeľujem | Splitting | Rozděluji | Wird aufgeteilt | Dividiendo | Division en cours
+Spájam | Joining | Spojuji | Wird zusammengefügt | Uniendo | Assemblage
+Vľavo: {} | Left: {} | Vlevo: {} | Links: {} | Izquierda: {} | Gauche : {}
+Vpravo: {} | Right: {} | Vpravo: {} | Rechts: {} | Derecha: {} | Droite : {}
+Synchronizované: {} | Synchronized: {} | Synchronizováno: {} | Synchronisiert: {} | Sincronizados: {} | Synchronisés : {}
+Vypočítané súčty: {} | Checksums calculated: {} | Vypočítané součty: {} | Prüfsummen berechnet: {} | Sumas calculadas: {} | Sommes calculées : {}
+Súčet sedí: {} | Checksum matches: {} | Součet sedí: {} | Prüfsumme stimmt: {} | La suma coincide: {} | Somme correcte : {}
+Rozdelené, častí: {} | Split, parts: {} | Rozděleno, částí: {} | Aufgeteilt, Teile: {} | Dividido, partes: {} | Divisé, parties : {}
+Spojené, častí: {} | Joined, parts: {} | Spojeno, částí: {} | Zusammengefügt, Teile: {} | Unido, partes: {} | Assemblé, parties : {}
+Nesedí alebo chýba: {} | Doesn’t match or missing: {} | Nesedí nebo chybí: {} | Stimmt nicht oder fehlt: {} | No coincide o falta: {} | Incorrect ou manquant : {}
+Nájsť duplicity | Find duplicates | Najít duplicity | Duplikate suchen | Buscar duplicados | Chercher les doublons
+Súbory s rovnakým obsahom, aj v podpriečinkoch. | Files with the same contents, including subfolders. | Soubory se stejným obsahem, i v podsložkách. | Dateien mit gleichem Inhalt, auch in Unterordnern. | Archivos con el mismo contenido, también en subcarpetas. | Fichiers au contenu identique, sous-dossiers compris.
+Iba tieto názvy, napríklad *.jpg;*.png. Prázdne je všetko. | Only these names, for example *.jpg;*.png. Empty means everything. | Jen tyto názvy, například *.jpg;*.png. Prázdné je vše. | Nur diese Namen, zum Beispiel *.jpg;*.png. Leer heißt alle. | Solo estos nombres, por ejemplo *.jpg;*.png. Vacío es todo. | Seulement ces noms, par exemple *.jpg;*.png. Vide : tout.
+Najprv nájdi duplicity (Alt+F8) | Find duplicates first (Alt+F8) | Nejdřív najdi duplicity (Alt+F8) | Suche zuerst nach Duplikaten (Alt+F8) | Primero busca duplicados (Alt+F8) | Cherche d’abord les doublons (Alt+F8)
+Porovnávajú sa priečinky v dvoch paneloch, druhý zapneš cez F9 | Folders in two panels are compared, turn on the second one with F9 | Porovnávají se složky ve dvou panelech, druhý zapneš přes F9 | Verglichen werden die Ordner in zwei Bereichen, den zweiten schaltest du mit F9 ein | Se comparan las carpetas de dos paneles, activa el segundo con F9 | La comparaison se fait entre deux panneaux, active le second avec F9
+Otvor v paneloch dva rôzne priečinky, ktoré neležia v sebe | Open two different folders in the panels, neither inside the other | Otevři v panelech dvě různé složky, které neleží v sobě | Öffne in den Bereichen zwei verschiedene Ordner, die nicht ineinander liegen | Abre en los paneles dos carpetas distintas que no estén una dentro de otra | Ouvre dans les panneaux deux dossiers différents, non imbriqués
+Porovnať priečinky | Compare folders | Porovnat složky | Ordner vergleichen | Comparar carpetas | Comparer les dossiers
+Porovnať aj obsah súborov (pomalšie) | Compare file contents too (slower) | Porovnat i obsah souborů (pomalejší) | Auch den Dateiinhalt vergleichen (langsamer) | Comparar también el contenido (más lento) | Comparer aussi le contenu (plus lent)
+Porovnať | Compare | Porovnat | Vergleichen | Comparar | Comparer
+Najprv porovnaj priečinky (Alt+F3) | Compare folders first (Alt+F3) | Nejdřív porovnej složky (Alt+F3) | Vergleiche zuerst die Ordner (Alt+F3) | Primero compara las carpetas (Alt+F3) | Compare d’abord les dossiers (Alt+F3)
+Nie je čo synchronizovať | There is nothing to synchronize | Není co synchronizovat | Es gibt nichts zu synchronisieren | No hay nada que sincronizar | Il n’y a rien à synchroniser
+Iba vľavo: {} · Novšie vľavo: {} | Left only: {} · Newer on the left: {} | Jen vlevo: {} · Novější vlevo: {} | Nur links: {} · Links neuer: {} | Solo a la izquierda: {} · Más nuevos a la izquierda: {} | À gauche seulement : {} · Plus récents à gauche : {}
+Iba vpravo: {} · Novšie vpravo: {} | Right only: {} · Newer on the right: {} | Jen vpravo: {} · Novější vpravo: {} | Nur rechts: {} · Rechts neuer: {} | Solo a la derecha: {} · Más nuevos a la derecha: {} | À droite seulement : {} · Plus récents à droite : {}
+Rozdielne s rovnakým časom: {}. Obojsmerne sa preskočia. | Different with the same time: {}. Skipped when going both ways. | Rozdílné se stejným časem: {}. Obousměrně se přeskočí. | Unterschiedlich bei gleicher Zeit: {}. In beide Richtungen werden sie übersprungen. | Distintos con la misma hora: {}. En ambos sentidos se omiten. | Différents à la même heure : {}. Ignorés dans les deux sens.
+Prepísané súbory sa už nedajú vrátiť. Jeden smer prepíše aj novšie staršími. | Overwritten files can’t be restored. One-way also replaces newer files with older ones. | Přepsané soubory už nelze vrátit. Jeden směr přepíše i novější staršími. | Überschriebene Dateien lassen sich nicht wiederherstellen. In eine Richtung werden auch neuere durch ältere ersetzt. | Los archivos sobrescritos no se pueden recuperar. En un solo sentido, los antiguos también reemplazan a los nuevos. | Les fichiers écrasés sont irrécupérables. Dans un seul sens, les anciens remplacent aussi les plus récents.
+Obojsmerne | Both ways | Obousměrně | Beidseitig | Ambos | Deux sens
+Doprava | To the right | Doprava | Nach rechts | A la derecha | Vers la droite
+Doľava | To the left | Doleva | Nach links | A la izquierda | Vers la gauche
+Pri jednom smere dať do Koša, čo je v cieli navyše | One-way: move extra files in the target to the Recycle Bin | Při jednom směru dát do Koše, co je v cíli navíc | Eine Richtung: Überzähliges im Ziel in den Papierkorb | En un sentido: enviar a la Papelera lo que sobre en el destino | Un seul sens : mettre à la Corbeille ce qui est en trop
+Súbory sú na rôznych diskoch | The files are on different drives | Soubory jsou na různých discích | Die Dateien liegen auf verschiedenen Laufwerken | Los archivos están en unidades distintas | Les fichiers sont sur des disques différents
+Nový súbor so súčtami: .sha256, .sha512, .sha1 alebo .md5 | New checksum file: .sha256, .sha512, .sha1 or .md5 | Nový soubor se součty: .sha256, .sha512, .sha1 nebo .md5 | Neue Prüfsummendatei: .sha256, .sha512, .sha1 oder .md5 | Nuevo archivo de sumas: .sha256, .sha512, .sha1 o .md5 | Nouveau fichier de sommes : .sha256, .sha512, .sha1 ou .md5
+Alebo sem vlož súčet z internetu a súbor sa s ním iba porovná | Or paste a checksum from the web here to only compare the file with it | Nebo sem vlož součet z internetu a soubor se s ním jen porovná | Oder hier eine Prüfsumme aus dem Internet einfügen, dann wird nur verglichen | O pega aquí una suma de internet y solo se comparará con el archivo | Ou colle ici une somme trouvée sur internet pour seulement comparer
+Kontrolné súčty | Checksums | Kontrolní součty | Prüfsummen | Sumas de verificación | Sommes de contrôle
+Vypočítať | Calculate | Vypočítat | Berechnen | Calcular | Calculer
+Rozdeliť sa dá iba jeden súbor | Only a single file can be split | Rozdělit lze jen jeden soubor | Es lässt sich nur eine Datei aufteilen | Solo se puede dividir un archivo | Un seul fichier peut être divisé
+Rozdeliť súbor na časti | Split file into parts | Rozdělit soubor na části | Datei in Teile aufteilen | Dividir archivo en partes | Diviser le fichier en parties
+Kam | Where to | Kam | Wohin | Destino | Destination
+Veľkosť jednej časti, napríklad 100 MB alebo 4 GB | Size of one part, for example 100 MB or 4 GB | Velikost jedné části, například 100 MB nebo 4 GB | Größe eines Teils, zum Beispiel 100 MB oder 4 GB | Tamaño de cada parte, por ejemplo 100 MB o 4 GB | Taille d’une partie, par exemple 100 MB ou 4 GB
+Rozdeliť | Split | Rozdělit | Aufteilen | Dividir | Diviser
+Najprv označ prvú časť súboru, má príponu .001 | Select the first part of the file first, it ends in .001 | Nejdřív označ první část souboru, má příponu .001 | Wähle zuerst den ersten Teil aus, er endet auf .001 | Primero selecciona la primera parte, termina en .001 | Sélectionne d’abord la première partie, en .001
+Spojiť časti súboru | Join file parts | Spojit části souboru | Dateiteile zusammenfügen | Unir partes de un archivo | Assembler les parties d’un fichier
+Spojiť | Join | Spojit | Zusammenfügen | Unir | Assembler
+Chýba časť {} | Part {} is missing | Chybí část {} | Teil {} fehlt | Falta la parte {} | Il manque la partie {}
+Porovnať priečinky v paneloch | Compare the folders in the panels | Porovnat složky v panelech | Ordner in den Bereichen vergleichen | Comparar las carpetas de los paneles | Comparer les dossiers des panneaux
+Synchronizovať rozdiely | Synchronize differences | Synchronizovat rozdíly | Unterschiede synchronisieren | Sincronizar diferencias | Synchroniser les différences
+Označiť kópie okrem jednej | Select all copies but one | Označit kopie kromě jedné | Alle Kopien bis auf eine markieren | Seleccionar todas las copias menos una | Sélectionner toutes les copies sauf une
+Miesto na disku | Disk space | Místo na disku | Speicherplatz | Espacio en disco | Espace disque
+Vypočítať alebo overiť kontrolné súčty | Calculate or verify checksums | Vypočítat nebo ověřit kontrolní součty | Prüfsummen berechnen oder prüfen | Calcular o comprobar sumas de verificación | Calculer ou vérifier les sommes de contrôle
+
+# Správca súborov: servery
+Pripojiť k serveru | Connect to server | Připojit k serveru | Mit Server verbinden | Conectar a un servidor | Se connecter à un serveur
+Adresa, napríklad sftp://meno@server alebo ftp://meno@server/priecinok | Address, for example sftp://name@server or ftp://name@server/folder | Adresa, například sftp://jmeno@server nebo ftp://jmeno@server/slozka | Adresse, zum Beispiel sftp://name@server oder ftp://name@server/ordner | Dirección, por ejemplo sftp://nombre@servidor o ftp://nombre@servidor/carpeta | Adresse, par exemple sftp://nom@serveur ou ftp://nom@serveur/dossier
+Heslo si správca vypýta potom a zabudne ho, keď sa zavrie. | You’ll be asked for the password next. It is forgotten when the window closes. | Na heslo se správce zeptá potom a zapomene ho, když se zavře. | Das Passwort wird danach abgefragt und beim Schließen vergessen. | La contraseña se pide después y se olvida al cerrar la ventana. | Le mot de passe est demandé ensuite et oublié à la fermeture.
+Sťahujem | Downloading | Stahuji | Wird heruntergeladen | Descargando | Téléchargement
+Na serveri sa to nedá, súbory najprv skopíruj do PC cez F5 | That doesn’t work on a server, copy the files to your PC first with F5 | Na serveru to nejde, soubory nejdřív zkopíruj do PC přes F5 | Das geht auf einem Server nicht, kopiere die Dateien zuerst mit F5 auf den PC | En un servidor no se puede, copia primero los archivos al PC con F5 | Impossible sur un serveur, copie d’abord les fichiers sur le PC avec F5
+Na serveri sa toto spraviť nedá | This can’t be done on a server | Na serveru tohle udělat nejde | Das ist auf einem Server nicht möglich | Esto no se puede hacer en un servidor | Impossible à faire sur un serveur
+Zo servera na server sa kopírovať nedá, najprv súbory skopíruj do PC | Files can’t be copied from server to server, copy them to your PC first | Ze serveru na server kopírovat nejde, nejdřív soubory zkopíruj do PC | Von Server zu Server lässt sich nicht kopieren, kopiere die Dateien zuerst auf den PC | No se puede copiar de un servidor a otro, copia primero los archivos al PC | Impossible de copier d’un serveur à l’autre, copie d’abord les fichiers sur le PC
+Súbor neprišiel celý | The file did not arrive complete | Soubor nepřišel celý | Die Datei kam nicht vollständig an | El archivo no llegó completo | Le fichier n’est pas arrivé en entier
+Súbor na serveri je na otvorenie priveľký. Skopíruj ho do PC cez F5. | The file on the server is too big to open. Copy it to your PC with F5. | Soubor na serveru je na otevření příliš velký. Zkopíruj ho do PC přes F5. | Die Datei auf dem Server ist zum Öffnen zu groß. Kopiere sie mit F5 auf den PC. | El archivo del servidor es demasiado grande para abrirlo. Cópialo al PC con F5. | Le fichier du serveur est trop gros pour être ouvert. Copie-le sur le PC avec F5.
+Server chce heslo | The server wants a password | Server chce heslo | Der Server verlangt ein Passwort | El servidor pide una contraseña | Le serveur demande un mot de passe
+Pripojenie je zrušené | Connection cancelled | Připojení je zrušené | Verbindung abgebrochen | Conexión cancelada | Connexion annulée
+Spojenie so serverom sa prerušilo | The connection to the server was lost | Spojení se serverem se přerušilo | Die Verbindung zum Server ist abgebrochen | Se perdió la conexión con el servidor | La connexion au serveur a été perdue
+Server odpovedal nezrozumiteľne | The server sent an answer that makes no sense | Server odpověděl nesrozumitelně | Die Antwort des Servers ist unverständlich | El servidor respondió algo incomprensible | Réponse incompréhensible du serveur
+Server neodpovedá | The server is not responding | Server neodpovídá | Der Server antwortet nicht | El servidor no responde | Le serveur ne répond pas
+Server to odmietol: {} | The server refused: {} | Server to odmítl: {} | Der Server hat abgelehnt: {} | El servidor lo rechazó: {} | Le serveur a refusé : {}
+Server na to nedal právo | The server doesn’t allow this | Server k tomu nedal právo | Der Server erlaubt das nicht | El servidor no lo permite | Le serveur ne l’autorise pas
+Na serveri to už nie je | It is no longer on the server | Na serveru to už není | Auf dem Server ist das nicht mehr da | Ya no está en el servidor | Ce n’est plus sur le serveur
+Server prihlásenie odmietol | The server refused the login | Server přihlášení odmítl | Der Server hat die Anmeldung abgelehnt | El servidor rechazó el inicio de sesión | Le serveur a refusé la connexion
+Taký názov sa cez FTP poslať nedá | A name like this can’t be sent over FTP | Takový název se přes FTP poslat nedá | Ein solcher Name lässt sich über FTP nicht senden | Ese nombre no se puede enviar por FTP | Ce nom ne peut pas être envoyé par FTP
+Neznámy server | Unknown server | Neznámý server | Unbekannter Server | Servidor desconocido | Serveur inconnu
+Na tento server sa pripájaš prvý raz. Odtlačok jeho kľúča porovnaj s tým, ktorý ti dal správca servera. | This is your first connection to this server. Compare its key fingerprint with the one from the server’s administrator. | K tomuto serveru se připojuješ poprvé. Otisk jeho klíče porovnej s tím, který ti dal správce serveru. | Du verbindest dich zum ersten Mal mit diesem Server. Vergleiche den Fingerabdruck seines Schlüssels mit dem vom Administrator. | Es la primera vez que te conectas a este servidor. Compara la huella de su clave con la que te dio el administrador. | Première connexion à ce serveur. Compare l’empreinte de sa clé avec celle donnée par l’administrateur.
+Kľúč servera je iný ako naposledy. Môže sa zaň niekto vydávať. Ak server naozaj preinštalovali, zmaž jeho riadok v súbore .ssh\known_hosts. | The server’s key is different from last time. Someone may be impersonating it. If the server really was reinstalled, delete its line in .ssh\known_hosts. | Klíč serveru je jiný než naposledy. Může se za něj někdo vydávat. Pokud server opravdu přeinstalovali, smaž jeho řádek v souboru .ssh\known_hosts. | Der Schlüssel des Servers ist anders als beim letzten Mal. Jemand könnte sich als er ausgeben. Wurde der Server wirklich neu installiert, lösche seine Zeile in .ssh\known_hosts. | La clave del servidor es distinta a la última vez. Alguien podría hacerse pasar por él. Si de verdad lo reinstalaron, borra su línea en .ssh\known_hosts. | La clé du serveur a changé. Quelqu’un se fait peut-être passer pour lui. S’il a vraiment été réinstallé, supprime sa ligne dans .ssh\known_hosts.
+Na SFTP treba súčasť Windows „Klient OpenSSH“. Pridáš ju v Nastavenia > Systém > Voliteľné funkcie. | SFTP needs the Windows feature “OpenSSH Client”. Add it in Settings > System > Optional features. | Na SFTP je potřeba součást Windows „Klient OpenSSH“. Přidáš ji v Nastavení > Systém > Volitelné funkce. | Für SFTP wird das Windows-Feature „OpenSSH-Client“ benötigt. Du fügst es unter Einstellungen > System > Optionale Features hinzu. | SFTP necesita la característica de Windows «Cliente OpenSSH». Añádela en Configuración > Sistema > Características opcionales. | SFTP a besoin de la fonctionnalité Windows « Client OpenSSH ». Ajoute-la dans Paramètres > Système > Fonctionnalités facultatives.
+Certifikát servera sa nedá overiť | The server’s certificate can’t be verified | Certifikát serveru nelze ověřit | Das Zertifikat des Servers lässt sich nicht prüfen | No se puede verificar el certificado del servidor | Impossible de vérifier le certificat du serveur
+Naposledy mal server iný certifikát. Môže sa zaň niekto vydávať. | Last time the server had a different certificate. Someone may be impersonating it. | Naposledy měl server jiný certifikát. Může se za něj někdo vydávat. | Beim letzten Mal hatte der Server ein anderes Zertifikat. Jemand könnte sich als er ausgeben. | La última vez el servidor tenía otro certificado. Alguien podría hacerse pasar por él. | La dernière fois, le serveur avait un autre certificat. Quelqu’un se fait peut-être passer pour lui.
+Server prestal šifrovať | The server stopped encrypting | Server přestal šifrovat | Der Server verschlüsselt nicht mehr | El servidor dejó de cifrar | Le serveur ne chiffre plus
+Naposledy tento server šifroval. Spojenie môže niekto odpočúvať. | Last time this server used encryption. Someone may be listening in. | Naposledy tento server šifroval. Spojení může někdo odposlouchávat. | Beim letzten Mal hat dieser Server verschlüsselt. Jemand könnte mithören. | La última vez este servidor cifraba. Alguien podría estar escuchando. | La dernière fois, ce serveur chiffrait. Quelqu’un écoute peut-être la connexion.
+Server nevie šifrovať | The server can’t encrypt | Server neumí šifrovat | Der Server kann nicht verschlüsseln | El servidor no puede cifrar | Le serveur ne sait pas chiffrer
+Heslo aj súbory pôjdu po sieti tak, že si ich môže prečítať ktokoľvek po ceste. | The password and files will travel so that anyone along the way can read them. | Heslo i soubory půjdou po síti tak, že si je může přečíst kdokoli po cestě. | Passwort und Dateien gehen so durchs Netz, dass jeder unterwegs sie lesen kann. | La contraseña y los archivos viajarán de forma que cualquiera en el camino pueda leerlos. | Le mot de passe et les fichiers circuleront en clair, lisibles par n’importe qui en chemin.
+
+# Správca súborov namiesto Prieskumníka
+Otvoriť v Ostre | Open in Ostro | Otevřít v Ostru | In Ostro öffnen | Abrir en Ostro | Ouvrir dans Ostro
+Priečinky otvárať v Ostre | Open folders in Ostro | Otevírat složky v Ostru | Ordner in Ostro öffnen | Abrir carpetas en Ostro | Ouvrir les dossiers dans Ostro
+Dvojklik na priečinok alebo disk otvorí správcu súborov. | Double-clicking a folder or drive opens the file manager. | Dvojklik na složku nebo disk otevře správce souborů. | Doppelklick auf Ordner oder Laufwerk öffnet den Dateimanager. | Doble clic en una carpeta o unidad abre el gestor de archivos. | Un double-clic sur un dossier ou un disque ouvre le gestionnaire.
+Win+E otvorí Ostro | Win+E opens Ostro | Win+E otevře Ostro | Win+E öffnet Ostro | Win+E abre Ostro | Win+E ouvre Ostro
+Správca súborov namiesto Prieskumníka. | The file manager instead of File Explorer. | Správce souborů místo Průzkumníka. | Der Dateimanager statt des Explorers. | El gestor de archivos en lugar del Explorador. | Le gestionnaire à la place de l’Explorateur.
+Prieskumník ostáva v PC a po vypnutí je všetko ako predtým. „Zobraziť v priečinku“ z iných appiek, Kôš a Ovládací panel ostávajú v ňom. | File Explorer stays, and turning this off restores everything. “Show in folder” in other apps, the Recycle Bin and Control Panel stay in Explorer. | Průzkumník v PC zůstává a po vypnutí je vše jako dřív. „Zobrazit ve složce“ z jiných appek, Koš a Ovládací panely zůstávají v něm. | Der Explorer bleibt, nach dem Ausschalten ist alles wie zuvor. „Im Ordner anzeigen“ anderer Apps, Papierkorb und Systemsteuerung bleiben bei ihm. | El Explorador se queda y al desactivarlo todo vuelve a ser como antes. «Mostrar en carpeta» de otras apps, la Papelera y el Panel de control siguen en él. | L’Explorateur reste, et tout redevient comme avant une fois désactivé. « Afficher dans le dossier » des autres applis, la Corbeille et le Panneau de configuration y restent.

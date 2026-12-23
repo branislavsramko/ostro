@@ -5,6 +5,7 @@ use crate::gfx::*;
 use crate::hook::Answer;
 use crate::icons;
 use crate::lang::tr;
+use crate::manager::Act;
 use crate::media::ART;
 use crate::pages::{self, Desk};
 use crate::panels::{self, Pill};
@@ -41,6 +42,7 @@ pub enum Action {
     OpenSize,
     Motion(u8),
     Autostart,
+    Take(crate::takeover::Take),
     Lyrics,
     Edge(Edge),
     Prev,
@@ -130,6 +132,10 @@ pub enum Action {
     DockHide,
     DockDots,
     Bar(Slot),
+    /// Otvorí správcu súborov.
+    Manager,
+    /// Tlačidlá v okne správcu súborov.
+    Files(Act),
 }
 
 pub struct Hit {
@@ -397,6 +403,10 @@ fn full_page(p: &Painter, ui: &mut Ui, page: usize, d: &Desk) -> bool {
     match page {
         SHELF if d.send.is_some() && !d.dropping => pages::send(p, ui, d),
         SHELF if !d.shelf.is_empty() => pages::shelf(p, ui, d),
+        SHELF if !d.dropping => {
+            empty(p, TABS[SHELF].icon, tr("Polica"), tr(TABS[SHELF].soon), 51.0, d.accent);
+            pages::files_pill(p, ui, W - 24.0);
+        }
         CLIPS if !d.clips.is_empty() => pages::clips(p, ui, d),
         WEB => {
             web::page(p, ui, &d.web, d.thumbs, d.scroll, d.panel.typing);

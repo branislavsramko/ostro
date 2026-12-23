@@ -37,6 +37,7 @@ pub enum Font {
     Regular,
     Semibold,
     Mono,
+    Code,
 }
 
 #[derive(Clone, Copy)]
@@ -44,6 +45,25 @@ pub enum Align {
     Left,
     Center,
     Right,
+}
+
+pub fn device(kind: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+    let (mut d, mut c) = (None, None);
+    unsafe {
+        D3D11CreateDevice(
+            None,
+            kind,
+            HMODULE::default(),
+            // Bez vlákien ovládača: menej pamäte, kreslí iba jedno vlákno.
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut d),
+            None,
+            Some(&mut c),
+        )?;
+    }
+    Ok((d.unwrap(), c.unwrap()))
 }
 
 pub struct Gfx {
@@ -79,29 +99,13 @@ impl Gfx {
 
     pub fn new(glass: bool) -> Result<Self> {
         unsafe {
-            let (mut d3d, mut ctx) = (None, None);
-            let mut create = |kind| {
-                D3D11CreateDevice(
-                    None,
-                    kind,
-                    HMODULE::default(),
-                    // Bez vlákien ovládača: menej pamäte, kreslí iba jedno vlákno.
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
-                    None,
-                    D3D11_SDK_VERSION,
-                    Some(&mut d3d),
-                    None,
-                    Some(&mut ctx),
-                )
-            };
             // Kreslí procesor (WARP): ostrov potom berie asi 18 MB namiesto 76 MB, ovládač grafiky sa nenačíta.
             // Sklo sníma obrazovku a to bez grafickej karty nejde. Druhý typ je náhrada, keď prvý nie je dostupný.
             let mut kinds = [D3D_DRIVER_TYPE_WARP, D3D_DRIVER_TYPE_HARDWARE];
             if glass {
                 kinds.reverse();
             }
-            create(kinds[0]).or_else(|_| create(kinds[1]))?;
-            let (d3d, d3d_ctx) = (d3d.unwrap(), ctx.unwrap());
+            let (d3d, d3d_ctx) = device(kinds[0]).or_else(|_| device(kinds[1]))?;
             let _ = d3d_ctx.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
 
             let dev: IDXGIDevice1 = d3d.cast()?;
@@ -146,6 +150,7 @@ impl Gfx {
             Font::Regular => (w!("Segoe UI Variable Text"), w!("Segoe UI"), DWRITE_FONT_WEIGHT_NORMAL),
             Font::Semibold => (w!("Segoe UI Variable Display"), w!("Segoe UI"), DWRITE_FONT_WEIGHT_SEMI_BOLD),
             Font::Mono => (w!("Cascadia Mono"), w!("Consolas"), DWRITE_FONT_WEIGHT_SEMI_BOLD),
+            Font::Code => (w!("Cascadia Mono"), w!("Consolas"), DWRITE_FONT_WEIGHT_NORMAL),
         };
         unsafe {
             let family = installed(&self.dwrite, new, old)?;
@@ -313,6 +318,78 @@ impl Surface {
     }
 }
 
+/// Pás dlhého zoznamu v pamäti grafiky, pri posune sa dokreslí iba to, čo pribudlo.
+/// Text celého veľkého okna trvá okolo 37 ms, takto sa posúvanie zmestí do jednej snímky.
+/// Pixel zoznamu `y` je v páse na `y % výška`, hotový obraz sa preto nikdy nekopíruje.
+#[derive(Default)]
+pub struct Strip {
+    page: Option<ID2D1Bitmap1>,
+    size: (u32, u32),
+    /// Ktorý pixel zoznamu je hore.
+    at: i64,
+    ok: bool,
+}
+
+/// Rozdelí pixely zoznamu od `from` po `to` na hraniciach pásu: začiatok, koniec a pixel, ktorý je v páse na nule.
+fn wrapped(from: i64, to: i64, h: i64) -> impl Iterator<Item = (i64, i64, i64)> {
+    (from.div_euclid(h)..=(to - 1).div_euclid(h)).map(move |n| (from.max(n * h), to.min(n * h + h), n * h))
+}
+
+impl Strip {
+    /// Obsah sa zmenil, nabudúce sa nakreslí celý.
+    pub fn stale(&mut self) {
+        self.ok = false;
+    }
+
+    /// Pripraví výrez od pixelu `at`. `rows` kreslí zoznam od prvého po druhý pixel tak, aby bol tretí na nule.
+    /// Volať mimo kreslenia.
+    pub fn update(&mut self, p: &Painter, size: (u32, u32), at: i64, rows: impl Fn(i64, i64, i64)) -> Result<()> {
+        if self.size != size || self.page.is_none() {
+            // Najprv uvoľniť starý, pri zväčšovaní okna by boli v pamäti oba.
+            self.page = None;
+            self.page = Some(p.canvas(size.0, size.1)?);
+            (self.size, self.ok) = (size, false);
+        }
+        let (d, h) = (at - self.at, size.1 as i64);
+        let Some(page) = self.page.as_ref().filter(|_| !self.ok || d != 0) else { return Ok(()) };
+        let (from, to) = match self.ok && d.abs() < h {
+            true if d > 0 => (at + h - d, at + h),
+            true => (at, at - d),
+            false => (at, at + h),
+        };
+        unsafe {
+            let old = p.dc.GetTarget()?;
+            p.dc.SetTarget(page);
+            p.dc.BeginDraw();
+            for (a, b, zero) in wrapped(from, to, h) {
+                p.place(0.0, 0.0, 1.0);
+                p.crop(rect(0.0, (a - zero) as f32, size.0 as f32, (b - a) as f32), || {
+                    p.dc.Clear(None);
+                    rows(a, b, zero);
+                });
+            }
+            let done = p.dc.EndDraw(None, None);
+            p.dc.SetTarget(&old);
+            done?;
+        }
+        (self.at, self.ok) = (at, true);
+        Ok(())
+    }
+
+    /// Nakreslí pripravený výrez na pixel (`x`, `y`).
+    pub fn draw(&self, p: &Painter, x: f32, y: f32) {
+        let Some(page) = &self.page else { return };
+        let (w, h) = (self.size.0 as f32, self.size.1 as i64);
+        p.place(0.0, 0.0, 1.0);
+        for (a, b, zero) in wrapped(self.at, self.at + h, h) {
+            let to = rect(x, y + (a - self.at) as f32, w, (b - a) as f32);
+            let from = rect(0.0, (a - zero) as f32, w, (b - a) as f32);
+            let how = D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
+            unsafe { p.dc.DrawBitmap(page, Some(&to), 1.0, how, Some(&from), None) };
+        }
+    }
+}
+
 pub struct Painter<'a> {
     pub g: &'a Gfx,
     pub dc: &'a ID2D1DeviceContext,
@@ -467,6 +544,15 @@ impl Painter<'_> {
         }
     }
 
+    /// Kreslenie iba vnútri obdĺžnika, na rozdiel od `clip` nič nestojí.
+    pub fn crop(&self, r: Rect, f: impl FnOnce()) {
+        unsafe {
+            self.dc.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_ALIASED);
+            f();
+            self.dc.PopAxisAlignedClip();
+        }
+    }
+
     pub fn clip(&self, geo: &ID2D1PathGeometry, f: impl FnOnce()) {
         unsafe {
             let mut lp = D2D1_LAYER_PARAMETERS1 {
@@ -539,8 +625,8 @@ impl Painter<'_> {
         }
     }
 
-    /// Bitmapa raz zväčšená v najlepšej kvalite, aby sa to nerobilo v každej snímke. Volať mimo kreslenia.
-    pub fn enlarged(&self, bmp: &ID2D1Bitmap1, w: u32, h: u32) -> Result<ID2D1Bitmap1> {
+    /// Prázdna bitmapa, do ktorej sa dá kresliť.
+    fn canvas(&self, w: u32, h: u32) -> Result<ID2D1Bitmap1> {
         let props = D2D1_BITMAP_PROPERTIES1 {
             pixelFormat: PIXEL,
             dpiX: 96.0,
@@ -548,8 +634,41 @@ impl Painter<'_> {
             bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET,
             colorContext: ManuallyDrop::new(None),
         };
+        unsafe { self.dc.CreateBitmap(D2D_SIZE_U { width: w, height: h }, None, 0, &props) }
+    }
+
+    /// Plocha, do ktorej kreslí prehrávač videa, a tá istá ako bitmapa.
+    pub fn screen(&self, w: u32, h: u32) -> Result<(ID3D11Texture2D, ID2D1Bitmap1)> {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: w,
+            Height: h,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: PIXEL.format,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            BindFlags: (D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE).0 as u32,
+            ..Default::default()
+        };
+        let props = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: D2D1_PIXEL_FORMAT { alphaMode: D2D1_ALPHA_MODE_IGNORE, ..PIXEL },
+            dpiX: 96.0,
+            dpiY: 96.0,
+            bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+            colorContext: ManuallyDrop::new(None),
+        };
         unsafe {
-            let out = self.dc.CreateBitmap(D2D_SIZE_U { width: w, height: h }, None, 0, &props)?;
+            let mut t = None;
+            self.g.d3d.CreateTexture2D(&desc, None, Some(&mut t))?;
+            let t = t.unwrap();
+            let b = self.dc.CreateBitmapFromDxgiSurface(&t.cast::<IDXGISurface>()?, Some(&props))?;
+            Ok((t, b))
+        }
+    }
+
+    /// Bitmapa raz zväčšená v najlepšej kvalite, aby sa to nerobilo v každej snímke. Volať mimo kreslenia.
+    pub fn enlarged(&self, bmp: &ID2D1Bitmap1, w: u32, h: u32) -> Result<ID2D1Bitmap1> {
+        unsafe {
+            let out = self.canvas(w, h)?;
             let old = self.dc.GetTarget()?;
             self.dc.SetTarget(&out);
             self.dc.BeginDraw();
@@ -576,5 +695,13 @@ mod tests {
         let pick = |new| unsafe { installed(&d, new, w!("Consolas")).unwrap().to_string().unwrap() };
         assert_eq!(pick(w!("Segoe UI")), "Segoe UI");
         assert_eq!(pick(w!("Toto pismo neexistuje")), "Consolas");
+    }
+
+    #[test]
+    fn strip_wraps_without_gaps() {
+        let all = |from, to| wrapped(from, to, 100).collect::<Vec<_>>();
+        assert_eq!(all(0, 100), [(0, 100, 0)]);
+        assert_eq!(all(250, 350), [(250, 300, 200), (300, 350, 300)]);
+        assert_eq!(all(199, 200), [(199, 200, 100)]);
     }
 }
