@@ -679,3 +679,13 @@ Voľných {} z {} | {} of {} free | Volných {} z {} | {} von {} frei | {} de {}
 Kopírovať cestu | Copy path | Kopírovat cestu | Pfad kopieren | Copiar la ruta | Copier le chemin
 Vlastnosti | Properties | Vlastnosti | Eigenschaften | Propiedades | Propriétés
 Ďalšie možnosti Windows… | More Windows options… | Další možnosti Windows… | Weitere Windows-Optionen… | Más opciones de Windows… | Plus d’options Windows…
+
+# Úprava v náhľade
+Vystrihnúť | Cut | Vyjmout | Ausschneiden | Cortar | Couper
+Vložiť | Paste | Vložit | Einfügen | Pegar | Coller
+Ctrl+S uloží · Esc späť | Ctrl+S saves · Esc back | Ctrl+S uloží · Esc zpět | Strg+S speichert · Esc zurück | Ctrl+S guarda · Esc volver | Ctrl+S enregistre · Échap retour
+Uložené · Esc späť | Saved · Esc back | Uloženo · Esc zpět | Gespeichert · Esc zurück | Guardado · Esc volver | Enregistré · Échap retour
+Neuložené! Ctrl+S uloží, Esc zahodí | Unsaved! Ctrl+S saves, Esc discards | Neuložené! Ctrl+S uloží, Esc zahodí | Ungesichert! Strg+S sichert, Esc verwirft | ¡Sin guardar! Ctrl+S guarda, Esc descarta | Non enregistré ! Ctrl+S garde, Échap jette
+Súbor sa medzitým zmenil, ďalším Ctrl+S sa prepíše | File changed meanwhile, Ctrl+S again overwrites | Soubor se mezitím změnil, dalším Ctrl+S se přepíše | Datei wurde inzwischen geändert, erneutes Strg+S überschreibt | El archivo cambió, otro Ctrl+S lo sobrescribe | Le fichier a changé, Ctrl+S encore l’écrase
+Nepodarilo sa uložiť | Could not save | Nepodařilo se uložit | Speichern fehlgeschlagen | No se pudo guardar | Échec de l’enregistrement
+Tento súbor sa tu nedá upraviť bez poškodenia, F4 ho otvorí v editore | This file can’t be edited here without damage, F4 opens it in an editor | Tento soubor tu nelze upravit bez poškození, F4 ho otevře v editoru | Diese Datei lässt sich hier nicht ohne Schaden bearbeiten, F4 öffnet sie im Editor | Este archivo no se puede editar aquí sin dañarlo, F4 lo abre en un editor | Ce fichier ne peut être modifié ici sans dommage, F4 l’ouvre dans un éditeur

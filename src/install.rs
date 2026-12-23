@@ -39,6 +39,12 @@ pub fn is_manager(exe: &Path) -> bool {
     exe.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with("ostro-subory"))
 }
 
+/// Čím sa otvára správca súborov: samostatnou appkou, a kým nie je, týmto programom.
+pub fn manager() -> PathBuf {
+    let alone = local().join("Programs\\Ostro Subory\\Ostro-subory.exe");
+    if alone.is_file() { alone } else { std::env::current_exe().unwrap_or_default() }
+}
+
 /// `--predvolit`: správca ako samostatná appka v ponuke Štart, ktorá otvára priečinky, disky, archívy a Win+E.
 pub fn make_default() {
     let to = local().join("Programs\\Ostro Subory\\Ostro-subory.exe");

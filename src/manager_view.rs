@@ -2,6 +2,7 @@
 use super::*;
 use crate::anim::Spring;
 use crate::card::time;
+use crate::editor::Editor;
 use crate::manager_ui::{TOP, button, hot};
 use crate::preview::{self, Ink, Loaded, Sheet, Text};
 use crate::wallpaper::Video;
@@ -76,6 +77,10 @@ pub struct Preview {
     pub lag: Spring,
     hold: Option<Hold>,
     mute: bool,
+    /// Otvorená úprava textu, leží nad jeho miestom.
+    edit: Option<Editor>,
+    /// F4 zo zoznamu: po prečítaní sa hneď upravuje.
+    want_edit: bool,
 }
 
 impl Preview {
@@ -202,7 +207,10 @@ impl Preview {
             }
             Body::Sheet(s, ..) => format!("{} × {}", s.pages[0].0, s.pages[0].1),
             Body::Text(t, _) if t.cut => tr("Iba začiatok súboru").into(),
-            Body::Text(t, _) => tf("Riadky: {}", &[&t.count()]),
+            Body::Text(t, _) => match &self.edit {
+                Some(e) => return e.say.into(),
+                None => tf("Riadky: {}", &[&t.count()]),
+            },
             Body::Film(f) => format!("{} × {}", f.video.size.0, f.video.size.1),
             _ => return size(self.bytes),
         };
@@ -288,6 +296,9 @@ impl Manager {
     }
 
     fn show_file(&mut self, path: PathBuf, bytes: u64) {
+        if !self.may_leave() {
+            return;
+        }
         (self.popup, self.edit, self.palette) = (None, None, None);
         self.next += 1;
         let (job, tx, hwnd) = (self.next, self.tx.clone(), self.hwnd.0 as isize);
@@ -323,6 +334,8 @@ impl Manager {
             lag: Spring::new(0.0, 0.16, 1.0),
             hold: None,
             mute,
+            edit: None,
+            want_edit: false,
         });
         self.dirty = true;
         // Malý súbor je prečítaný skôr, než by sa stihla ukázať prázdna plocha.
@@ -331,6 +344,34 @@ impl Manager {
             && let Ok(n) = self.rx.recv_timeout(end.saturating_duration_since(Instant::now()))
         {
             self.news(n);
+        }
+    }
+
+    /// F4: text sa upraví hneď tu, ostatné a to, čo sa tu nedá, v cudzom editore.
+    pub(super) fn edit_here(&mut self, path: PathBuf) {
+        let here = archive::split(&path).is_none() && !remote::is(&path) && preview::is_text(&path);
+        let Some(bytes) = std::fs::metadata(&path).ok().filter(|_| here).map(|m| m.len()) else {
+            return work::edit_file(path, self.tx.clone());
+        };
+        self.show_file(path, bytes);
+        // Malý súbor je už prečítaný, väčší ešte príde.
+        if let Some(l) = &mut self.look {
+            l.want_edit = true;
+        }
+        self.edit_loaded();
+    }
+
+    fn edit_loaded(&mut self) {
+        let Some(l) = &mut self.look else { return };
+        if !l.want_edit || matches!(l.body, Body::Loading) {
+            return;
+        }
+        l.want_edit = false;
+        let path = l.path.clone();
+        self.start_edit(None);
+        if self.look.as_ref().is_some_and(|l| l.edit.is_none()) {
+            self.close_view();
+            work::edit_file(path, self.tx.clone());
         }
     }
 
@@ -362,10 +403,96 @@ impl Manager {
                 Body::Film(Film { video, screen: None, ready: false, fresh: false, until: Instant::now() })
             }
         };
+        self.edit_loaded();
     }
 
-    pub(super) fn close_view(&mut self) {
+    /// `false` = v úprave sú neuložené zmeny a človek sa to práve dozvedel. Druhý pokus ich zahodí.
+    fn may_leave(&mut self) -> bool {
+        let Some(e) = self.look.as_mut().and_then(|l| l.edit.as_mut()) else { return true };
+        if !e.modified() || std::mem::replace(&mut e.warned, true) {
+            return true;
+        }
+        e.say = tr("Neuložené! Ctrl+S uloží, Esc zahodí");
+        self.dirty = true;
+        false
+    }
+
+    /// Prepne náhľad textu na úpravu. `at` je bod obrazovky, na ktorý sa kliklo.
+    fn start_edit(&mut self, at: Option<(f32, f32)>) {
+        let (hwnd, x, y) = {
+            let (x, y, ..) = self.pixels(self.stage(false));
+            (self.hwnd, x as i32, y as i32)
+        };
+        let Some(l) = &mut self.look else { return };
+        let Body::Text(t, _) = &l.body else { return };
+        if l.edit.is_some() || archive::split(&l.path).is_some() || remote::is(&l.path) {
+            return;
+        }
+        let top = t.rows.get((l.top().max(0.0) / Preview::row(self.k)) as usize).map_or(0, |r| r.line as usize);
+        match Editor::open(hwnd, &l.path, preview::TEXT) {
+            Ok(mut e) => {
+                e.say = tr("Ctrl+S uloží · Esc späť");
+                let bg = Color { a: 1.0, ..self.th.bg };
+                e.wear(bg, self.th.text, CODE * 0.75);
+                l.edit = Some(e);
+                l.lag.snap(0.0);
+                self.place_editor();
+                let click = at.map(|m| (m.0 as i32 - x, m.1 as i32 - y));
+                if let Some(e) = self.look.as_ref().and_then(|l| l.edit.as_ref()) {
+                    e.enter(top, click);
+                }
+                self.dirty = true;
+            }
+            Err(why) => self.toast(why, false),
+        }
+    }
+
+    /// Okno úpravy drží miesto obsahu. Pod otázkou a ponukou správcu sa skryje, inak by ich prekrylo.
+    pub(super) fn place_editor(&self) {
+        let Some(e) = self.look.as_ref().and_then(|l| l.edit.as_ref()) else { return };
+        let (x, y, w, h) = self.pixels(self.stage(false));
+        let shown = !self.covered() && self.context.is_none();
+        e.place(self.hwnd, shown.then_some((x as i32, y as i32, w as i32, h as i32)));
+    }
+
+    /// Klávesy a pravé tlačidlo v okne úpravy, ktoré patria správcovi. `true` = správa je vybavená.
+    pub(super) fn editor_message(&mut self, m: &MSG) -> bool {
+        let Some(e) = self.look.as_mut().and_then(|l| l.edit.as_mut()).filter(|e| e.hwnd == m.hwnd) else {
+            return false;
+        };
+        if !matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
+            return false;
+        }
+        let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+        let key = VIRTUAL_KEY(m.wParam.0 as u16);
+        match key {
+            VK_ESCAPE | VK_F3 => _ = self.close_view(),
+            VK_S if down(VK_CONTROL) && !down(VK_MENU) => {
+                e.save();
+                self.dirty = true;
+            }
+            // Zavrie správcu ako inde, nie iba okno úpravy.
+            VK_F4 if down(VK_MENU) => unsafe {
+                _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+            },
+            _ => {
+                if e.warned {
+                    (e.warned, e.say) = (false, tr("Ctrl+S uloží · Esc späť"));
+                    self.dirty = true;
+                }
+                return false;
+            }
+        }
+        true
+    }
+
+    /// `false` = ostal otvorený, lebo sú v ňom neuložené zmeny.
+    pub(super) fn close_view(&mut self) -> bool {
+        if !self.may_leave() {
+            return false;
+        }
         if self.look.take().is_some() {
+            unsafe { _ = SetActiveWindow(self.hwnd) };
             NOW.store(0, SeqCst);
             self.dirty = true;
             unsafe {
@@ -374,17 +501,22 @@ impl Manager {
                 SetTimer(Some(self.hwnd), T_TRIM, 2000, None);
             }
         }
+        true
     }
 
     /// Grafika sa vytvorila nanovo, obrázky zo starej už neplatia.
     pub(super) fn view_again(&mut self) {
-        if let Some(l) = self.look.take() {
+        // Rozpísaný text sa nesmie stratiť, plocha pod ním sa prekreslí sama.
+        if let Some(l) = self.look.take_if(|l| l.edit.is_none()) {
             self.show_file(l.path, l.bytes);
         }
     }
 
     /// Ďalší alebo predošlý súbor v zozname, priečinky preskočí.
     fn view_next(&mut self, back: bool) {
+        if !self.may_leave() {
+            return;
+        }
         let t = self.panes[self.active].tab();
         let file = |r: &usize| t.entry(*r).is_some_and(|e| !e.is_dir());
         let to = if back { (0..t.cursor).rev().find(file) } else { (t.cursor + 1..t.order.len()).find(file) };
@@ -422,6 +554,10 @@ impl Manager {
 
     // --- Vstup ---
 
+    pub(super) fn is_editor(&self, h: HWND) -> bool {
+        self.look.as_ref().and_then(|l| l.edit.as_ref()).is_some_and(|e| e.hwnd == h)
+    }
+
     /// Miesto na obsah v jednotkách návrhu.
     fn stage(&self, film: bool) -> Rect {
         let (w, h) = (self.size.0 as f32 / self.k, self.size.1 as f32 / self.k);
@@ -437,7 +573,10 @@ impl Manager {
     pub(super) fn see(&mut self, a: See) {
         let middle = self.look.as_ref().map_or((0.0, 0.0), |l| (l.view.0 / 2.0, l.view.1 / 2.0));
         match a {
-            See::Close => return self.close_view(),
+            See::Close => {
+                self.close_view();
+                return;
+            }
             See::Back => return self.view_next(true),
             See::Next => return self.view_next(false),
             See::In => return self.view_zoom(1.25, middle),
@@ -484,7 +623,7 @@ impl Manager {
         let Some(l) = &mut self.look else { return false };
         let (page, line) = (l.view.1 * 0.9, 3.0 * Preview::row(self.k));
         match key {
-            VK_ESCAPE | VK_F3 => self.close_view(),
+            VK_ESCAPE | VK_F3 => _ = self.close_view(),
             VK_LEFT | VK_RIGHT if ctrl => {
                 if let Body::Film(f) = &mut l.body {
                     let now = unsafe { f.video.engine.GetCurrentTime() };
@@ -501,6 +640,14 @@ impl Manager {
             VK_HOME => self.view_scroll(-1e12, false),
             VK_END => self.view_scroll(1e12, false),
             VK_RETURN => launch(l.path.clone(), 0, self.tx.clone()),
+            VK_F4 if matches!(l.body, Body::Text(..)) && archive::split(&l.path).is_none() && !remote::is(&l.path) => {
+                let was = l.path.clone();
+                self.start_edit(None);
+                // Čo sa tu upraviť nedá, otvorí sa po starom.
+                if self.look.as_ref().is_some_and(|l| l.edit.is_none()) {
+                    work::edit_file(was, self.tx.clone());
+                }
+            }
             VK_F4 if archive::split(&l.path).is_none() && !remote::is(&l.path) => {
                 work::edit_file(l.path.clone(), self.tx.clone())
             }
@@ -512,7 +659,7 @@ impl Manager {
     fn view_letter(&mut self, c: char) {
         match c {
             // Zatvára tu, nie pri klávese: ten istý stlačený medzerník by ho hneď otvoril znova.
-            ' ' if self.look.as_ref().is_some_and(|l| l.film().is_none()) => self.close_view(),
+            ' ' if self.look.as_ref().is_some_and(|l| l.film().is_none()) => _ = self.close_view(),
             '+' | '=' => self.see(See::In),
             '-' => self.see(See::Out),
             '0' => self.see(See::Fit),
@@ -558,6 +705,9 @@ impl Manager {
         let Some(Act::See(a)) = self.under(m) else { return };
         let (x, y, ..) = self.pixels(self.stage(false));
         let (k, y) = (self.k, y as f32);
+        if a == See::Body && self.look.as_ref().is_some_and(|l| matches!(l.body, Body::Text(..))) {
+            return self.start_edit(Some(m));
+        }
         let Some(l) = &mut self.look else { return };
         l.hold = match (a, &mut l.body) {
             (See::Body, Body::Film(_)) => return self.see(See::Play),
@@ -729,8 +879,12 @@ impl Manager {
         let left = back.right + 80.0;
         let (name, facts) = (label(&l.path), l.facts());
         let (n, f) = (p.width(&name, Font::Semibold, 13.5) + 2.0, p.width(&facts, Font::Regular, 12.0) + 14.0);
-        // V úzkom okne je dôležitejší názov.
-        let f = if right - left > f + 80.0 { f } else { 0.0 };
+        // V úzkom okne je dôležitejší názov, pri úprave to, či je uložená.
+        let f = match () {
+            _ if right - left > f + 80.0 => f,
+            _ if l.edit.is_some() => f.min(right - left - 60.0).max(0.0),
+            _ => 0.0,
+        };
         let r = rect(left, y - 15.0, n.min(right - left - f).max(0.0), 30.0);
         p.text(&name, r, Font::Semibold, 13.5, Align::Left, WHITE);
         if f > 0.0 {

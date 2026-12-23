@@ -6,7 +6,13 @@ pripomienky, widgety, spúšťač appiek a ďalšie.
 Appka je po anglicky. Slovenčinu, češtinu, nemčinu, španielčinu alebo francúzštinu si vyberieš v nastaveniach
 (**Settings → General**, úplne dole).
 
-## Čo je nové vo verzii 1.3.1
+## Čo je nové vo verzii 1.4.0
+
+- Textový súbor sa dá v správcovi súborov rovno upraviť: klikni do náhľadu alebo stlač **F4**. Funguje výber a kopírovanie,
+  **Ctrl+S** uloží, **Esc** zavrie. Poznámkový blok sa už neotvára.
+- Správca súborov je na docku hneď vedľa Štartu. Dock sa zapína v nastaveniach.
+
+## Vo verzii 1.3.1
 
 - Priebeh AI agentov z verzie 1.3.0 je odstránený, agenti sa ukazujú ako predtým. Ak si v **Settings → AI agents**
   klikol pri Claude Code na opravu, klikni na ňu znova.

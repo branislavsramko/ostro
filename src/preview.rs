@@ -63,6 +63,10 @@ fn kind(ext: &str) -> Kind {
     }
 }
 
+pub fn is_text(path: &Path) -> bool {
+    kind(&Entry { name: path.into(), size: 0, time: 0, attr: 0, tag: 0, other: (0, 0) }.ext()) == Kind::Text
+}
+
 /// Telo vlákna jedného náhľadu. Po prečítaní kreslí strany PDF, o ktoré si okno povie, a skončí, keď sa náhľad zavrie.
 pub fn serve(
     path: &Path,
@@ -240,7 +244,7 @@ impl Sheet {
 // --- Text a kód ---
 
 /// Dlhší súbor ukáže iba svoj začiatok.
-const TEXT: u64 = 2 << 20;
+pub const TEXT: u64 = 2 << 20;
 /// Dlhší riadok ostane bez farieb, zisťovali by sa pri každom jeho zalomenom kúsku znova.
 const LONG: usize = 4 << 10;
 

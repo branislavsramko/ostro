@@ -10,6 +10,7 @@ mod clips;
 mod controls;
 mod day;
 mod drawer;
+mod editor;
 mod files;
 mod find;
 mod ftp;

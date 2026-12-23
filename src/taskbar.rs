@@ -203,6 +203,12 @@ fn title(h: isize) -> String {
 
 /// Ku ktorej appke okno patrí: cesta z ponuky Štart alebo z panela Windows, inak jeho súbor.
 fn owner(r: Option<&IApplicationResolver>, h: HWND, apps: &Apps) -> Option<PathBuf> {
+    // Správca beží ako ostro.exe aj ako Ostro-subory.exe, v docku má byť iba raz.
+    if crate::manager::running() == Some(h)
+        && let Some(p) = apps.manager_path()
+    {
+        return Some(p.into());
+    }
     if let Some(a) = r.and_then(|r| app_id(r, h)).and_then(|id| apps.by_window(&id)) {
         return Some(a.path.clone());
     }

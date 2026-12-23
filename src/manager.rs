@@ -124,7 +124,7 @@ fn with<T>(f: impl FnOnce(&mut Manager) -> T) -> Option<T> {
 
 // --- Spojenie s ostrovom ---
 
-fn running() -> Option<HWND> {
+pub fn running() -> Option<HWND> {
     unsafe { FindWindowW(CLASS, None) }.ok()
 }
 
@@ -708,6 +708,15 @@ fn pump() {
             while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
                 if m.message == WM_QUIT {
                     return;
+                }
+                if with(|mgr| mgr.editor_message(&m)).unwrap_or(false) {
+                    continue;
+                }
+                if m.message == WM_RBUTTONUP && with(|mgr| mgr.is_editor(m.hwnd)).unwrap_or(false) {
+                    let mut at = POINT::default();
+                    let _ = GetCursorPos(&mut at);
+                    crate::editor::menu(m.hwnd, at);
+                    continue;
                 }
                 let _ = TranslateMessage(&m);
                 DispatchMessageW(&m);
@@ -1474,6 +1483,7 @@ impl Manager {
         self.dirty = false;
         self.dialog_shown();
         let r = self.render();
+        self.place_editor();
         if let Err(e) = r {
             eprintln!("správca súborov, kreslenie: {e:?}");
             // Ovládač grafiky sa reštartoval, všetko sa vytvorí nanovo. Nabudúce, aby sa to nezacyklilo.
@@ -2114,8 +2124,13 @@ impl Manager {
                     eprintln!("správca súborov, veľkosť: {e:?}");
                 }
                 self.resized();
+                self.place_editor();
                 // Pri ťahaní okraja má slovo Windows, na snímku sa nedá čakať.
                 self.frame();
+            }
+            WM_MOVE => {
+                self.place_editor();
+                return None;
             }
             WM_DPICHANGED => {
                 self.k = (wp.0 & 0xffff) as f32 / 96.0;
@@ -2212,7 +2227,9 @@ impl Manager {
                 self.save();
                 if msg == WM_CLOSE {
                     // Okno sa počas práce iba skryje, video by v ňom hralo ďalej.
-                    self.close_view();
+                    if !self.close_view() {
+                        return Some(0);
+                    }
                 }
                 return if msg == WM_ENDSESSION { None } else { work::closing(self, msg) };
             }

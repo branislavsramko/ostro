@@ -70,6 +70,8 @@ pub struct Apps {
     pub query: String,
     /// Pripnuté na paneli Windows. Dock ich preberá, meniť ich Windows iným appkám nedovolí.
     pub taskbar: Vec<App>,
+    /// Správca súborov, na docku je predvolene prvý.
+    manager: Option<App>,
     hidden: Vec<PathBuf>,
     version: u32,
     loaded: Arc<Mutex<Option<Lists>>>,
@@ -85,6 +87,7 @@ impl Apps {
             shown: Vec::new(),
             query: String::new(),
             taskbar: Vec::new(),
+            manager: None,
             hidden: settings::read(HIDDEN).lines().map(Into::into).collect(),
             version: 0,
             loaded: Default::default(),
@@ -94,6 +97,8 @@ impl Apps {
     /// Zoznam sa číta pri každom otvorení stránky, medzitým mohla pribudnúť appka.
     pub fn load(&mut self, notify: HWND, message: u32) {
         self.version = pins_version();
+        let (name, path) = ("Ostro Súbory".into(), crate::install::manager());
+        self.manager = Some(App { id: String::new(), name, path, pinned: false });
         let (out, hwnd) = (self.loaded.clone(), notify.0 as isize);
         std::thread::spawn(move || {
             let list = |b: Vec<u8>| from_text(&String::from_utf8_lossy(&b));
@@ -121,7 +126,8 @@ impl Apps {
             self.taskbar = t;
             // Keď ju Windows odopne a používateľ znova pripne, má sa ukázať.
             let before = self.hidden.len();
-            self.hidden.retain(|p| self.taskbar.iter().any(|a| a.path == *p));
+            let manager = self.manager.as_ref().map(|a| &a.path);
+            self.hidden.retain(|p| Some(p) == manager || self.taskbar.iter().any(|a| a.path == *p));
             if self.hidden.len() != before {
                 self.save_hidden().unwrap_or_else(|e| eprintln!("dock: {e}"));
             }
@@ -156,11 +162,19 @@ impl Apps {
         self.version != pins_version()
     }
 
-    /// Appky na docku: najprv tie z panela Windows v rovnakom poradí, za nimi pripnuté v Spúšťači.
+    pub fn manager_path(&self) -> Option<&Path> {
+        self.manager.as_ref().map(|a| a.path.as_path())
+    }
+
+    /// Appky na docku: najprv správca súborov, potom tie z panela Windows v rovnakom poradí, za nimi pripnuté v Spúšťači.
     pub fn dock(&self) -> impl Iterator<Item = &App> {
         let own = |a: &App| self.all.iter().any(|b| b.pinned && b.path == a.path);
         let listed = self.taskbar.iter().filter(move |a| own(a) || !self.hidden.contains(&a.path));
-        listed.chain(self.all.iter().filter(|a| a.pinned && !self.on_taskbar(&a.path)))
+        let rest = listed.chain(self.all.iter().filter(|a| a.pinned && !self.on_taskbar(&a.path)));
+        let first = self.manager.iter().filter(|a| !self.hidden.contains(&a.path));
+        // Ten istý správca pripnutý z ponuky Štart alebo na paneli Windows by bol na docku dvakrát.
+        let twice = |a: &App| self.manager.as_ref().is_some_and(|m| m.path == a.path || m.name == a.name);
+        first.chain(rest.filter(move |a| !twice(a)))
     }
 
     fn on_taskbar(&self, p: &Path) -> bool {
@@ -171,6 +185,12 @@ impl Apps {
     pub fn dock_pin(&mut self, p: &Path, on: bool) -> io::Result<()> {
         let listed = self.on_taskbar(p);
         self.hidden.retain(|h| h != p);
+        if self.manager_path() == Some(p) {
+            if !on {
+                self.hidden.push(p.into());
+            }
+            return self.save_hidden();
+        }
         if listed && !on {
             self.hidden.push(p.into());
         }
@@ -432,6 +452,10 @@ pub fn open_file(p: PathBuf) {
 
 /// Spúšťa sa na vlastnom vlákne, pomalá appka by inak zastavila ostrov.
 pub fn launch(p: PathBuf) {
+    // Bez samostatnej appky je správca súborov tento program, spustený znova by otvoril nastavenia.
+    if std::env::current_exe().is_ok_and(|e| e == p) {
+        return crate::manager::open("").unwrap_or_else(|e| eprintln!("správca súborov: {e}"));
+    }
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let r = ShellExecuteW(None, w!("open"), &HSTRING::from(p.as_path()), None, None, SW_SHOWNORMAL);
@@ -462,6 +486,18 @@ pub fn reveal(file: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manager_is_first_until_removed() {
+        let app = |n: &str| App { id: n.into(), name: n.into(), path: n.into(), pinned: false };
+        let mut a = Apps::new();
+        (a.taskbar, a.hidden) = (vec![app("Mail"), app("Ostro Súbory")], Vec::new());
+        a.manager = Some(app("Ostro Súbory"));
+        let names = |a: &Apps| a.dock().map(|a| a.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&a), ["Ostro Súbory", "Mail"]);
+        a.hidden.push("Ostro Súbory".into());
+        assert_eq!(names(&a), ["Mail"]);
+    }
 
     #[test]
     fn task_manager_is_in_system_dir() {

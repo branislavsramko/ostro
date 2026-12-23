@@ -1459,7 +1459,7 @@ impl Manager {
             Do::View => self.view_file(),
             Do::Edit => {
                 if let Some((p, false)) = self.full_path(pane, self.panes[pane].tab().cursor) {
-                    edit_file(p, self.tx.clone());
+                    self.edit_here(p);
                 }
             }
             Do::Copy => self.ask_into(What::Copy),
