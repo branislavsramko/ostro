@@ -4,6 +4,9 @@ mod agents;
 mod anim;
 mod apps;
 mod archive;
+#[cfg(test)]
+mod bench;
+mod bin;
 mod browse;
 mod card;
 mod clips;
@@ -23,6 +26,7 @@ mod install;
 mod jobs;
 mod json;
 mod lang;
+mod launcher;
 mod links;
 mod lyrics;
 mod manager;
@@ -123,6 +127,9 @@ const MSG_WEATHER: u32 = WM_APP + 16;
 const MSG_VIDEO: u32 = WM_APP + 17;
 const MSG_WEB: u32 = WM_APP + 18;
 const MSG_PANEL: u32 = WM_APP + 20;
+/// Ikona Štart na docku a načítané ikony otvorenej ponuky.
+pub const MSG_MENU: u32 = WM_APP + 21;
+const MSG_ICONS: u32 = WM_APP + 22;
 
 const T_CLOCK: usize = 1;
 const T_OPEN: usize = 2;
@@ -254,6 +261,7 @@ struct App {
     call_line: mic::Line,
     call: Option<Call>,
     apps: Apps,
+    launcher: Option<launcher::Launcher>,
     /// Píše sa do hľadania. Okno, ktoré malo klávesnicu predtým, ju potom dostane späť.
     typing: Option<HWND>,
 
@@ -297,7 +305,6 @@ struct App {
     /// Podarilo sa zabrať skratku Ctrl+Alt+T.
     web_key: bool,
     obs: Obs,
-
 
     agents: Jobs,
     /// Čo práve robí správca súborov.
@@ -564,17 +571,27 @@ fn previews(p: &Painter) -> Result<Vec<ID2D1Bitmap1>> {
     wallpaper::PREVIEWS.iter().map(one).collect()
 }
 
-fn app_icon(size: i32) -> HICON {
+const FILES_ICO: &[u8] = include_bytes!("../assets/files.ico");
+
+/// Obrázok z `.ico` pre danú veľkosť.
+fn ico_image(ico: &[u8], size: i32) -> &[u8] {
     // V .ico sú obrázky zoradené podľa veľkosti, vezme sa prvý dosť veľký.
-    let ico = include_bytes!("../assets/app.ico");
     let n = ico[4] as usize;
     let entry = |i: usize| &ico[6 + 16 * i..][..16];
     let i = (0..n).find(|&i| entry(i)[0] == 0 || entry(i)[0] as i32 >= size).unwrap_or(n - 1);
     let at = |o: usize| u32::from_le_bytes(entry(i)[o..o + 4].try_into().unwrap()) as usize;
+    &ico[at(12)..at(12) + at(8)]
+}
+
+fn icon_of(ico: &[u8], size: i32) -> HICON {
     unsafe {
-        CreateIconFromResourceEx(&ico[at(12)..at(12) + at(8)], true, 0x00030000, size, size, LR_DEFAULTCOLOR)
+        CreateIconFromResourceEx(ico_image(ico, size), true, 0x00030000, size, size, LR_DEFAULTCOLOR)
             .unwrap_or_default()
     }
+}
+
+fn app_icon(size: i32) -> HICON {
+    icon_of(include_bytes!("../assets/app.ico"), size)
 }
 
 /// Obrys ostrova. Notch (`edge`) má pri okraji obrazovky oblúky, ktorými z neho plynule vychádza.
@@ -736,6 +753,7 @@ impl App {
                 call_line: Default::default(),
                 call: None,
                 apps: Apps::new(),
+                launcher: None,
                 typing: None,
                 section: day::NOTES,
                 notes: None,
@@ -794,6 +812,9 @@ impl App {
         // Nie W: Ctrl+Alt+W na slovenskej klávesnici píše znak |.
         self.web_key = self.shortcut(2, b'T');
         self.shortcut(3, b'O');
+        if unsafe { RegisterHotKey(Some(self.view), 4, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32) }.is_err() {
+            eprintln!("Alt+medzerník už má iná appka");
+        }
         self.watch_notes();
         self.watch_obs();
         self.read_links();
@@ -816,6 +837,43 @@ impl App {
             self.set_open(true);
         }
         self.ring();
+    }
+
+    // --- Ponuka a hľadanie ---
+
+    /// Druhé stlačenie toho istého ju zavrie.
+    fn toggle_launcher(&mut self, menu: bool) {
+        if self.launcher.take().is_some_and(|l| l.is_menu() == menu) {
+            return;
+        }
+        match launcher::Launcher::open(&self.g, self.view, MSG_ICONS, &self.mon.1, self.dpi, menu) {
+            Ok(mut l) => {
+                l.refresh(&self.apps.all);
+                self.launcher = Some(l);
+                self.draw_launcher();
+                if let Some(l) = &self.launcher {
+                    l.show();
+                }
+                // Zoznam mohol medzitým pribudnúť, príde ako `MSG_APPS`.
+                self.apps.load(self.view, MSG_APPS);
+            }
+            Err(e) => eprintln!("ponuka: {e:?}"),
+        }
+    }
+
+    fn draw_launcher(&mut self) {
+        if let Some(l) = &mut self.launcher {
+            let r = l.draw(&self.g, &self.settings.theme());
+            self.check(r);
+        }
+    }
+
+    fn launcher_message(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> {
+        match self.launcher.as_mut()?.message(msg, wp, lp, &self.apps.all)? {
+            launcher::Done::Keep => self.draw_launcher(),
+            launcher::Done::Close => self.launcher = None,
+        }
+        Some(0)
     }
 
     // --- Panel úloh ---
@@ -2000,6 +2058,7 @@ impl App {
 
     fn recover(&mut self) -> Result<()> {
         self.glass = None;
+        self.launcher = None;
         self.strip = None;
         self.track = None;
         self.thumbs.clear();
@@ -2806,6 +2865,9 @@ impl App {
         if let Some(i) = self.desk.iter().position(|t| t.hwnd == hwnd) {
             return self.desk_message(i, msg, wp, lp);
         }
+        if self.launcher.as_ref().is_some_and(|l| l.owns(hwnd)) {
+            return self.launcher_message(msg, wp, lp);
+        }
         if self.bar.as_ref().is_some_and(|b| b.owns(hwnd)) {
             return self.bar_message(hwnd, msg, lp);
         }
@@ -2892,7 +2954,18 @@ impl App {
             MSG_APPS => {
                 self.apps.collect();
                 self.refresh_bar();
+                if let Some(l) = &mut self.launcher {
+                    l.refresh(&self.apps.all);
+                }
+                self.draw_launcher();
                 self.stored(Ok(()));
+            }
+            MSG_MENU => self.toggle_launcher(true),
+            MSG_ICONS => {
+                if let Some(l) = &mut self.launcher {
+                    l.collect(&self.g);
+                }
+                self.draw_launcher();
             }
             MSG_NOTES => {
                 if let Some(mut b) = self.notes.as_ref().and_then(|n| n.take()) {
@@ -2929,6 +3002,7 @@ impl App {
             }
             WM_HOTKEY if wp.0 == 2 => self.toggle_web(),
             WM_HOTKEY if wp.0 == 3 => self.act(Action::Manager),
+            WM_HOTKEY if wp.0 == 4 => self.toggle_launcher(false),
             WM_HOTKEY => self.toggle_mic(),
             MSG_LAYOUT => self.layout(),
             WM_DISPLAYCHANGE | WM_DPICHANGED => unsafe {
@@ -2989,6 +3063,11 @@ impl App {
                     if let Some(b) = &mut self.bar {
                         let r = b.peek(&self.g);
                         self.check(r);
+                    }
+                }
+                launcher::T_FIND => {
+                    if let Some(l) = &mut self.launcher {
+                        l.find();
                     }
                 }
                 taskbar::T_BIG => {

@@ -287,6 +287,9 @@ fn text_row(p: &Painter, t: &Text, n: usize, cell: f32, th: &Theme) {
 impl Manager {
     /// F3 na riadku pod kurzorom.
     pub(super) fn view_file(&mut self) {
+        if self.in_bin(self.active) {
+            return;
+        }
         let t = self.panes[self.active].tab();
         match t.current().map(|e| (t.path.join(&e.name), e.size, e.is_dir())) {
             Some((path, bytes, false)) => self.show_file(path, bytes),

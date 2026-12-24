@@ -8,20 +8,29 @@ use crate::rename::low;
 use crate::shell::{self, Deed, Fate, plain};
 use crate::sums::{self, SHA256, Sum};
 use std::collections::{HashMap, VecDeque};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, Metadata, OpenOptions};
 use std::io::{self, Read, Write};
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use windows::Wdk::Foundation::OBJECT_ATTRIBUTES;
+use windows::Wdk::Storage::FileSystem::{
+    FILE_OPEN_REPARSE_POINT, FILE_RENAME_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT, FileRenameInformation, NtOpenFile,
+    NtSetInformationFile,
+};
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::IO::IO_STATUS_BLOCK;
 use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
 use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
-use windows::core::HSTRING;
+use windows::core::{HSTRING, PWSTR};
 
 #[path = "jobs_far.rs"]
 mod far;
@@ -484,6 +493,80 @@ fn unlock(p: &Path) {
     }
 }
 
+/// Otvorí priečinok tak, že ho ani nič nad ním nejde premenovať ani vymeniť, kým sa drží. `None`, keď on
+/// alebo niečo nad ním (po mazaný priečinok) už priečinkom nie je: cez odkaz by sa mazalo inde.
+fn hold(tops: &[PathBuf], dir: &Path) -> Option<fs::File> {
+    let f = OpenOptions::new()
+        .access_mode(FILE_LIST_DIRECTORY.0 | FILE_TRAVERSE.0)
+        .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(dir)
+        .ok()?;
+    let top = tops.iter().find(|t| dir.starts_with(t))?;
+    let above = dir.ancestors().skip(1).take_while(|a| a.starts_with(top));
+    let real = |m: io::Result<Metadata>| m.is_ok_and(|m| m.is_dir());
+    (real(f.metadata()) && above.into_iter().all(|a| real(fs::symlink_metadata(a)))).then_some(f)
+}
+
+/// Otvorí súbor alebo odkaz priamo v držanom priečinku, bez cesty, na zmazanie alebo presun.
+fn open_in(dir: &fs::File, name: &OsStr) -> io::Result<OwnedHandle> {
+    let mut wide: Vec<u16> = name.encode_wide().collect();
+    let bytes = (wide.len() * 2) as u16;
+    let name = UNICODE_STRING { Length: bytes, MaximumLength: bytes, Buffer: PWSTR(wide.as_mut_ptr()) };
+    let what = OBJECT_ATTRIBUTES {
+        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+        RootDirectory: HANDLE(dir.as_raw_handle()),
+        ObjectName: &name,
+        ..Default::default()
+    };
+    let (mut h, mut state) = (HANDLE::default(), IO_STATUS_BLOCK::default());
+    let share = FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0;
+    let open = FILE_OPEN_REPARSE_POINT.0 | FILE_SYNCHRONOUS_IO_NONALERT.0;
+    unsafe {
+        NtOpenFile(&mut h, DELETE.0 | SYNCHRONIZE.0, &what, &mut state, share, open).ok().map_err(from_windows)?;
+        Ok(OwnedHandle::from_raw_handle(h.0))
+    }
+}
+
+/// Zmaže bez cesty: priečinok, ktorý sa po vyprázdnení zmení na odkaz, tak nemá kam zaviesť.
+/// Súbor iba na čítanie zlyhá a ostane postupnému mazaniu.
+fn remove_in(dir: &fs::File, name: &OsStr) -> io::Result<()> {
+    let f = open_in(dir, name)?;
+    let gone = FILE_DISPOSITION_INFO { DeleteFile: true.into() };
+    let (h, data) = (HANDLE(f.as_raw_handle()), (&raw const gone).cast());
+    unsafe { SetFileInformationByHandle(h, FileDispositionInfo, data, size_of_val(&gone) as u32) }.map_err(from_windows)
+}
+
+/// Presunie z držaného priečinka do druhého držaného, opäť bez cesty. Nikdy nič neprepíše.
+fn move_in(from: &fs::File, to: &fs::File, name: &OsStr) -> io::Result<()> {
+    let f = open_in(from, name)?;
+    let wide: Vec<u16> = name.encode_wide().collect();
+    let at = std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName);
+    let all = (at + wide.len() * 2).max(size_of::<FILE_RENAME_INFORMATION>());
+    // Po ôsmich bajtoch, nech je štruktúra zarovnaná.
+    let mut buf = vec![0u64; all.div_ceil(8)];
+    let info = buf.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
+    let mut state = IO_STATUS_BLOCK::default();
+    unsafe {
+        (*info).RootDirectory = HANDLE(to.as_raw_handle());
+        (*info).FileNameLength = (wide.len() * 2) as u32;
+        let dst = buf.as_mut_ptr().cast::<u8>().add(at).cast::<u16>();
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
+        let h = HANDLE(f.as_raw_handle());
+        NtSetInformationFile(h, &mut state, info.cast(), all as u32, FileRenameInformation).ok().map_err(from_windows)
+    }
+}
+
+/// Zmaže súbor alebo odkaz, nikdy nie priečinok s obsahom.
+fn remove(p: &Path, m: &Metadata) -> io::Result<()> {
+    if m.file_attributes() & FILE_ATTRIBUTE_READONLY.0 != 0 {
+        unlock(p);
+    }
+    // Odkaz na priečinok sa maže ako priečinok.
+    let dir = m.file_attributes() & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
+    if dir { fs::remove_dir(p) } else { fs::remove_file(p) }
+}
+
 /// Vráti sa, až keď disk všetko zapísal.
 fn sync(p: &Path) -> io::Result<()> {
     let attr = fs::symlink_metadata(p)?.file_attributes();
@@ -518,6 +601,16 @@ fn disk(p: &Path) -> Option<u32> {
 
 pub fn same_disk(a: &Path, b: &Path) -> bool {
     !remote::is(a) && !remote::is(b) && disk(a) == disk(b)
+}
+
+/// `same_disk` pre veľa položiek. Zisťovanie disku trvá milisekundy, pre dvojicu priečinkov preto stačí raz.
+/// Odkaz a pripojený disk môžu ležať inde než priečinok, v ktorom sú, tie sa zisťujú každý zvlášť.
+fn same_disk_as(seen: &mut HashMap<(PathBuf, PathBuf), bool>, src: &Path, dst: &Path) -> bool {
+    let link = fs::symlink_metadata(src).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0);
+    match (src.parent(), dst.parent()) {
+        (Some(a), Some(b)) if !link => *seen.entry((a.into(), b.into())).or_insert_with(|| same_disk(a, b)),
+        _ => same_disk(src, dst),
+    }
 }
 
 /// Najbližší priečinok, v ktorom sú všetky. Prázdny, keď sú na rôznych diskoch.
@@ -705,6 +798,11 @@ impl<'a> Run<'a> {
             What::Split(size) => self.split(size),
             What::Join => self.join(),
         };
+        // Zmazané priamo z Koša: jeho záznam už nemá k čomu patriť.
+        if self.job.what == What::Erase {
+            let gone = self.job.pairs.iter().filter(|p| fs::symlink_metadata(&p.0).is_err());
+            gone.for_each(|p| forget_binned(&p.0));
+        }
         let stopped = r.is_err();
         if !stopped {
             self.finish_as_admin();
@@ -767,6 +865,7 @@ impl<'a> Run<'a> {
 
     fn transfer(&mut self) -> Step<()> {
         let mut far = Vec::new();
+        let mut disks = HashMap::new();
         for (i, (src, dst)) in self.job.pairs.iter().enumerate() {
             let (src, dst) = (long(src), long(dst));
             self.q.gate()?;
@@ -778,7 +877,7 @@ impl<'a> Run<'a> {
             if !self.make_parent(&src, &dst)? {
                 continue;
             }
-            let near = if self.moves() && same_disk(&src, &dst) { self.near(&src, &dst)? } else { None };
+            let near = if self.moves() && same_disk_as(&mut disks, &src, &dst) { self.near(&src, &dst)? } else { None };
             match near {
                 Some(done) => {
                     // Dočasný názov je iba medzikrok premenovania.
@@ -888,6 +987,7 @@ impl<'a> Run<'a> {
         self.q.gate()?;
         let Some((to, how)) = self.settle(src, dst)? else { return Ok(Some(false)) };
         if how == How::Merge {
+            self.glide(src, &to)?;
             let Some(names) = self.children(src)? else { return Ok(Some(false)) };
             let mut all = true;
             for n in names {
@@ -920,6 +1020,56 @@ impl<'a> Run<'a> {
                 }
             }
         }
+    }
+
+    /// Pri spájaní priečinkov presunie súbory, ktorých názov je v cieli voľný, jedným vláknom na priečinok.
+    /// Nič neprepíše. Zhody názvov, odkazy, nové priečinky a chyby ostanú na postupný presun, ten sa opýta.
+    /// V jednom priečinku naraz viac vlákien nepracuje, Windows by ich tam radil za sebou a bolo by to pomalšie.
+    fn glide(&mut self, src: &Path, dst: &Path) -> Step<()> {
+        let real = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+        let mut dirs = vec![(src.to_path_buf(), dst.to_path_buf())];
+        let mut at = 0;
+        while at < dirs.len() {
+            self.q.gate()?;
+            let (from, to) = dirs[at].clone();
+            for e in fs::read_dir(&from).into_iter().flatten().flatten() {
+                if e.file_type().is_ok_and(|t| t.is_dir()) && real(&to.join(e.file_name())) {
+                    dirs.push((e.path(), to.join(e.file_name())));
+                }
+            }
+            at += 1;
+        }
+        let n = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8).min(dirs.len());
+        if n < 2 {
+            return Ok(());
+        }
+        let (q, next) = (&self.q, AtomicUsize::new(0));
+        let (tops, ends) = ([src.to_path_buf()], [dst.to_path_buf()]);
+        let worker = || {
+            let mut moved = Vec::new();
+            while let Some((from, to)) = dirs.get(next.fetch_add(1, SeqCst)) {
+                // Ani jeden z dvoch priečinkov sa medzitým nesmie vymeniť za odkaz.
+                let (Some(a_dir), Some(b_dir)) = (hold(&tops, from), hold(&ends, to)) else { continue };
+                for e in fs::read_dir(from).into_iter().flatten().flatten() {
+                    if q.gate().is_err() {
+                        return moved;
+                    }
+                    let (a, b) = (e.path(), to.join(e.file_name()));
+                    if e.file_type().is_ok_and(|t| t.is_file()) && move_in(&a_dir, &b_dir, &e.file_name()).is_ok() {
+                        forget_binned(&a);
+                        moved.push((b, a));
+                    }
+                }
+            }
+            moved
+        };
+        let moved: Vec<_> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..n).map(|_| s.spawn(worker)).collect();
+            all.into_iter().flat_map(|t| t.join().expect("presun")).collect()
+        });
+        // Aj po zastavení: čo sa presunulo, sa musí dať vrátiť.
+        self.back.extend(moved);
+        self.q.gate()
     }
 
     /// Skopíruje, pri presune na iný disk kópiu overí a až potom zmaže originál. Vráti, či sa preniesla celá.
@@ -1112,10 +1262,14 @@ impl<'a> Run<'a> {
         }
     }
 
-    fn measure_all<'b>(&self, all: impl Iterator<Item = &'b PathBuf>) -> Step<()> {
+    fn measure_all<'b>(&self, all: impl Iterator<Item = &'b PathBuf>) -> Step<Vec<PathBuf>> {
         self.q.step(|p| p.counting = true);
+        let mut dirs = Vec::new();
         for p in all {
-            self.measure(p)?;
+            self.q.gate()?;
+            if let Ok(m) = fs::symlink_metadata(p) {
+                self.measure_one(p, &m, &mut dirs)?;
+            }
         }
         let twice = self.moves();
         self.q.step(|p| {
@@ -1123,22 +1277,19 @@ impl<'a> Run<'a> {
             p.bytes_all *= if twice { 2 } else { 1 };
             (p.pace.0, p.pace.1) = (Pace::new(0), Pace::new(0));
         });
-        Ok(())
+        Ok(dirs)
     }
 
-    /// Chyby sa neriešia, ohlási ich samotná operácia.
-    fn measure(&self, p: &Path) -> Step<()> {
-        self.q.gate()?;
-        let Ok(m) = fs::symlink_metadata(p) else { return Ok(()) };
-        self.measure_one(p, &m)
-    }
-
-    fn measure_one(&self, p: &Path, m: &Metadata) -> Step<()> {
+    /// Chyby sa neriešia, ohlási ich samotná operácia. Pri mazaní si zapamätá priečinky.
+    fn measure_one(&self, p: &Path, m: &Metadata, dirs: &mut Vec<PathBuf>) -> Step<()> {
         if m.is_dir() {
             self.q.gate()?;
+            if self.job.what == What::Erase {
+                dirs.push(p.into());
+            }
             for e in fs::read_dir(p).into_iter().flatten().flatten() {
                 if let Ok(m) = e.metadata() {
-                    self.measure_one(&e.path(), &m)?;
+                    self.measure_one(&e.path(), &m, dirs)?;
                 }
             }
         } else if !is_link(m) || self.job.what == What::Erase {
@@ -1801,13 +1952,40 @@ impl<'a> Run<'a> {
 
     fn erase_all(&mut self) -> Step<()> {
         let all: Vec<PathBuf> = self.job.pairs.iter().map(|p| long(&p.0)).collect();
-        self.measure_all(all.iter())?;
+        let dirs = self.measure_all(all.iter())?;
         // Pri mazaní na veľkosti nezáleží.
         self.q.step(|p| p.bytes_all = 0);
+        self.sweep(&all, &dirs)?;
         for p in &all {
             self.count += usize::from(self.erase(p)?);
         }
         Ok(())
+    }
+
+    /// Súbory v priečinkoch zmaže naraz viacerými vláknami, Windows a antivírus ich tak vybavia rýchlejšie.
+    /// Čo nejde, nechá tak: `erase` to potom skúsi po jednom a opýta sa.
+    fn sweep(&self, tops: &[PathBuf], dirs: &[PathBuf]) -> Step<()> {
+        let (q, next) = (&self.q, AtomicUsize::new(0));
+        let n = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8).min(dirs.len());
+        std::thread::scope(|s| {
+            for _ in 0..n {
+                s.spawn(|| {
+                    while let Some(d) = dirs.get(next.fetch_add(1, SeqCst)) {
+                        let Some(held) = hold(tops, d) else { continue };
+                        for e in fs::read_dir(d).into_iter().flatten().flatten() {
+                            if q.gate().is_err() {
+                                return;
+                            }
+                            let Ok(m) = e.metadata() else { continue };
+                            if !m.is_dir() && remove_in(&held, &e.file_name()).is_ok() {
+                                q.step(|p| p.files += 1);
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        q.gate()
     }
 
     fn erase(&mut self, p: &Path) -> Step<bool> {
@@ -1832,9 +2010,7 @@ impl<'a> Run<'a> {
                 }
                 return Ok(all && self.drop_dir(p)?);
             }
-            unlock(p);
-            let link_to_dir = m.file_attributes() & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
-            match if link_to_dir { fs::remove_dir(p) } else { fs::remove_file(p) } {
+            match remove(p, &m) {
                 Ok(()) => {
                     self.q.step(|p| p.files += 1);
                     return Ok(true);
@@ -2449,6 +2625,41 @@ mod tests {
         drop(f);
         let (d, asked) = run(Job::remove(What::Erase, &[t.at("a")]), &[]);
         assert!(asked.is_empty() && d.count == 1 && !t.at("a").exists());
+    }
+
+    #[test]
+    fn swept_folders_are_checked_again() {
+        let t = Temp::new("zametanie");
+        t.put("cudzie/sub/drahe.txt", "x");
+        t.put("a/vlastne.txt", "x");
+        junction(&t.at("a").join("odkaz"), &t.at("cudzie"));
+        let top = [long(&t.at("a"))];
+        // Priečinok, ktorý sa po spočítaní zmenil na odkaz, aj priečinok pod takým.
+        assert!(hold(&top, &long(&t.at("a/odkaz"))).is_none());
+        assert!(hold(&top, &long(&t.at("a/odkaz/sub"))).is_none());
+        let held = hold(&top, &top[0]).unwrap();
+        assert!(fs::rename(t.at("a"), t.at("b")).is_err());
+        drop(held);
+    }
+
+    #[test]
+    fn merging_many_files_asks_only_about_clashes_and_can_be_undone() {
+        let t = Temp::new("spojenie");
+        for d in ["a", "b", "c"] {
+            for i in 0..20 {
+                t.put(&format!("z/d/{d}/{i}.txt"), "nove");
+            }
+            t.put(&format!("do/d/{d}/iny.txt"), "x");
+        }
+        t.put("do/d/b/7.txt", "povodne");
+        let before = t.all();
+        let (done, asked) = run(Job::into_dir(What::Move, &[t.at("z/d")], &t.at("do")), &[(Answer::Skip, false)]);
+        assert_eq!(asked.len(), 1);
+        assert_eq!((t.get("do/d/b/7.txt").unwrap(), t.get("z/d/b/7.txt").unwrap()), ("povodne".into(), "nove".into()));
+        assert_eq!(fs::read_dir(t.at("do/d/b")).unwrap().count(), 21);
+        assert!(!t.at("z/d/a").exists() && !t.at("z/d/c").exists());
+        run(done.back.unwrap(), &[]);
+        assert_eq!(t.all(), before);
     }
 
     #[test]

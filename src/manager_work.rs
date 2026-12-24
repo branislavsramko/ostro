@@ -1,6 +1,7 @@
 //! Práca so súbormi v okne správcu: klávesy, otázky, schránka, polica a ťahanie myšou.
 //! Samotné kopírovanie a mazanie je bez okna v `jobs.rs`.
 use super::*;
+use crate::bin;
 use crate::files;
 use crate::find::Query;
 use crate::jobs::{self, Answer, Done, Job, Progress, Question, Queue, Side, What};
@@ -26,6 +27,9 @@ pub enum Do {
     Folder,
     Bin,
     Undo,
+    /// Tlačidlá pod Košom.
+    Restore,
+    Empty,
     /// Tlačidlá pod porovnaním a pod duplicitami.
     Sync,
     Copies,
@@ -250,7 +254,12 @@ impl Dialog {
 /// Čo nemôže bežať vnútri `with`, lebo správy medzitým vybavuje Windows.
 pub(super) enum Later {
     Drag(Vec<PathBuf>),
-    Menu { at: POINT, dir: PathBuf, picked: Vec<PathBuf>, more: bool },
+    Menu {
+        at: POINT,
+        dir: PathBuf,
+        picked: Vec<PathBuf>,
+        more: bool,
+    },
     /// Okno vlastností si vybavuje správy, nesmie sa otvoriť pod požičaným správcom.
     Properties(PathBuf),
 }
@@ -462,6 +471,9 @@ impl Manager {
     /// Vo výsledkoch hľadania môže byť označený priečinok aj súbor v ňom, ten ide už s ním.
     pub(super) fn chosen(&self, pane: usize) -> Vec<PathBuf> {
         let all: Vec<PathBuf> = self.chosen_rows(pane).into_iter().map(|p| p.0).collect();
+        if self.in_bin(pane) {
+            return all.iter().map(|p| bin::file(p)).collect();
+        }
         if self.panes[pane].tab().find.is_none() {
             return all;
         }
@@ -479,12 +491,50 @@ impl Manager {
         None
     }
 
+    pub(super) fn in_bin(&self, pane: usize) -> bool {
+        bin::is(&self.panes[pane].tab().path)
+    }
+
+    /// V Koši sa dá iba vrátiť a zmazať, o ostatnom sa to človek dozvie.
+    fn binned(&mut self, pane: usize) -> bool {
+        let yes = self.in_bin(pane);
+        if yes {
+            self.toast(tr("V Koši sa dá iba vrátiť alebo zmazať natrvalo").into(), false);
+        }
+        yes
+    }
+
+    /// Vybrané sa presunú, odkiaľ boli zmazané. Ak je tam medzitým niečo iné, fronta sa opýta.
+    fn restore(&mut self) {
+        let pane = self.active;
+        let pairs: Vec<_> = self.chosen(pane).into_iter().filter_map(|f| bin::origin(&f).map(|to| (f, to))).collect();
+        if !pairs.is_empty() {
+            self.taken(pane, true);
+            // `undo`: vrátenie sa už nevracia, v Koši by po ňom ostal súbor bez záznamu.
+            self.submit(Job { what: What::Move, pairs, undo: true, seen: vec![] });
+        }
+    }
+
+    fn ask_empty(&mut self) {
+        let t = self.panes[self.active].tab();
+        let files: Vec<PathBuf> = t.rows.iter().map(|e| bin::file(Path::new(&e.name))).collect();
+        if files.is_empty() {
+            return;
+        }
+        let text = vec![tf("Zmaže sa natrvalo: {}", &[&files.len()]), tr("Zmazané natrvalo sa už nedá vrátiť.").into()];
+        let buttons = vec![(tr("Vysypať"), true), (tr("Zrušiť"), false)];
+        self.ask(tr("Vysypať Kôš?").into(), text, buttons, 1, Ask::Erase(files));
+    }
+
     pub(super) fn in_archive(&self, pane: usize) -> bool {
         archive::split(&self.panes[pane].tab().path).is_some()
     }
 
     /// V archíve sa nič meniť nedá, človek sa dozvie, čo sa s ním dá robiť.
     fn sealed(&mut self, pane: usize) -> bool {
+        if self.binned(pane) {
+            return true;
+        }
         let yes = self.in_archive(pane);
         if yes {
             self.toast(tr("Archív sa dá iba čítať, súbory z neho rozbalíš cez F5").into(), false);
@@ -494,6 +544,9 @@ impl Manager {
 
     /// Čo sa so súbormi na serveri robiť nedá, o tom sa človek dozvie, čo namiesto toho.
     pub(super) fn on_server(&mut self, pane: usize) -> bool {
+        if self.binned(pane) {
+            return true;
+        }
         let yes = remote::is(&self.panes[pane].tab().path);
         if yes {
             self.only_here();
@@ -507,8 +560,7 @@ impl Manager {
 
     /// Otvorená otázka. Kým sa niekde píše, počká.
     pub fn dialog(&self) -> Option<&Dialog> {
-        let free =
-            self.edit.is_none() && self.popup.is_none() && self.palette.is_none() && self.context.is_none();
+        let free = self.edit.is_none() && self.popup.is_none() && self.palette.is_none() && self.context.is_none();
         self.work.dialogs.first().filter(|_| free)
     }
 
@@ -521,6 +573,10 @@ impl Manager {
         }
         if job.pairs.iter().any(|p| p.1.parent().is_some_and(|d| archive::split(d).is_some())) {
             self.toast(tr("Do archívu sa pridávať nedá, vytvor nový cez Alt+F5").into(), false);
+            return 0;
+        }
+        if job.pairs.iter().any(|p| p.1.starts_with(bin::PATH)) {
+            self.binned_target();
             return 0;
         }
         if job.far() && !matches!(job.what, What::Copy | What::Move | What::Rename | What::Erase) {
@@ -541,6 +597,10 @@ impl Manager {
                 t.watch = None;
             }
         }
+    }
+
+    fn binned_target(&mut self) {
+        self.toast(tr("V Koši sa dá iba vrátiť alebo zmazať natrvalo").into(), false);
     }
 
     /// Označené už sú vo fronte. Kurzor prejde na riadok, ktorý po nich ostane.
@@ -646,6 +706,9 @@ impl Manager {
             t += tr("Zastavené");
         }
         self.toast(t, d.back.is_some());
+        if d.what == What::Erase || d.undo {
+            bin::changed();
+        }
         self.panes.iter_mut().flat_map(|p| &mut p.tabs).for_each(|t| t.follow(&d.renamed));
         self.work.remember(d.back);
         if !d.no_bin.is_empty() {
@@ -953,7 +1016,7 @@ impl Manager {
     fn other_place(&self, far: bool) -> PathBuf {
         let all = [1 - self.active, self.active];
         let mut all = all.iter().skip(usize::from(!self.dual)).map(|&p| &self.panes[p].tab().path);
-        let out = all.find(|p| archive::split(p).is_none() && (far || !remote::is(p))).cloned();
+        let out = all.find(|p| archive::split(p).is_none() && !bin::is(p) && (far || !remote::is(p))).cloned();
         out.or_else(|| Some(archive::split(&self.panes[self.active].tab().path)?.0.parent()?.into()))
             .unwrap_or_default()
     }
@@ -1040,7 +1103,8 @@ impl Manager {
     }
 
     fn ask_erase(&mut self, files: Vec<PathBuf>, no_bin: bool) {
-        let mut text = names(&files);
+        let was: Vec<PathBuf> = files.iter().map(|f| bin::origin(f).unwrap_or_else(|| f.clone())).collect();
+        let mut text = names(&was);
         if no_bin {
             text.push(tr("Do Koša sa to nedá presunúť.").into());
         }
@@ -1450,6 +1514,15 @@ impl Manager {
             Do::Stop => self.work.queue.stop(),
             // Pod otázkou sa nič nové nezačne.
             _ if self.dialog().is_some() => {}
+            Do::Bin if self.in_bin(pane) => {
+                let files = self.chosen(pane);
+                if !files.is_empty() {
+                    self.ask_erase(files, false);
+                }
+            }
+            Do::Restore => self.restore(),
+            Do::Empty => self.ask_empty(),
+            Do::Rename | Do::View | Do::Edit | Do::Copy | Do::Move | Do::Folder if self.binned(pane) => {}
             Do::Rename | Do::Edit | Do::Move | Do::Folder | Do::Bin if self.sealed(pane) => {}
             Do::Edit if self.on_server(pane) => {}
             Do::Undo => self.undo(),
@@ -1478,6 +1551,23 @@ impl Manager {
 
     /// Klávesy na prácu so súbormi. `false` = nepatrí sem.
     pub(super) fn work_key(&mut self, key: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
+        let pane = self.active;
+        if self.in_bin(pane) {
+            match key {
+                VK_R if ctrl && shift => self.restore(),
+                VK_E if ctrl && shift => self.ask_empty(),
+                VK_F8 | VK_DELETE if !ctrl => self.work_act(Do::Bin),
+                VK_C | VK_X | VK_V | VK_M | VK_K | VK_J | VK_P | VK_INSERT if ctrl || shift && key == VK_INSERT => {
+                    _ = self.binned(pane)
+                }
+                _ => return self.work_key_here(key, ctrl, shift),
+            }
+            return true;
+        }
+        self.work_key_here(key, ctrl, shift)
+    }
+
+    fn work_key_here(&mut self, key: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
         let pane = self.active;
         let changes = match key {
             VK_C => ctrl && !shift,
@@ -1616,18 +1706,21 @@ impl Manager {
                 _ => return,
             }
         }
-        if empty && t.find.is_some() || self.look.is_some() || self.sealed(pane) || self.on_server(pane) {
+        let bin = self.in_bin(pane);
+        if empty && t.find.is_some() || self.look.is_some() || !bin && (self.sealed(pane) || self.on_server(pane)) {
             return;
         }
         let t = self.panes[pane].tab();
         let picked = if empty { Vec::new() } else { self.chosen(pane) };
         let dir = t.path.clone();
-        if shift {
+        if shift && !bin {
             self.work.later = Some(Later::Menu { at, dir, picked, more: true });
             return;
         }
         let rows = self.menu_rows(pane, &picked);
-        shell::warm(picked.clone());
+        if !bin {
+            shell::warm(picked.clone());
+        }
         let mut c = at;
         unsafe { _ = ScreenToClient(self.hwnd, &mut c) };
         let at_window = (c.x as f32 / self.k, c.y as f32 / self.k);
@@ -1636,6 +1729,12 @@ impl Manager {
     }
 
     fn menu_rows(&self, pane: usize, picked: &[PathBuf]) -> Vec<&'static str> {
+        if self.in_bin(pane) {
+            return match picked {
+                [] => vec!["Ctrl+Shift+E", "-", "Ctrl+A", "Ctrl+R"],
+                _ => vec!["Ctrl+Shift+R", "Shift+F8", "-", "Ctrl+Shift+E"],
+            };
+        }
         if picked.is_empty() {
             return vec!["Ctrl+V", "F7", "-", "Ctrl+A", "Ctrl+R", "-", ""];
         }
@@ -1701,7 +1800,7 @@ impl Manager {
 
     /// Kam by sa súbory pustili na tomto mieste.
     fn drop_place(&self, m: (f32, f32)) -> Option<(Act, Option<usize>, PathBuf)> {
-        self.drop_target(m).filter(|t| archive::split(&t.2).is_none())
+        self.drop_target(m).filter(|t| archive::split(&t.2).is_none() && !bin::is(&t.2))
     }
 
     fn drop_target(&self, m: (f32, f32)) -> Option<(Act, Option<usize>, PathBuf)> {

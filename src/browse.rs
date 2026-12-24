@@ -1,6 +1,7 @@
 //! Správca súborov bez okna: čítanie a triedenie priečinka, karta s históriou a výberom, písanie do poľa, uložený stav.
 use crate::anim::Spring;
 use crate::archive;
+use crate::bin;
 use crate::find::{Find, Mask, Seek};
 use crate::lang::{decimal, tf, tr};
 use crate::remote;
@@ -61,6 +62,9 @@ impl Entry {
 }
 
 pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
+    if bin::is(dir) {
+        return Ok(bin::list());
+    }
     if remote::is(dir) {
         return remote::list(dir);
     }
@@ -202,6 +206,9 @@ pub fn root(p: &Path) -> &Path {
 
 /// Cesta po častiach na klikanie: názov a kam vedie.
 pub fn crumbs(p: &Path) -> Vec<(String, PathBuf)> {
+    if bin::is(p) {
+        return vec![(bin::label().into(), p.into())];
+    }
     let name = |a: &Path| a.file_name().map_or_else(|| label(a), |n| n.to_string_lossy().into());
     let mut all: Vec<_> = p.ancestors().map(|a| (name(a), a.to_path_buf())).collect();
     all.reverse();
@@ -210,6 +217,9 @@ pub fn crumbs(p: &Path) -> Vec<(String, PathBuf)> {
 
 /// Posledná časť cesty, pri disku `C:`. Domovský priečinok na serveri aj so serverom.
 pub fn label(p: &Path) -> String {
+    if bin::is(p) {
+        return bin::label().into();
+    }
     match p.file_name() {
         Some(n) if n != "~" || !remote::is(p) => n.to_string_lossy().into(),
         _ => {
@@ -224,6 +234,9 @@ pub fn typed_path(text: &str, from: &Path) -> Option<PathBuf> {
     let t = text.trim().trim_matches('"').trim();
     if t.is_empty() || t.contains('\0') {
         return None;
+    }
+    if t == bin::PATH {
+        return Some(t.into());
     }
     if t.contains("://") {
         return remote::typed(t);

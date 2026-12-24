@@ -259,20 +259,7 @@ fn window(owner: HWND) -> Result<HWND> {
     unsafe {
         LoadLibraryExW(w!("msftedit.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
         let style = WS_POPUP | WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_NOHIDESEL | ES_WANTRETURN) as u32);
-        CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            w!("RICHEDIT50W"),
-            None,
-            style,
-            0,
-            0,
-            10,
-            10,
-            Some(owner),
-            None,
-            None,
-            None,
-        )
+        CreateWindowExW(WINDOW_EX_STYLE(0), w!("RICHEDIT50W"), None, style, 0, 0, 10, 10, Some(owner), None, None, None)
     }
 }
 

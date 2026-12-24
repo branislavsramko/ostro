@@ -5,8 +5,8 @@ use crate::gfx::*;
 use crate::icons;
 use crate::lang::{self, LANGS, tf, tr};
 use crate::links::{self, AGENTS, Status};
-use crate::takeover::Take;
 use crate::settings::{ALPHA, DOCK_SIZE, DOCK_ZOOM, EDGE, Edge, Motion, PARTS, PROGRESS, ROUND, SIZE, Settings};
+use crate::takeover::Take;
 use crate::theme::*;
 use crate::wallpaper::{KINDS, VIDEO};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
@@ -375,8 +375,9 @@ fn files(p: &Painter, ui: &mut Ui, s: &State) {
     row(p, 146.0, tr("Win+E otvorí Ostro"), tr("Správca súborov namiesto Prieskumníka."));
     switch(p, ui, 152.0, s.takes[1], Action::Take(Take::WinE));
     p.fill(rect(X, 200.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    let more = tr("Prieskumník ostáva v PC a po vypnutí je všetko ako predtým. „Zobraziť v priečinku“ z iných appiek, \
-                   Kôš a Ovládací panel ostávajú v ňom.");
+    let more =
+        tr("Prieskumník ostáva v PC a po vypnutí je všetko ako predtým. „Zobraziť v priečinku“ z iných appiek \
+                   a Ovládací panel ostávajú v ňom.");
     p.text(more, rect(X, 216.0, CW, 60.0), Font::Regular, 12.5, Align::Left, fade(WHITE, 0.55));
 }
 

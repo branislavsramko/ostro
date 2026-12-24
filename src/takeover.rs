@@ -1,4 +1,5 @@
 //! Správca súborov namiesto Prieskumníka: priečinky a Win+E. Iba register tohto používateľa, vypnutím sa všetko vráti.
+use crate::bin;
 use crate::lang::tr;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::Registry::*;
@@ -15,9 +16,10 @@ pub enum Take {
 const CLASSES: &str = "Software\\Classes";
 /// Okno, ktoré Windows otvára na Win+E.
 const WIN_E: &str = "CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}";
-/// Skutočné priečinky, disky a archívy (ZIP; 7z, RAR, TAR). Triedu `Folder` nie, patrí k nej aj Kôš a Ovládací panel.
+/// Skutočné priečinky, disky, archívy (ZIP; 7z, RAR, TAR) a Kôš. Triedu `Folder` nie, patrí k nej aj Ovládací panel.
 /// Ak si človek pre archív vybral vo Windows inú appku, ostane mu ona.
-const FOLDERS: [&str; 4] = ["Directory", "Drive", "CompressedFolder", "ArchiveFolder"];
+const BIN: &str = "CLSID\\{645FF040-5081-101B-9F08-00AA002F954E}";
+const FOLDERS: [&str; 5] = ["Directory", "Drive", "CompressedFolder", "ArchiveFolder", BIN];
 const VERB: &str = "Ostro";
 /// Sem sa odloží, čo na mieste bolo pred Ostrom.
 const BEFORE: &str = "OstroPredtym";
@@ -40,6 +42,14 @@ pub fn set_to(what: Take, exe: &std::path::Path, on: bool) {
 
 /// Otvorí v Prieskumníkovi. Sloveso `open` vymenované, inak by predvolené znova spustilo Ostro.
 pub fn explorer(path: Option<&str>) {
+    // Kôš priamo cez explorer.exe: sloveso by sa mohlo vrátiť k Ostru.
+    if path == Some(bin::PATH) {
+        let exe = crate::apps::system_dir().with_file_name("explorer.exe");
+        if let Err(e) = std::process::Command::new(exe).arg(bin::PATH).spawn() {
+            eprintln!("Kôš: {e}");
+        }
+        return;
+    }
     let Some(path) = target(path) else { return };
     let path = HSTRING::from(path);
     unsafe {
@@ -62,9 +72,7 @@ fn target(path: Option<&str>) -> Option<String> {
 
 fn on_at(root: &str, what: Take) -> bool {
     match what {
-        Take::Folders => {
-            FOLDERS.iter().any(|c| read(&format!("{root}\\{c}\\shell"), "").as_deref() == Some(VERB))
-        }
+        Take::Folders => FOLDERS.iter().any(|c| read(&format!("{root}\\{c}\\shell"), "").as_deref() == Some(VERB)),
         Take::WinE => read(&win_e(root), "").is_some_and(|c| ours(&c)),
     }
 }
@@ -90,7 +98,8 @@ fn set_at(root: &str, what: Take, exe: &str, on: bool) -> Result<()> {
                         write(&verb, BEFORE, &before)?;
                     }
                     write(&verb, "", tr("Otvoriť v Ostre"))?;
-                    write(&format!("{verb}\\command"), "", &format!("\"{exe}\"{ARG} \"%1\""))?;
+                    let what = if class == BIN { bin::PATH } else { "\"%1\"" };
+                    write(&format!("{verb}\\command"), "", &format!("\"{exe}\"{ARG} {what}"))?;
                     write(&shell, "", VERB)?;
                 } else {
                     // Ak si priečinky medzitým vzala iná appka, ostanú jej.
@@ -103,6 +112,9 @@ fn set_at(root: &str, what: Take, exe: &str, on: bool) -> Result<()> {
                     unsafe { _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(&verb)) };
                     drop_empty(&shell);
                     drop_empty(&format!("{root}\\{class}"));
+                    if class == BIN {
+                        drop_empty(&format!("{root}\\CLSID"));
+                    }
                 }
             }
         }

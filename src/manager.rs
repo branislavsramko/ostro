@@ -1,5 +1,6 @@
 //! Okno správcu súborov. Beží v druhom Ostre (`--subory`): zavreté neberie pamäť a jeho pád ostrov nezhodí.
 //! Kreslenie je v `manager_ui.rs`, čítanie, výber a história bez okna v `browse.rs`.
+use crate::bin;
 use crate::browse::*;
 use crate::card::{Action, Ui};
 use crate::day::{GREEN, ORANGE};
@@ -11,7 +12,7 @@ use crate::panels::Pill;
 use crate::settings::{self, Settings};
 use crate::shell::{self, Deed};
 use crate::theme::*;
-use crate::{app_icon, archive, clips, icons, remote, work_area};
+use crate::{FILES_ICO, archive, clips, icon_of, icons, remote, work_area};
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -38,10 +39,10 @@ use windows::core::{BOOL, HSTRING, Interface, PCWSTR, Result, w};
 #[path = "manager_work.rs"]
 pub mod work;
 use work::{Do, Work};
-#[path = "manager_view.rs"]
-pub mod view;
 #[path = "manager_pc.rs"]
 pub mod pc;
+#[path = "manager_view.rs"]
+pub mod view;
 use view::{Preview, See};
 
 /// Čo sa dá v okne stlačiť. Prvé číslo je panel.
@@ -49,6 +50,8 @@ use view::{Preview, See};
 pub enum Act {
     /// Stránka „Tento počítač“, priečinok na nej a ponuka pri písaní cesty.
     Pc,
+    /// Kôš v bočnom paneli.
+    Trash,
     Known(usize),
     Hint(usize),
     Side,
@@ -409,7 +412,7 @@ pub struct Palette {
 }
 
 /// Všetky príkazy a ich skratky. Paleta iba stlačí skratku, príkaz tak nikdy nerobí niečo iné než klávesy.
-pub const COMMANDS: [(&str, &str); 56] = [
+pub const COMMANDS: [(&str, &str); 59] = [
     ("Kopírovať cestu", "Ctrl+Shift+C"),
     ("Vlastnosti", "Alt+Enter"),
     ("Otvoriť", "Enter"),
@@ -435,6 +438,8 @@ pub const COMMANDS: [(&str, &str); 56] = [
     ("Spojiť časti súboru", "Ctrl+J"),
     ("Zmazať do Koša", "F8"),
     ("Zmazať natrvalo", "Shift+F8"),
+    ("Vrátiť z Koša", "Ctrl+Shift+R"),
+    ("Vysypať Kôš", "Ctrl+Shift+E"),
     ("Vrátiť poslednú zmenu", "Ctrl+Z"),
     ("Kopírovať do schránky", "Ctrl+C"),
     ("Vystrihnúť do schránky", "Ctrl+X"),
@@ -449,6 +454,7 @@ pub const COMMANDS: [(&str, &str); 56] = [
     ("Nedávne priečinky", "Alt+Down"),
     ("Vybrať disk", "Alt+F1"),
     ("Tento počítač", "Alt+Home"),
+    ("Kôš", "Alt+End"),
     ("Pripojiť k serveru", "Ctrl+N"),
     ("Pridať medzi obľúbené alebo odobrať", "Ctrl+D"),
     ("Späť", "Alt+Left"),
@@ -489,6 +495,7 @@ fn shortcut(s: &str) -> Option<(VIRTUAL_KEY, bool, bool, bool)> {
         "Right" => VK_RIGHT,
         "Down" => VK_DOWN,
         "Home" => VK_HOME,
+        "End" => VK_END,
         "Num *" => VK_MULTIPLY,
         _ => match name.strip_prefix('F').and_then(|n| n.parse::<u16>().ok()) {
             Some(n) => VIRTUAL_KEY(VK_F1.0 + n - 1),
@@ -605,7 +612,7 @@ fn run(path: &str) -> Result<()> {
         });
 
         let inst: HINSTANCE = GetModuleHandleW(None)?.into();
-        let icon = app_icon(32);
+        let icon = icon_of(FILES_ICO, 32);
         RegisterClassExW(&WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             style: CS_DBLCLKS,
@@ -736,7 +743,7 @@ fn pump() {
 }
 
 /// Klávesy v písanom texte.
-fn line_key(hwnd: HWND, l: &mut Line, key: VIRTUAL_KEY, ctrl: bool, shift: bool) {
+pub(crate) fn line_key(hwnd: HWND, l: &mut Line, key: VIRTUAL_KEY, ctrl: bool, shift: bool) {
     let end = l.text.len();
     match key {
         VK_LEFT => l.step(true, ctrl, shift),
@@ -814,7 +821,9 @@ fn start_reading(t: &mut Tab, job: u64, hidden: bool, watch: bool, tx: &Sender<N
         t.state = State::Reading;
     }
     t.stale = false;
-    let far = remote::is(&t.path);
+    let bin = bin::is(&t.path);
+    // Kôš nie je na jednom disku, voľné miesto sa pri ňom neukazuje.
+    let far = bin || remote::is(&t.path);
     match &t.watch {
         // Pred čítaním, aby sa nestratila zmena, ktorá príde počas neho.
         Some(w) if rows.is_none() => w.again(),
@@ -823,11 +832,12 @@ fn start_reading(t: &mut Tab, job: u64, hidden: bool, watch: bool, tx: &Sender<N
     let (id, path, sort, tx) = (t.id, t.path.clone(), t.sort, tx.clone());
     let filter = t.filter.clone();
     let results = t.find.as_ref().map(|f| (f.seek.clone(), t.rows.clone()));
-    let watch = watch && !far && t.watch.is_none() && results.is_none();
+    let watch = watch && (bin || !far) && t.watch.is_none() && results.is_none();
     std::thread::spawn(move || {
         let from = Instant::now();
         let fresh = rows.is_none();
-        let watch = (fresh && watch).then(|| Watch::new(&path)).flatten();
+        let watched = || if bin { bin::watched() } else { Some(path.clone()) };
+        let watch = (fresh && watch).then(watched).flatten().and_then(|d| Watch::new(&d));
         let again = || match results {
             Some((seek, r)) => Ok(find::recheck(&seek, &path, &r)),
             None => read(&path),
@@ -966,7 +976,9 @@ impl Manager {
                             t.reveal(row, view, false);
                             let path = t.path.clone();
                             self.recent.retain(|r| !same(r, &path));
-                            self.recent.insert(0, path);
+                            if !bin::is(&path) {
+                                self.recent.insert(0, path);
+                            }
                             self.recent.truncate(RECENT);
                         } else if self.edit.as_ref().is_some_and(|e| e.pane == i && e.goal == Goal::Filter) {
                             t.reveal(row, view, false);
@@ -982,7 +994,8 @@ impl Manager {
                     }
                 }
                 // Jediný nájdený súbor sa rovno ukáže vo svojom priečinku.
-                let only = (ended && front && t.order.len() == 1).then(|| t.path.join(&t.entry(0).expect("riadok").name));
+                let only =
+                    (ended && front && t.order.len() == 1).then(|| t.path.join(&t.entry(0).expect("riadok").name));
                 if let Some(found) = only
                     && self.dialog().is_none()
                     && let Some(dir) = found.parent()
@@ -1056,6 +1069,9 @@ impl Manager {
         if t.find.is_some() {
             return self.go(self.active, self.panes[self.active].tab().path.clone(), None);
         }
+        if self.in_bin(self.active) {
+            return self.show_pc();
+        }
         match self.panes[self.active].tab().path.parent() {
             Some(p) => self.go(self.active, p.into(), None),
             // Nad koreňom disku je celý počítač.
@@ -1080,7 +1096,12 @@ impl Manager {
         let pane = self.active;
         let Some((path, dir)) = self.full_path(pane, self.panes[pane].tab().cursor) else { return };
         let inside = self.in_archive(pane);
-        if dir && self.panes[pane].tab().space() {
+        if self.in_bin(pane) {
+            // Ako vo Windows sa z Koša nič neotvára, iba sa povie, odkiaľ to je.
+            if let Some(from) = bin::origin(&bin::file(&path)).as_deref().and_then(Path::parent) {
+                self.toast(tf("Pôvodne v: {}", &[&from.display()]), false);
+            }
+        } else if dir && self.panes[pane].tab().space() {
             self.show_space(path);
         } else if dir || archive::known(&path) && !inside && !remote::is(&path) {
             self.visit(pane, path);
@@ -1426,10 +1447,14 @@ impl Manager {
         let max = w.showCmd == SW_SHOWMAXIMIZED.0 as u32
             || w.showCmd == SW_SHOWMINIMIZED.0 as u32 && w.flags.contains(WPF_RESTORETOMAXIMIZED);
         // Karty na serveroch sa neotvoria, správca by sa hneď po spustení pýtal heslo.
-        let kept = |i: usize| self.panes[i].tabs.iter().filter(|t| !remote::is(&t.path));
+        let kept = |i: usize| self.panes[i].tabs.iter().filter(|t| !remote::is(&t.path) && !bin::is(&t.path));
         let front = |i: usize| {
             let p = &self.panes[i];
-            p.tabs[..p.cur].iter().filter(|t| !remote::is(&t.path)).count().min(kept(i).count().saturating_sub(1))
+            p.tabs[..p.cur]
+                .iter()
+                .filter(|t| !remote::is(&t.path) && !bin::is(&t.path))
+                .count()
+                .min(kept(i).count().saturating_sub(1))
         };
         let s = Saved {
             window: Some([r.left + x, r.top + y, r.right + x, r.bottom + y]),
@@ -1529,6 +1554,7 @@ impl Manager {
         }
         match a {
             Act::Pc => self.show_pc(),
+            Act::Trash => self.go(self.active, bin::PATH.into(), None),
             Act::Known(i) => {
                 if let Some(p) = self.known.get(i).map(|k| k.0.clone()) {
                     self.go(self.active, p, None);
@@ -1900,6 +1926,7 @@ impl Manager {
             VK_UP if alt => self.up(),
             VK_DOWN if alt => self.show_recent(pane),
             VK_HOME if alt => self.show_pc(),
+            VK_END if alt => self.go(pane, bin::PATH.into(), None),
             VK_RETURN if alt => self.ask_properties(),
             VK_F1 if alt => self.show_drives(0),
             VK_F2 if alt => self.show_drives(self.shown() - 1),
@@ -1926,7 +1953,7 @@ impl Manager {
             VK_PRIOR if ctrl => self.up(),
             VK_LEFT | VK_RIGHT if ctrl && self.dual => {
                 // Do druhého panela pôjde priečinok pod kurzorom alebo ten, ktorý je otvorený.
-                let to = self.full_path(pane, at).filter(|p| p.1).map(|p| p.0);
+                let to = self.full_path(pane, at).filter(|p| p.1 && !self.in_bin(pane)).map(|p| p.0);
                 let to = to.unwrap_or_else(|| self.panes[pane].tab().path.clone());
                 self.go(1 - pane, to, None);
                 self.active = pane;
@@ -1968,7 +1995,15 @@ impl Manager {
                 self.title();
             }
             VK_RETURN => self.enter(),
-            VK_BACK => self.up(),
+            VK_BACK | VK_LEFT => self.up(),
+            // Vpravo iba dnu do priečinka a archívu; súbor otvorí len Enter, aby sa nespustil omylom.
+            VK_RIGHT => {
+                let inside = self.in_archive(pane) || self.in_bin(pane);
+                let into = self.full_path(pane, at).filter(|p| p.1 || !inside && !remote::is(&p.0) && archive::known(&p.0));
+                if into.is_some() && !self.in_bin(pane) {
+                    self.enter();
+                }
+            }
             VK_F9 => self.act(Act::Dual),
             VK_INSERT => {
                 self.panes[pane].tab_mut().toggle(at);
@@ -2143,12 +2178,15 @@ impl Manager {
                 self.resized();
             }
             WM_ACTIVATE if wp.0 & 0xffff != 0 => {
+                unsafe { _ = KillTimer(Some(self.hwnd), T_TRIM) };
                 // Čo Windows nesleduje, sa prečíta pri návrate do okna.
                 self.refresh_unwatched();
                 self.read_drives();
                 return None;
             }
             WM_ACTIVATE => {
+                // Kým sa pracuje inde, nech správca nedrží pamäť, ktorú práve nepotrebuje.
+                unsafe { SetTimer(Some(self.hwnd), T_TRIM, 10_000, None) };
                 self.dirty |= self.context.take().is_some();
                 return None;
             }
@@ -2373,12 +2411,7 @@ mod tests {
 
     #[test]
     fn manager_gets_only_the_looks() {
-        let mut s = Settings {
-            language: 2,
-            theme: 3,
-            video: "C:\\moje.mp4".into(),
-            ..Default::default()
-        };
+        let mut s = Settings { language: 2, theme: 3, video: "C:\\moje.mp4".into(), ..Default::default() };
         s.look.on = true;
         let got = Settings::parse(&looks(&s).to_text());
         assert_eq!((got.language, got.theme, got.look), (2, 3, s.look));

@@ -1,6 +1,6 @@
 [package]
 name = "ostro"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2024"
 description = "Natívny ostrov na hornom okraji obrazovky pre Windows 10 a 11"
 
@@ -24,6 +24,8 @@ features = [
   "UI_Notifications",
   "UI_Notifications_Management",
   "Wdk_Graphics_Direct3D",
+  "Wdk_Foundation",
+  "Wdk_Storage_FileSystem",
   "Win32_Devices_Display",
   "Win32_Globalization",
   "Win32_Graphics_Direct2D_Common",
@@ -41,6 +43,7 @@ features = [
   "Win32_Networking_WinHttp",
   "Win32_Networking_WinSock",
   "Win32_Security_Authentication_Identity",
+  "Win32_Security_Authorization",
   "Win32_Security_Credentials",
   "Win32_Security_Cryptography",
   "Win32_Storage_FileSystem",

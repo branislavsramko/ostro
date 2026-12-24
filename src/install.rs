@@ -52,7 +52,7 @@ pub fn make_default() {
     let done = std::env::current_exe().and_then(|me| put(&me, &to)).and_then(|_| {
         unsafe { _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let menu = shortcut().with_file_name("Ostro Súbory.lnk");
-        Ok(link(&menu, &to, tr("Správca súborov"))?)
+        Ok(link(&menu, &to, 1, tr("Správca súborov"))?)
     });
     if let Err(e) = done {
         say(&tf("Inštalácia sa nepodarila: {}", &[&e]), MB_ICONERROR);
@@ -124,7 +124,7 @@ fn stop(class: PCWSTR) {
 
 /// Prvé spustenie po inštalácii: ponuka Štart, zoznam nainštalovaných appiek a cesta pri spúšťaní s Windows.
 pub fn register() {
-    let r = link(&shortcut(), &target(), tr("Ostrov na okraji obrazovky")).and_then(|_| entry(ENTRY, &target()));
+    let r = link(&shortcut(), &target(), 0, tr("Ostrov na okraji obrazovky")).and_then(|_| entry(ENTRY, &target()));
     if let Err(e) = r {
         say(&tf("Ostro je nainštalované, ale chýba v ponuke Štart alebo v zozname appiek: {}", &[&e]), MB_ICONWARNING);
     }
@@ -139,10 +139,11 @@ pub fn register() {
     }
 }
 
-fn link(at: &Path, exe: &Path, about: &str) -> Result<()> {
+fn link(at: &Path, exe: &Path, icon: i32, about: &str) -> Result<()> {
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         l.SetPath(&HSTRING::from(exe))?;
+        l.SetIconLocation(&HSTRING::from(exe), icon)?;
         l.SetDescription(&HSTRING::from(about))?;
         l.cast::<IPersistFile>()?.Save(&HSTRING::from(at), true)
     }

@@ -30,11 +30,12 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Shell::{
-    ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, ADLT_RECENT, APPBARDATA, ApplicationDocumentLists, IApplicationDocumentLists,
-    IShellItem, IShellItem2, SHAppBarMessage, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
-};
 use windows::Win32::UI::Shell::Common::IObjectArray;
+use windows::Win32::UI::Shell::{
+    ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, ADLT_RECENT, APPBARDATA, ApplicationDocumentLists,
+    IApplicationDocumentLists, IShellItem, IShellItem2, SHAppBarMessage, SHCreateItemFromParsingName,
+    SIGDN_FILESYSPATH,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, GUID, HRESULT, HSTRING, IUnknown, PCSTR, PWSTR, Result, interface, w};
 
@@ -258,6 +259,18 @@ pub fn raise(h: isize) {
         }
         let _ = SetForegroundWindow(w);
     }
+}
+
+/// Či je vpredu ponuka Štart alebo hľadanie z nej.
+fn start_open() -> bool {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    mic::process_path(pid).is_ok_and(|p| is_start(&p))
+}
+
+fn is_start(exe: &str) -> bool {
+    let name = exe.rsplit('\\').next().unwrap_or_default();
+    ["SearchHost.exe", "StartMenuExperienceHost.exe"].iter().any(|n| name.eq_ignore_ascii_case(n))
 }
 
 pub fn close(wins: &[isize]) {
@@ -743,7 +756,7 @@ impl Bar {
     fn describe(&self, s: Option<Slot>) {
         let text = match s {
             None => String::new(),
-            Some(Slot::Start) => tr("Štart").into(),
+            Some(Slot::Start) => tr("Ponuka").into(),
             // Pri otvorenej appke popisok nahradia náhľady okien.
             Some(Slot::App(i)) => {
                 self.items.get(i).filter(|i| i.wins.is_empty()).map_or(String::new(), |i| i.name.clone())
@@ -774,6 +787,10 @@ impl Bar {
     /// Klik. Ak má otvoriť ponuku, vráti jej položky.
     pub fn click(&mut self, hwnd: HWND, m: (f32, f32), left: bool) -> Menu {
         let slot = self.under(self.local(hwnd, m));
+        // Otvorený Štart drží popredie a žiadne okno cez neho nepustí, najprv ho treba zavrieť.
+        if (left || slot != Some(Slot::Start)) && start_open() {
+            press(&[VK_LWIN]);
+        }
         if let Some(h) = self.window(slot) {
             if left && matches!(slot, Some(Slot::Shut(_))) {
                 self.set_big(None);
@@ -792,7 +809,10 @@ impl Bar {
             (Some(Slot::Win(_) | Slot::Shut(_)), _) => {}
             // Medzery medzi náhľadmi.
             (None, _) if hwnd != self.main.hwnd => {}
-            (Some(Slot::Start), true) => press(&[VK_LWIN]),
+            // Vlastná ponuka; Windows Štart ostáva na klávese Win a pravý klik ukáže jeho Win+X.
+            (Some(Slot::Start), true) => unsafe {
+                _ = PostMessageW(Some(self.view), crate::MSG_MENU, WPARAM(0), LPARAM(0));
+            },
             (Some(Slot::Start), false) => press(&[VK_LWIN, VK_X]),
             (Some(Slot::App(i)), left) => {
                 let Some(i) = self.items.get(i) else { return Vec::new() };
@@ -967,7 +987,6 @@ impl Bar {
         let show = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         unsafe { SetWindowPos(peek.pane.hwnd, Some(HWND_TOPMOST), x, y, pw, ph, show) }
     }
-
 }
 
 impl Drop for Bar {
@@ -1028,7 +1047,7 @@ fn swell(x: f32, m: f32, (from, to): (f32, f32), grow: f32) -> f32 {
 }
 
 /// Priesvitný podklad s okrajom.
-fn glass(p: &Painter, r: Rect, radius: f32, th: &Theme, alpha: f32) {
+pub(crate) fn glass(p: &Painter, r: Rect, radius: f32, th: &Theme, alpha: f32) {
     let radius = radius * th.round;
     p.fill(r, radius, fade(th.bg, alpha));
     p.border(r, radius, th, 0.18);
@@ -1050,7 +1069,8 @@ fn app_id_of(i: &Item, r: Option<&IApplicationResolver>) -> Option<String> {
 fn recent(id: &str) -> Vec<PathBuf> {
     let read = || -> Result<Vec<PathBuf>> {
         unsafe {
-            let list: IApplicationDocumentLists = CoCreateInstance(&ApplicationDocumentLists, None, CLSCTX_INPROC_SERVER)?;
+            let list: IApplicationDocumentLists =
+                CoCreateInstance(&ApplicationDocumentLists, None, CLSCTX_INPROC_SERVER)?;
             list.SetAppID(&HSTRING::from(id))?;
             let all: IObjectArray = list.GetList(ADLT_RECENT, RECENT)?;
             Ok((0..all.GetCount()?.min(RECENT))
@@ -1163,6 +1183,12 @@ fn tooltip(hwnd: HWND, inst: HINSTANCE) -> HWND {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_is_recognised() {
+        assert!(is_start(r"C:\Windows\SystemApps\X\SearchHost.exe"));
+        assert!(!is_start(r"C:\Windows\explorer.exe"));
+    }
 
     /// Skutočné nedávne súbory a cesty appiek z tohto PC.
     #[test]

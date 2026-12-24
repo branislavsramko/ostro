@@ -293,7 +293,7 @@ fn from_text(s: &str) -> Vec<App> {
 }
 
 /// Bez rozdielu veľkosti písmen a diakritiky: „nas“ nájde „Nástroj“. Začiatok slova má prednosť.
-fn rank(name: &str, q: &str) -> Option<u8> {
+pub(crate) fn rank(name: &str, q: &str) -> Option<u8> {
     let (n, q): (Vec<u16>, Vec<u16>) = (name.encode_utf16().collect(), q.encode_utf16().collect());
     let flags = FIND_FROMSTART | (NORM_IGNORECASE | NORM_IGNORENONSPACE).0;
     let mut from = 0;
@@ -408,6 +408,12 @@ pub const ICON: u32 = 128;
 
 /// Ikona ako BGRA s vynásobenou priehľadnosťou.
 pub fn icon(p: &Path) -> Result<Vec<u8>> {
+    // Správca súborov je ten istý .exe ako Ostro, shell by mu dal ikonu Ostra.
+    if p == crate::install::manager() {
+        let wic = crate::picture::factory()?;
+        let png = crate::ico_image(crate::FILES_ICO, 256);
+        return crate::picture::from_bytes(&wic, png, |f| crate::picture::cover(&wic, f, ICON, ICON, 256));
+    }
     unsafe {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(p), None)?;
         let side = ICON as i32;
@@ -455,6 +461,12 @@ pub fn launch(p: PathBuf) {
     // Bez samostatnej appky je správca súborov tento program, spustený znova by otvoril nastavenia.
     if std::env::current_exe().is_ok_and(|e| e == p) {
         return crate::manager::open("").unwrap_or_else(|e| eprintln!("správca súborov: {e}"));
+    }
+    // Sloveso `open` obíde predvolený správca a priečinok by otvoril Prieskumník.
+    if p.is_dir()
+        && let Some(path) = p.to_str()
+    {
+        return crate::manager::open(path).unwrap_or_else(|e| eprintln!("správca súborov: {e}"));
     }
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

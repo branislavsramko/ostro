@@ -1,4 +1,5 @@
 //! Kreslenie správcu súborov a ikony súborov.
+use crate::bin;
 use crate::browse::*;
 use crate::card::{Action, Ui};
 use crate::find::{self, Seek};
@@ -304,6 +305,8 @@ impl Manager {
         };
         let mut remove = None;
         line(icons::DESKTOP, tr("Tento počítač"), y, 30.0, self.pc.is_some(), Act::Pc);
+        y += 31.0;
+        line(icons::TRASH, bin::label(), y, 30.0, self.pc.is_none() && bin::is(here), Act::Trash);
         y += 39.0;
         title(tr("Obľúbené"), y);
         y += 26.0;
@@ -502,6 +505,10 @@ impl Manager {
             let path = Path::new(&e.name);
             let path = versus.and_then(|other| path.strip_prefix(other).ok()).unwrap_or(path);
             let mut more = path.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+            if bin::is(&t.path) {
+                let from = bin::origin(&bin::file(path));
+                more = from.and_then(|f| f.parent().map(|d| d.display().to_string())).unwrap_or_default();
+            }
             if versus.is_some() {
                 let (icon, text) = difference(e.tag);
                 match icon {
@@ -550,6 +557,7 @@ impl Manager {
             State::Ready if t.find.is_some() => {
                 t.find.as_ref().and_then(|f| f.verdict()).unwrap_or(tr("Nič sa nenašlo"))
             }
+            State::Ready if bin::is(&t.path) => tr("Kôš je prázdny"),
             State::Ready => tr("Priečinok je prázdny"),
         };
         if !message.is_empty() {
@@ -659,7 +667,14 @@ impl Manager {
             Seek::Twins(_) => Some((tr("Označiť kópie"), Do::Copies)),
             _ => None,
         });
-        if let Some((name, a)) = tool {
+        // Sprava doľava.
+        let tools = match tool {
+            _ if bin::is(&t.path) && !t.order.is_empty() => {
+                vec![(tr("Vysypať Kôš"), Do::Empty), (tr("Vrátiť z Koša"), Do::Restore)]
+            }
+            tool => tool.into_iter().collect(),
+        };
+        for (name, a) in tools {
             let n = p.width(name, Font::Semibold, 12.0) + 20.0;
             let b = Rect { left: r.right - n, top: r.top + 2.0, bottom: r.bottom - 4.0, ..r };
             // Tlačidlo sa týka karty, na ktorej je, nie druhého panela.
@@ -853,9 +868,11 @@ impl Manager {
             y += all;
         }
         // Ponuky patria pod prvé pole a kreslia sa až nakoniec, nad zvyškom otázky.
-        let below = d.fields.first().filter(|_| d.at == 0 && !d.hints.is_empty()).map(|f| {
-            rect(left, r.top + 50.0 + text, inner, field(f.0) - 6.0)
-        });
+        let below = d
+            .fields
+            .first()
+            .filter(|_| d.at == 0 && !d.hints.is_empty())
+            .map(|f| rect(left, r.top + 50.0 + text, inner, field(f.0) - 6.0));
         for (i, ((label, on), (x, row))) in d.checks.iter().zip(boxes).enumerate() {
             let c = rect(left + x, y + 8.0 + 30.0 * row, checks[i] - 8.0, 24.0);
             let over = hot(ui, c, Act::Work(Do::Check(i)));
@@ -901,7 +918,11 @@ impl Manager {
         }
         if let Some(at) = below {
             let fit = ((h - at.bottom - 20.0) / 30.0).max(1.0) as usize;
-            let rows = d.hints.iter().take(fit).map(|h| (icons::FOLDER, h.trim_end_matches('\\').rsplit('\\').next().unwrap_or(h)));
+            let rows = d
+                .hints
+                .iter()
+                .take(fit)
+                .map(|h| (icons::FOLDER, h.trim_end_matches('\\').rsplit('\\').next().unwrap_or(h)));
             self.menu(p, ui, &at, rows.collect(), d.hint, Act::Hint);
         }
     }

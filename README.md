@@ -6,7 +6,17 @@ pripomienky, widgety, spúšťač appiek a ďalšie.
 Appka je po anglicky. Slovenčinu, češtinu, nemčinu, španielčinu alebo francúzštinu si vyberieš v nastaveniach
 (**Settings → General**, úplne dole).
 
-## Čo je nové vo verzii 1.4.0
+## Čo je nové vo verzii 1.5.0
+
+- **Vlastná ponuka:** prvá ikona na docku otvorí pripnuté a najpoužívanejšie appky, hľadanie a tlačidlá na zamknutie,
+  uspatie, reštart a vypnutie. Appku pripneš pravým klikom. Windows Štart ostáva na klávese Win.
+- **Hľadanie cez Alt+medzerník:** appky, súbory, prezeranie priečinkov písaním cesty, kalkulačka, príkazy systému,
+  PowerShell (`>`) a Google. Súbory hľadá [Everything](https://www.voidtools.com), ak je v počítači. Ak má Alt+medzerník
+  iná appka (napríklad Flow Launcher), treba ju vypnúť alebo jej skratku zmeniť a Ostro spustiť znova.
+- **Správca súborov:** šípka vpravo vojde do priečinka, vľavo ide o úroveň vyššie. Kôš priamo v správcovi.
+- Rýchlejšia práca s veľkým počtom súborov a nové ikony.
+
+## Vo verzii 1.4.0
 
 - Textový súbor sa dá v správcovi súborov rovno upraviť: klikni do náhľadu alebo stlač **F4**. Funguje výber a kopírovanie,
   **Ctrl+S** uloží, **Esc** zavrie. Poznámkový blok sa už neotvára.
