@@ -20,6 +20,8 @@ const ITEM: f32 = 114.0;
 pub struct Desk<'a> {
     pub clips: &'a [Clip],
     pub filter: usize,
+    /// Hľadaný text v histórii, kým nie je prázdny, filtre sa neberú.
+    pub query: &'a str,
     pub shelf: &'a [PathBuf],
     pub thumbs: &'a Thumbs,
     pub scroll: f32,
@@ -49,8 +51,16 @@ const FILTERS: [Filter; 6] = [
     ("Pripnuté", |c| c.pinned),
 ];
 
-pub fn clips_scroll(clips: &[Clip], filter: usize) -> f32 {
-    let n = clips.iter().filter(|c| FILTERS[filter].1(c)).count() as f32;
+/// Čo je vidno: nájdené hľadaním, inak podľa filtra.
+/// shortcut: texty sa prevádzajú na malé písmená pri každom kreslení; pri veľkej histórii si ich odložiť.
+pub fn shown<'a>(clips: &'a [Clip], filter: usize, query: &str) -> Vec<&'a Clip> {
+    let q = query.to_lowercase();
+    let fits = |c: &Clip| if q.is_empty() { FILTERS[filter].1(c) } else { c.hay().contains(&q) };
+    clips.iter().filter(|c| fits(c)).collect()
+}
+
+pub fn clips_scroll(clips: &[Clip], filter: usize, query: &str) -> f32 {
+    let n = shown(clips, filter, query).len() as f32;
     (n * CLIP.1 - (CLIP.1 - CLIP.0) - (W - 2.0 * X)).max(0.0)
 }
 
@@ -74,7 +84,12 @@ pub fn ago(at: u64, now: u64) -> String {
 }
 
 pub fn pill(p: &Painter, ui: &mut Ui, x: f32, text: &str, on: bool, a: Action) -> f32 {
-    let w = p.width(text, Font::Semibold, 14.0) + 24.0;
+    pill_pad(p, ui, x, text, 24.0, on, a)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pill_pad(p: &Painter, ui: &mut Ui, x: f32, text: &str, pad: f32, on: bool, a: Action) -> f32 {
+    let w = p.width(text, Font::Semibold, 14.0) + pad;
     let r = rect(x, 41.0, w, 31.0);
     let hot = ui.hot(r, a);
     p.fill(r, 15.5, if on { rgb(0xf2f1ed) } else { fade(WHITE, if hot { 0.18 } else { 0.1 }) });
@@ -104,16 +119,31 @@ pub fn arrows(p: &Painter, ui: &mut Ui, d: &Desk, y: f32) {
 }
 
 pub fn clips(p: &Painter, ui: &mut Ui, d: &Desk) {
-    let mut x = X;
-    for (i, f) in FILTERS.iter().enumerate() {
-        x = pill(p, ui, x, tr(f.0), i == d.filter, Action::Filter(i));
+    let typing = d.panel.typing;
+    if typing || !d.query.is_empty() {
+        let r = rect(X, 41.0, W - 2.0 * X, 31.0);
+        let hint = tr("Hľadať v schránke");
+        crate::panels::field(p, ui, r, icons::SEARCH, hint, d.query, typing, 0.0, Action::ClipSearch);
+    } else {
+        // Vpravo sú dve okrúhle tlačidlá, pri dlhších slovách sa filtre zúžia.
+        let text: f32 = FILTERS.iter().map(|f| p.width(tr(f.0), Font::Semibold, 14.0)).sum();
+        let pad = ((W - 2.0 * X - 74.0 - 6.0 * 6.0 - text) / 6.0).clamp(8.0, 24.0);
+        let mut x = X;
+        for (i, f) in FILTERS.iter().enumerate() {
+            x = pill_pad(p, ui, x, tr(f.0), pad, i == d.filter, Action::Filter(i));
+        }
+        let mut round = |right: f32, icon: &'static str, a: Action| {
+            let r = rect(right - 31.0, 41.0, 31.0, 31.0);
+            let hot = ui.hot(r, a);
+            p.fill(r, 15.5, fade(WHITE, if hot { 0.18 } else { 0.1 }));
+            p.icon(icon, right - 15.5, 56.5, 15.0, 2.0, fade(WHITE, 0.82));
+        };
+        round(W - X, icons::SEARCH, Action::ClipSearch);
+        if d.clips.iter().any(|c| !c.pinned) {
+            round(W - X - 37.0, icons::TRASH, Action::ClipsClear);
+        }
     }
-    if d.clips.iter().any(|c| !c.pinned) {
-        let r = rect(W - 104.0, 41.0, 80.0, 31.0);
-        let hot = ui.hot(r, Action::ClipsClear);
-        p.text(tr("Vymazať"), r, Font::Semibold, 14.0, Align::Right, fade(WHITE, if hot { 1.0 } else { 0.62 }));
-    }
-    let shown: Vec<_> = d.clips.iter().filter(|c| FILTERS[d.filter].1(c)).collect();
+    let shown = shown(d.clips, d.filter, d.query);
     if shown.is_empty() {
         let r = rect(X, 160.0, W - 2.0 * X, 30.0);
         p.text(tr("Nič tu nie je"), r, Font::Regular, 16.0, Align::Center, fade(WHITE, 0.55));

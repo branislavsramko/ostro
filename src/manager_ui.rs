@@ -28,13 +28,17 @@ use windows::core::{HSTRING, Interface, Result, w};
 
 /// Výška riadka a horného pruhu s tlačidlami okna.
 pub const ROW: f32 = 28.0;
+/// Dlaždica mriežky: najmenšia šírka a výška.
+pub const TILE: (f32, f32) = (118.0, 122.0);
+/// Miesto na náhľad v dlaždici.
+const PICTURE: (f32, f32) = (96.0, 72.0);
 pub const TOP: f32 = 44.0;
 const SIDE: f32 = 200.0;
 /// V užšom okne by bočný panel zobral miesto zoznamom.
 const SIDE_FROM: f32 = 760.0;
-const GAP: f32 = 8.0;
+pub const GAP: f32 = 8.0;
 /// Spodný pruh s klávesmi a priebehom.
-const BAR: f32 = 40.0;
+pub const BAR: f32 = 40.0;
 const TEXT: f32 = 13.0;
 
 /// Kde sú časti jedného panela.
@@ -161,6 +165,7 @@ impl Manager {
     }
 
     pub fn render(&mut self) -> Result<()> {
+        self.fit();
         // Kreslenie číta celý stav, mení iba klikateľné plochy a pripravené pásy.
         let mut ui = std::mem::take(&mut self.ui);
         let mut strips = [0, 1].map(|i| std::mem::take(&mut self.panes[i].strip));
@@ -228,7 +233,10 @@ impl Manager {
                 }
                 self.hints(&p, ui, &places);
             }
-            self.bar(&p, ui, w, h);
+            match &self.pick {
+                Some(pick) => self.pick_bar(&p, ui, pick, w, h),
+                None => self.bar(&p, ui, w, h),
+            }
         }
         ui.mouse = mouse;
         self.context_menu(&p, ui, w, h);
@@ -246,11 +254,13 @@ impl Manager {
         button(p, ui, icons::RIGHT, (98.0, y), t.can(false), Act::Forward);
         button(p, ui, icons::UP, (130.0, y), t.path.parent().is_some(), Act::Up);
         let x = w - 3.0 * 46.0;
-        button(p, ui, icons::TEXT, (x - 134.0, y), true, Act::Palette);
-        button(p, ui, icons::SEARCH, (x - 98.0, y), true, Act::Find);
-        for (icon, x, on, a) in
-            [(icons::EYE, x - 62.0, self.hidden, Act::Hidden), (icons::PANES, x - 26.0, self.dual, Act::Dual)]
-        {
+        button(p, ui, icons::TEXT, (x - 170.0, y), true, Act::Palette);
+        button(p, ui, icons::SEARCH, (x - 134.0, y), true, Act::Find);
+        for (icon, x, on, a) in [
+            (icons::GRID, x - 62.0, self.grid, Act::Grid),
+            (icons::EYE, x - 98.0, self.hidden, Act::Hidden),
+            (icons::PANES, x - 26.0, self.dual, Act::Dual),
+        ] {
             if on {
                 p.fill(rect(x - 15.0, y - 15.0, 30.0, 30.0), 9.0, fade(self.th.accent, 0.24));
             }
@@ -475,6 +485,9 @@ impl Manager {
 
     /// Riadky zoznamu do pripraveného pásu tak, aby bol pixel `zero` hore. Výber a kurzor sa kreslia pod ním až v okne.
     fn rows(&self, p: &Painter, i: usize, from: i64, to: i64, zero: i64) {
+        if self.grid {
+            return self.tiles(p, i, from, to, zero);
+        }
         let (t, h) = (self.panes[i].tab(), self.row() as i64);
         let (_, places) = self.places();
         let Some(at) = &places[i] else { return };
@@ -543,6 +556,41 @@ impl Manager {
         }
     }
 
+    /// Rady dlaždíc do pásu, rovnako ako `rows`.
+    fn tiles(&self, p: &Painter, i: usize, from: i64, to: i64, zero: i64) {
+        let (t, h) = (self.panes[i].tab(), self.row() as i64);
+        let (n, width) = self.cells(i);
+        let w = width as f32 / self.k;
+        for line in from / h..=(to - 1).max(0) / h {
+            for column in 0..n {
+                let Some(e) = t.entry(line as usize * n + column) else { return };
+                p.place((column as f64 * width) as f32, (line * h - zero) as f32, self.k);
+                let a = if e.is_hidden() { 0.5 } else { 1.0 };
+                let (ext, mid) = (e.ext(), w / 2.0);
+                let room = rect(mid - PICTURE.0 / 2.0, 8.0, PICTURE.0, PICTURE.1);
+                if e.is_dir() {
+                    p.icon(icons::FOLDER, mid, 44.0, 60.0, 0.0, fade(self.th.accent, a));
+                } else if let Some(b) = self.icons.thumbnail(&ext, &t.path, e) {
+                    let size = unsafe { b.GetSize() };
+                    let k = (PICTURE.0 / size.width).min(PICTURE.1 / size.height);
+                    let (bw, bh) = (size.width * k, size.height * k);
+                    p.image(&b, rect(mid - bw / 2.0, 44.0 - bh / 2.0, bw, bh), a);
+                } else {
+                    match self.icons.get(&ext, &t.path, e) {
+                        Some(b) => p.image(&b, rect(mid - 24.0, 20.0, 48.0, 48.0), a),
+                        None => p.icon(icons::PAGE, mid, room.top + 36.0, 48.0, 1.5, fade(WHITE, 0.55 * a)),
+                    }
+                }
+                let name = e.file().to_string_lossy();
+                // Vyšší rámec sa láme na dva riadky; dlhší názov sa nezmestí ani tak.
+                let label = rect(5.0, 84.0, w - 10.0, 34.0);
+                let fits = p.width(&name, Font::Regular, 12.0) <= (w - 10.0) * 2.0;
+                let align = if fits { Align::Center } else { Align::Left };
+                p.crop(label, || p.text(&name, label, Font::Regular, 12.0, align, fade(WHITE, 0.92 * a)));
+            }
+        }
+    }
+
     fn list(&self, p: &Painter, ui: &mut Ui, i: usize, at: &Place, strip: &Strip) {
         let t = self.panes[i].tab();
         hot(ui, at.list, Act::Body(i));
@@ -567,18 +615,25 @@ impl Manager {
             return p.text(message, r, Font::Regular, 14.0, Align::Center, fade(WHITE, 0.55));
         }
         // Zvýraznenie riadkov je pod textom, preto sa pri výbere a pohybe myši text nekreslí znova.
-        let over = ui.mouse.filter(|m| self.under(*m) == Some(Act::Body(i))).map(|m| self.row_at(i, m.1));
+        let over = ui.mouse.filter(|m| self.under(*m) == Some(Act::Body(i))).map(|m| self.row_at(i, m));
         let (k, active) = (self.k, i == self.active);
         p.place(0.0, 0.0, 1.0);
+        let (n_wide, cell) = self.cells(i);
         p.crop(rect(x as f32, y as f32, w as f32, h as f32), || {
-            for n in top / row..=(top + h - 1) / row {
-                if n as usize >= t.order.len() {
+            let first = (top / row) as usize * n_wide;
+            for n in first..(((top + h - 1) / row) as usize + 1) * n_wide {
+                if n >= t.order.len() {
                     break;
                 }
-                let (n, py) = (n as usize, (y as i64 + n * row - top) as f32);
-                let r = rect(x as f32 + 6.0 * k, py + k, w as f32 - 20.0 * k, row as f32 - 2.0 * k);
+                let py = (y as i64 + (n / n_wide) as i64 * row - top) as f32;
+                let r = if self.grid {
+                    let left = x as f32 + ((n % n_wide) as f64 * cell) as f32;
+                    rect(left + 3.0 * k, py + 2.0 * k, cell as f32 - 6.0 * k, row as f32 - 4.0 * k)
+                } else {
+                    rect(x as f32 + 6.0 * k, py + k, w as f32 - 20.0 * k, row as f32 - 2.0 * k)
+                };
                 // Čiara oddeľuje skupiny duplicít a druhy rozdielov.
-                if n > 0 && t.entry(n).map(|e| e.tag) != t.entry(n - 1).map(|e| e.tag) {
+                if !self.grid && n > 0 && t.entry(n).map(|e| e.tag) != t.entry(n - 1).map(|e| e.tag) {
                     p.fill(rect(r.left, py - 0.5 * k, r.right - r.left, k), 0.0, fade(WHITE, 0.1));
                 }
                 let round = 7.0 * k * self.th.round;
@@ -599,7 +654,12 @@ impl Manager {
         });
         strip.draw(p, x as f32, y as f32);
         let row_rect = |n: usize| {
-            let py = (n as i64 * row - top) as f32 / k + at.list.top;
+            let py = ((n / n_wide) as i64 * row - top) as f32 / k + at.list.top;
+            if self.grid {
+                let w = cell as f32 / k;
+                let left = at.list.left + (n % n_wide) as f32 * w;
+                return Rect { left: left + 3.0, top: py + 2.0, right: left + w - 3.0, bottom: py + TILE.1 - 2.0 };
+            }
             Rect { left: at.list.left + 6.0, top: py + 1.0, right: at.list.right - 14.0, bottom: py + ROW - 1.0 }
         };
         p.place(0.0, 0.0, k);
@@ -615,7 +675,8 @@ impl Manager {
                 && let Some(n) = (0..t.order.len()).find(|&n| t.entry(n).is_some_and(|e| e.name == *name))
             {
                 let (r, round) = (row_rect(n), 7.0 * self.th.round);
-                let r = Rect { left: r.left + 26.0, ..r };
+                // V mriežke sa píše na mieste názvu pod obrázkom.
+                let r = if self.grid { Rect { top: r.bottom - 30.0, ..r } } else { Rect { left: r.left + 26.0, ..r } };
                 p.fill(r, round, Color { a: 1.0, ..self.th.bg });
                 p.fill(r, round, fade(WHITE, 0.1));
                 p.stroke(r, round, 1.5, self.th.accent);
@@ -1060,6 +1121,12 @@ impl Manager {
 /// Tieto súbory majú každý vlastnú ikonu, ostatným ju určuje prípona. `MSC` ju môže mať na cudzom serveri.
 const OWN: [&str; 6] = ["EXE", "LNK", "ICO", "URL", "CUR", "SCR"];
 const MAX_ICONS: usize = 600;
+/// Iba obrázky, video a PDF: odkazom a programom sa obsah nečíta.
+const PICTURED: [&str; 16] = [
+    "JPG", "JPEG", "PNG", "GIF", "BMP", "WEBP", "HEIC", "TIF", "TIFF", "MP4", "MKV", "MOV", "AVI", "WEBM", "WMV", "PDF",
+];
+/// Offline, stiahne sa pri otvorení, stiahne sa pri čítaní.
+const CLOUD: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
 
 type Pixels = (u32, u32, Vec<u8>);
 /// Kľúč ikony a jej obrázok, `None` = Windows ju nemá.
@@ -1111,6 +1178,25 @@ impl Icons {
         None
     }
 
+    /// Náhľad obsahu pre mriežku. Kým nie je, alebo súbor žiadny nemá, kreslí sa ikona.
+    fn thumbnail(&self, ext: &str, dir: &Path, e: &Entry) -> Option<ID2D1Bitmap1> {
+        // Zo servera a archívu sa nečíta a súbor, ktorý je iba v cloude, by sa kvôli náhľadu stiahol.
+        if !PICTURED.contains(&ext) || e.attr & CLOUD != 0 || archive::split(dir).is_some() || remote::is(dir) {
+            return None;
+        }
+        let path = dir.join(&e.name);
+        // Po prepísaní súboru má nový kľúč, a teda aj nový náhľad.
+        let key = format!("*{}*{}", e.time, path.to_string_lossy());
+        if let Some(b) = self.seen.borrow().get(&key) {
+            return b.clone();
+        }
+        let mut m = self.missing.borrow_mut();
+        if !m.iter().any(|x| x.0 == key) {
+            m.push((key, path));
+        }
+        None
+    }
+
     fn end(&self) {
         let m = std::mem::take(&mut *self.missing.borrow_mut());
         if m.is_empty() {
@@ -1131,10 +1217,14 @@ impl Icons {
                 loop {
                     let next = wanted.lock().unwrap().pop();
                     let Some((key, path)) = next else { break };
-                    let px = wic
-                        .as_ref()
-                        .ok()
-                        .and_then(|w| if key.starts_with('.') { by_kind(w, &path) } else { own_icon(w, &path) });
+                    let px = wic.as_ref().ok().and_then(|w| match key.chars().next() {
+                        Some('.') => by_kind(w, &path),
+                        // Odkaz môže viesť na cudzí server, čítanie obsahu by sa tam prihlásilo.
+                        Some('*') if linked(&path) => None,
+                        Some('*') => crate::apps::thumbnail(&path, 192).ok(),
+                        _ if linked(&path) => by_kind(w, &path),
+                        _ => own_icon(w, &path),
+                    });
                     found.lock().unwrap().push((key, px));
                     any = true;
                 }
@@ -1183,6 +1273,12 @@ fn shell_icon(wic: &Wic, path: &Path, attr: FILE_FLAGS_AND_ATTRIBUTES, how: SHGF
 /// Ikona podľa prípony, na disk sa nejde.
 fn by_kind(wic: &Wic, path: &Path) -> Option<Pixels> {
     shell_icon(wic, path, FILE_ATTRIBUTE_NORMAL, SHGFI_USEFILEATTRIBUTES)
+}
+
+/// Symbolický odkaz alebo spojenie priečinkov, na cieľ sa pri tom nesiaha. Súbory z OneDrive to nie sú.
+fn linked(p: &Path) -> bool {
+    // Čo sa nedá zistiť, berie sa ako odkaz.
+    std::fs::symlink_metadata(p).map_or(true, |m| m.file_type().is_symlink())
 }
 
 /// Vlastná ikona súboru. Odkaz sa Windows nikdy nedá celý: ikonu by hľadal aj na cudzom serveri
@@ -1240,7 +1336,7 @@ fn read_url(p: &Path) -> (String, i32, String) {
     }
 }
 
-/// Cesta s doplnenými premennými, iba ak vedie na disk v tomto PC.
+/// Cesta s doplnenými premennými, iba ak vedie na disk v tomto PC a nikde po ceste nie je odkaz.
 fn here(p: &str) -> Option<PathBuf> {
     let mut buf = [0u16; 1024];
     unsafe { ExpandEnvironmentStringsW(&HSTRING::from(p), Some(&mut buf)) };
@@ -1248,7 +1344,10 @@ fn here(p: &str) -> Option<PathBuf> {
     let [a, b':', b'\\', ..] = p.as_bytes() else { return None };
     let kind = unsafe { GetDriveTypeW(&HSTRING::from(format!("{}:\\", *a as char))) };
     let ours = a.is_ascii_alphabetic() && [DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_CDROM, DRIVE_RAMDISK].contains(&kind);
-    ours.then(|| p.into())
+    let p = PathBuf::from(p);
+    // Od koreňa dolu: pohľad na hlbšiu časť by už prešiel cez odkaz vyššie.
+    let parts: Vec<&Path> = p.ancestors().collect();
+    (ours && !parts.iter().rev().any(|a| linked(a))).then_some(p)
 }
 
 #[cfg(test)]
@@ -1263,6 +1362,28 @@ mod tests {
             assert!(c[0].2 > 60.0 && c.last().is_some_and(|l| l.1 + l.2 <= w), "{w}: {c:?}");
         }
         assert_eq!((columns(300.0).len(), columns(500.0).len(), columns(600.0).len()), (2, 3, 4));
+    }
+
+    #[test]
+    fn links_are_recognised_without_following() {
+        let dir = std::env::temp_dir().join(format!("ostro-odkaz-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("ciel")).unwrap();
+        std::fs::write(dir.join("a.jpg"), "").unwrap();
+        // Spojenie priečinkov sa dá vytvoriť aj bez práv na symbolické odkazy.
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([dir.join("odkaz.jpg"), dir.join("ciel")])
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        assert!(linked(&dir.join("odkaz.jpg")) && !linked(&dir.join("a.jpg")) && !linked(&dir.join("ciel")));
+        // Cieľ a ikona zástupcu nesmú viesť ani cez odkaz vyššie v ceste.
+        std::fs::write(dir.join("ciel").join("i.ico"), "").unwrap();
+        let at = |p: PathBuf| here(p.to_str().unwrap());
+        assert!(at(dir.join("ciel").join("i.ico")).is_some());
+        assert!(at(dir.join("odkaz.jpg").join("i.ico")).is_none() && at(dir.join("odkaz.jpg")).is_none());
+        std::fs::remove_dir(dir.join("odkaz.jpg")).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

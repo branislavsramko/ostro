@@ -209,6 +209,11 @@ pub fn read(agent: &str, j: &Json) -> Option<News> {
             n.kind = Kind::Wait;
             n.tool = if j.at("tool_name") == QUESTIONS[0] { tr("Má otázku") } else { tr("Má hotový plán") }.into();
         }
+        // Na `request_…` (computer use, priečinky) má appka vlastné okno, povolenie z hooku ho nezavrie.
+        "PermissionRequest" if j.at("tool_name").rsplit("__").next().is_some_and(|t| t.starts_with("request_")) => {
+            asks(&mut n, Kind::Wait);
+            n.tool = tr("Potvrď to v appke").into();
+        }
         "PermissionRequest" => asks(&mut n, Kind::Ask),
         // Antigravity hlási aj to, že skončil iba kus práce a zvyšok beží na pozadí.
         "Stop" if agent == "antigravity" => {
@@ -396,6 +401,11 @@ mod tests {
         let n =
             get("claude", r#"{"hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{}}"#);
         assert_eq!(n.kind, Kind::Wait);
+        let n = get(
+            "claude",
+            r#"{"hook_event_name":"PermissionRequest","tool_name":"mcp__computer-use__request_access","tool_input":{}}"#,
+        );
+        assert_eq!((n.kind, n.tool.as_str()), (Kind::Wait, "Potvrď to v appke"));
         assert_eq!(read("claude", &Json::parse(r#"{"hook_event_name":"Neznáme"}"#).unwrap()), None);
     }
 

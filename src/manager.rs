@@ -41,6 +41,8 @@ pub mod work;
 use work::{Do, Work};
 #[path = "manager_pc.rs"]
 pub mod pc;
+#[path = "manager_pick.rs"]
+mod picking;
 #[path = "manager_view.rs"]
 pub mod view;
 use view::{Preview, See};
@@ -59,10 +61,15 @@ pub enum Act {
     Forward,
     Up,
     Hidden,
+    /// Zoznam alebo mriežka s náhľadmi.
+    Grid,
     Dual,
     Min,
     Max,
     Close,
+    /// Potvrdiť výber pre dialóg Windows a písať v ňom názov.
+    PickOk,
+    PickName,
     Tab(usize, usize),
     TabClose(usize, usize),
     TabNew(usize),
@@ -412,7 +419,7 @@ pub struct Palette {
 }
 
 /// Všetky príkazy a ich skratky. Paleta iba stlačí skratku, príkaz tak nikdy nerobí niečo iné než klávesy.
-pub const COMMANDS: [(&str, &str); 59] = [
+pub const COMMANDS: [(&str, &str); 60] = [
     ("Kopírovať cestu", "Ctrl+Shift+C"),
     ("Vlastnosti", "Alt+Enter"),
     ("Otvoriť", "Enter"),
@@ -462,6 +469,7 @@ pub const COMMANDS: [(&str, &str); 59] = [
     ("O úroveň vyššie", "Backspace"),
     ("Obnoviť", "Ctrl+R"),
     ("Skryté súbory", "Ctrl+H"),
+    ("Mriežka s náhľadmi", "Ctrl+G"),
     ("Bočný panel", "Ctrl+B"),
     ("Dva panely", "F9"),
     ("Vymeniť panely", "Ctrl+U"),
@@ -521,6 +529,7 @@ pub struct Manager {
     pub dual: bool,
     pub side: bool,
     pub hidden: bool,
+    pub grid: bool,
     pub known: Vec<(PathBuf, &'static str, &'static str)>,
     stars: Option<Vec<PathBuf>>,
     pub recent: Vec<PathBuf>,
@@ -530,6 +539,8 @@ pub struct Manager {
     pub edit: Option<Edit>,
     pub palette: Option<Palette>,
     pub pc: Option<pc::Pc>,
+    /// Okno otvorené iba na výber pre dialóg Windows.
+    pub pick: Option<picking::Pick>,
     /// Náhľad cez celé okno.
     pub look: Option<Preview>,
     pub work: Work,
@@ -569,13 +580,25 @@ pub fn serve(path: Option<String>) {
             return;
         }
     }
-    if let Err(e) = run(&path) {
+    if let Err(e) = run(&path, None) {
         let t = HSTRING::from(tf("Správcu súborov sa nepodarilo otvoriť: {}", &[&e.message()]));
         unsafe { MessageBoxW(None, &t, w!("Ostro"), MB_ICONWARNING | MB_SETFOREGROUND) };
     }
 }
 
-fn run(path: &str) -> Result<()> {
+/// Telo procesu na výber pre dialóg Windows. Môže ich bežať viac, nič neukladá.
+pub fn serve_pick(dialog: HWND) {
+    let Some(target) = crate::pick::find(dialog) else { return };
+    unsafe {
+        let _ = OleInitialize(None);
+        let _ = std::env::set_current_dir(crate::apps::system_dir());
+    }
+    if let Err(e) = run("", Some(picking::Pick::new(target))) {
+        eprintln!("výber: {e}");
+    }
+}
+
+fn run(path: &str, pick: Option<picking::Pick>) -> Result<()> {
     unsafe {
         let set = Settings::load();
         let saved = Saved::parse(&settings::read(SAVED));
@@ -613,6 +636,7 @@ fn run(path: &str) -> Result<()> {
 
         let inst: HINSTANCE = GetModuleHandleW(None)?.into();
         let icon = icon_of(FILES_ICO, 32);
+        let class = if pick.is_some() { crate::pick::CLASS } else { CLASS };
         RegisterClassExW(&WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             style: CS_DBLCLKS,
@@ -621,13 +645,13 @@ fn run(path: &str) -> Result<()> {
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             hIcon: icon,
             hIconSm: icon,
-            lpszClassName: CLASS,
+            lpszClassName: class,
             ..Default::default()
         });
         let r = first_place(saved.window);
         let hwnd = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP,
-            CLASS,
+            class,
             w!("Ostro"),
             // Bez systémovej ponuky, inak by pri priehľadnej téme spod vlastných tlačidiel presvitali pôvodné.
             WS_OVERLAPPEDWINDOW & !WS_SYSMENU,
@@ -662,6 +686,7 @@ fn run(path: &str) -> Result<()> {
             dual: saved.dual,
             side: saved.side,
             hidden: saved.hidden,
+            grid: saved.grid,
             known,
             stars: saved.stars,
             recent: saved.recent,
@@ -671,6 +696,7 @@ fn run(path: &str) -> Result<()> {
             edit: None,
             palette: None,
             pc: None,
+            pick,
             look: None,
             work: Work::new(hwnd),
             drag: None,
@@ -693,6 +719,11 @@ fn run(path: &str) -> Result<()> {
         work::accept(hwnd);
         let _ = ShowWindow(hwnd, if saved.max { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL });
         let _ = SetForegroundWindow(hwnd);
+        if with(|m| m.pick.is_some()) == Some(true) {
+            // shortcut: počas výberu je navrchu, inak by ho dialóg prekryl, ak Windows nedá popredie.
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            SetTimer(Some(hwnd), picking::T_PICK, 500, None);
+        }
         pump();
         MANAGER.take();
         archive::clean_temp(true);
@@ -890,8 +921,30 @@ impl Manager {
         1 + usize::from(self.dual)
     }
 
+    /// Výška riadka zoznamu alebo radu dlaždíc v pixeloch.
     pub fn row(&self) -> f64 {
-        (crate::manager_ui::ROW * self.k).round() as f64
+        let row = if self.grid { crate::manager_ui::TILE.1 } else { crate::manager_ui::ROW };
+        (row * self.k).round() as f64
+    }
+
+    /// Dlaždice v paneli: koľko vedľa seba a aká je jedna široká v pixeloch.
+    pub fn cells(&self, pane: usize) -> (usize, f64) {
+        let width = self.places().1[pane].as_ref().map_or(0.0, |p| self.pixels(p.list).2 as f64);
+        if !self.grid {
+            return (1, width);
+        }
+        // Vpravo ostáva miesto na posuvník.
+        let room = (width - 14.0 * self.k as f64).max(1.0);
+        let n = ((room / (crate::manager_ui::TILE.0 * self.k) as f64) as usize).max(1);
+        (n, room / n as f64)
+    }
+
+    /// Počet dlaždíc vedľa seba sa mení so šírkou panela, potrebuje ho posúvanie aj klávesy.
+    pub fn fit(&mut self) {
+        for pane in 0..self.shown() {
+            let wide = self.cells(pane).0;
+            self.panes[pane].tabs.iter_mut().for_each(|t| t.wide = wide);
+        }
     }
 
     fn view(&self, pane: usize) -> f64 {
@@ -1103,8 +1156,10 @@ impl Manager {
             }
         } else if dir && self.panes[pane].tab().space() {
             self.show_space(path);
-        } else if dir || archive::known(&path) && !inside && !remote::is(&path) {
+        } else if dir || self.pick.is_none() && archive::known(&path) && !inside && !remote::is(&path) {
             self.visit(pane, path);
+        } else if self.pick.is_some() {
+            self.pick_file(&path);
         } else {
             if inside {
                 self.toast(tr("Rozbaľujem").into(), false);
@@ -1414,7 +1469,12 @@ impl Manager {
 
     /// Názov okna na paneli úloh je otvorený priečinok.
     fn title(&self) {
-        let t = HSTRING::from(format!("{} – Ostro", self.panes[self.active].tab().label()));
+        let here = self.panes[self.active].tab().label();
+        let what = self.pick.as_ref().map(|p| if p.target.save { tr("Uložiť ako") } else { tr("Otvoriť") });
+        let t = HSTRING::from(match what {
+            Some(w) => format!("{w}: {here} – Ostro"),
+            None => format!("{here} – Ostro"),
+        });
         unsafe { _ = SetWindowTextW(self.hwnd, &t) };
     }
 
@@ -1432,6 +1492,10 @@ impl Manager {
     }
 
     pub fn save(&self) {
+        // Výber pre dialóg neprepíše uložené karty a miesto okna.
+        if self.pick.is_some() {
+            return;
+        }
         let mut w = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
         unsafe { _ = GetWindowPlacement(self.hwnd, &mut w) };
         let r = w.rcNormalPosition;
@@ -1462,6 +1526,7 @@ impl Manager {
             dual: self.dual,
             side: self.side,
             hidden: self.hidden,
+            grid: self.grid,
             active: self.active,
             stars: self.stars.clone(),
             recent: self.recent.clone(),
@@ -1545,6 +1610,10 @@ impl Manager {
 
     pub fn act(&mut self, a: Act) {
         self.dirty = true;
+        if let Some(p) = &mut self.pick {
+            // Klik inam ukončí písanie názvu.
+            p.naming = a == Act::PickName;
+        }
         if self.pc.is_some() && !matches!(a, Act::Min | Act::Max | Act::Close | Act::Side | Act::Work(_)) {
             self.pc = None;
             // Späť zo stránky iba zavrie ju.
@@ -1586,10 +1655,21 @@ impl Manager {
                 }
                 (0..self.shown()).for_each(|i| self.load(i));
             }
+            Act::Grid => {
+                self.grid = !self.grid;
+                self.fit();
+                let (row, view) = (self.row(), self.view(self.active));
+                self.panes.iter_mut().for_each(|p| p.strip.stale());
+                // Vybraná položka má ostať na očiach.
+                let pane = self.active;
+                self.panes[pane].tab_mut().reveal(row, view, false);
+            }
             Act::Dual => self.set_dual(!self.dual),
             Act::Min => self.command(SC_MINIMIZE),
             Act::Max => self.command(if self.max { SC_RESTORE } else { SC_MAXIMIZE }),
             Act::Close => self.command(SC_CLOSE),
+            Act::PickOk => self.pick_confirm(),
+            Act::PickName => {}
             Act::Tab(p, i) => {
                 if self.panes[p].cur != i {
                     self.show_tab(p, i);
@@ -1662,11 +1742,18 @@ impl Manager {
         }
     }
 
-    /// Riadok zoznamu na výške `y` v pixeloch okna, aj za koncom zoznamu.
-    pub fn row_at(&self, pane: usize, y: f32) -> usize {
+    /// Položka na mieste v pixeloch okna, aj za koncom zoznamu.
+    pub fn row_at(&self, pane: usize, m: (f32, f32)) -> usize {
         let Some(p) = &self.places().1[pane] else { return usize::MAX };
-        let from = y as i64 - self.pixels(p.list).1 as i64 + self.panes[pane].tab().shown_top();
-        (from.max(0) as f64 / self.row()) as usize
+        let (x, y, ..) = self.pixels(p.list);
+        let from = m.1 as i64 - y as i64 + self.panes[pane].tab().shown_top();
+        let line = (from.max(0) as f64 / self.row()) as usize;
+        if !self.grid {
+            return line;
+        }
+        let (n, width) = self.cells(pane);
+        let column = ((m.0 as f64 - x as f64).max(0.0) / width) as usize;
+        if column < n { line.saturating_mul(n).saturating_add(column) } else { usize::MAX }
     }
 
     fn mouse_down(&mut self, m: (f32, f32), double: bool, ctrl: bool, shift: bool) {
@@ -1698,7 +1785,7 @@ impl Manager {
             Some(Act::Body(p)) => {
                 (self.active, self.typed.0) = (p, String::new());
                 self.title();
-                let row = self.row_at(p, m.1);
+                let row = self.row_at(p, m);
                 let t = self.panes[p].tab_mut();
                 match t.entry(row) {
                     None => t.mark_all(false),
@@ -1756,7 +1843,7 @@ impl Manager {
         match self.under(m) {
             Some(Act::Tab(p, i) | Act::TabClose(p, i)) => self.close_tab(p, i),
             Some(Act::Body(p)) => {
-                if let Some((path, true)) = self.full_path(p, self.row_at(p, m.1)) {
+                if let Some((path, true)) = self.full_path(p, self.row_at(p, m)) {
                     self.new_tab(p, path, None);
                 }
             }
@@ -1792,7 +1879,7 @@ impl Manager {
     fn hovered(&self) -> (Option<Act>, usize) {
         let Some(m) = self.ui.mouse else { return (None, 0) };
         let a = self.under(m);
-        (a, if let Some(Act::Body(p)) = a { self.row_at(p, m.1) } else { 0 })
+        (a, if let Some(Act::Body(p)) = a { self.row_at(p, m) } else { 0 })
     }
 
     fn mouse_moved(&mut self, m: Option<(f32, f32)>) {
@@ -1900,6 +1987,10 @@ impl Manager {
         if alt && key != VK_F4 && (self.covered() || self.look.is_some() || self.pc.is_some()) {
             return false;
         }
+        if !alt && self.pick_key(key, ctrl, shift) {
+            self.dirty = true;
+            return true;
+        }
         if !alt && self.menu_key(key) {
             self.dirty = true;
             return true;
@@ -1919,7 +2010,8 @@ impl Manager {
         let pane = self.active;
         let t = self.panes[pane].tab();
         let (at, last) = (t.cursor, t.order.len().saturating_sub(1));
-        let page = (self.view(pane) / self.row()).max(2.0) as usize - 1;
+        let wide = t.wide;
+        let page = ((self.view(pane) / self.row()).max(2.0) as usize - 1) * wide;
         match key {
             VK_LEFT if alt => self.history(true),
             VK_RIGHT if alt => self.history(false),
@@ -1973,6 +2065,7 @@ impl Manager {
             VK_N if ctrl => self.ask_connect(),
             VK_D if ctrl => self.act(Act::Star(pane)),
             VK_H if ctrl => self.act(Act::Hidden),
+            VK_G if ctrl => self.act(Act::Grid),
             VK_B if ctrl => self.act(Act::Side),
             VK_R if ctrl => {
                 if self.panes[pane].tab().find.is_some() {
@@ -1984,8 +2077,11 @@ impl Manager {
                 self.panes.swap(0, 1);
                 self.title();
             }
-            VK_UP => self.cursor(at.saturating_sub(1), shift),
-            VK_DOWN => self.cursor(at + 1, shift),
+            VK_UP => self.cursor(at.saturating_sub(wide), shift),
+            VK_DOWN => self.cursor(at + wide, shift),
+            // V mriežke idú šípky do strán po dlaždiciach, o úroveň vyššie ostáva Backspace.
+            VK_LEFT if self.grid => self.cursor(at.saturating_sub(1), shift),
+            VK_RIGHT if self.grid => self.cursor(at + 1, shift),
             VK_PRIOR => self.cursor(at.saturating_sub(page), shift),
             VK_NEXT => self.cursor(at + page, shift),
             VK_HOME => self.cursor(0, shift),
@@ -1999,7 +2095,10 @@ impl Manager {
             // Vpravo iba dnu do priečinka a archívu; súbor otvorí len Enter, aby sa nespustil omylom.
             VK_RIGHT => {
                 let inside = self.in_archive(pane) || self.in_bin(pane);
-                let into = self.full_path(pane, at).filter(|p| p.1 || !inside && !remote::is(&p.0) && archive::known(&p.0));
+                let into =
+                    self.full_path(pane, at).filter(|p| {
+                    p.1 || self.pick.is_none() && !inside && !remote::is(&p.0) && archive::known(&p.0)
+                });
                 if into.is_some() && !self.in_bin(pane) {
                     self.enter();
                 }
@@ -2034,6 +2133,12 @@ impl Manager {
         if let Some(p) = &mut self.palette {
             p.sel = 0;
             return p.line.insert(c.encode_utf8(&mut [0; 4]));
+        }
+        if self.dialog().is_none()
+            && self.edit.is_none()
+            && let Some(p) = self.pick.as_mut().filter(|p| p.naming)
+        {
+            return p.name.insert(c.encode_utf8(&mut [0; 4]));
         }
         if self.dialog_letter(c) || self.pc.is_some() {
             return;
@@ -2136,6 +2241,11 @@ impl Manager {
                 self.dirty = true;
             }
             WM_TIMER if wp.0 == T_ISLAND => self.tell_island(),
+            WM_TIMER if wp.0 == picking::T_PICK => {
+                if self.pick.as_ref().is_some_and(|p| !p.target.alive()) {
+                    self.command(SC_CLOSE);
+                }
+            }
             WM_TIMER if wp.0 == T_LOOP => _ = self.step(),
             WM_TIMER if (T_READ..T_READ + 2).contains(&wp.0) => {
                 unsafe { _ = KillTimer(Some(self.hwnd), wp.0) };
@@ -2267,6 +2377,9 @@ impl Manager {
                     // Okno sa počas práce iba skryje, video by v ňom hralo ďalej.
                     if !self.close_view() {
                         return Some(0);
+                    }
+                    if let Some(p) = self.pick.as_ref().filter(|p| !p.sent) {
+                        p.target.cancel();
                     }
                 }
                 return if msg == WM_ENDSESSION { None } else { work::closing(self, msg) };

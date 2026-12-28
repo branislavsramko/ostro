@@ -6,7 +6,17 @@ pripomienky, widgety, spúšťač appiek a ďalšie.
 Appka je po anglicky. Slovenčinu, češtinu, nemčinu, španielčinu alebo francúzštinu si vyberieš v nastaveniach
 (**Settings → General**, úplne dole).
 
-## Čo je nové vo verzii 1.5.0
+## Čo je nové vo verzii 1.6.0
+
+- **Hľadanie (Alt+medzerník):** pamätá si napísaný text, nájde nastavenia Windows, otvorené okná, procesy
+  (`kill názov`), prevody jednotiek (`10 km to mi`), záložky z Chrome, Edge a Brave aj schránku (`c text`).
+- **Správca súborov:** mriežka s náhľadmi (**Ctrl+G**). Okná „Otvoriť“ a „Uložiť ako“ sa dajú vyberať v Ostre
+  (zapína sa v **Settings → Files**).
+- **Schránka:** hľadanie v histórii priamo v ostrove.
+- **AI agenti:** ak sa povolenie dá potvrdiť iba v appke (napríklad computer use), ostrov ponúkne **Otvoriť appku**.
+- Motívy sa vyberajú už iba v nastaveniach, tlačidlo pri hudbe je odstránené.
+
+## Vo verzii 1.5.0
 
 - **Vlastná ponuka:** prvá ikona na docku otvorí pripnuté a najpoužívanejšie appky, hľadanie a tlačidlá na zamknutie,
   uspatie, reštart a vypnutie. Appku pripneš pravým klikom. Windows Štart ostáva na klávese Win.

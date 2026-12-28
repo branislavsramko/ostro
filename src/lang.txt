@@ -61,6 +61,8 @@ Prerušené | Stopped | Přerušeno | Abgebrochen | Detenido | Interrompu
 {} čaká na teba | {} is waiting for you | {} čeká na tebe | {} wartet auf dich | {} te espera | {} vous attend
 {} žiada povolenie | {} asks for permission | {} žádá o povolení | {} bittet um Erlaubnis | {} pide permiso | {} demande l’autorisation
 ďalšie: {} | {} more | další: {} | {} weitere | {} más | {} de plus
+Potvrď to v appke | Confirm it in the app | Potvrď to v aplikaci | Bestätige es in der App | Confírmalo en la app | Confirmez-le dans l’application
+Otvoriť appku | Open the app | Otevřít aplikaci | App öffnen | Abrir la app | Ouvrir l’application
 Povoliť | Allow | Povolit | Erlauben | Permitir | Autoriser
 Celé to uvidíš iba v appke | See all of it in the app | Celé to uvidíš jen v appce | Vollständig nur in der App | Completo solo en la app | Complet dans l’appli
 Zamietnuť | Deny | Zamítnout | Ablehnen | Denegar | Refuser
@@ -716,3 +718,44 @@ Otvoriť v správcovi súborov | Open in file manager | Otevřít ve správci so
 > hľadá aj v podpriečinkoch, *.pdf podľa prípony | > searches subfolders, *.pdf filters by extension | > hledá i v podsložkách, *.pdf podle přípony | > sucht in Unterordnern, *.pdf nach Endung | > busca en subcarpetas, *.pdf por extensión | > cherche dans les sous-dossiers, *.pdf par extension
 Enter skopíruje výsledok | Enter copies the result | Enter zkopíruje výsledek | Enter kopiert das Ergebnis | Intro copia el resultado | Entrée copie le résultat
 ↵ otvoriť    Tab doplniť    Ctrl+↵ v priečinku    Ctrl+C kopírovať cestu | ↵ open    Tab complete    Ctrl+↵ show in folder    Ctrl+C copy path | ↵ otevřít    Tab doplnit    Ctrl+↵ ve složce    Ctrl+C kopírovat cestu | ↵ öffnen    Tab ergänzen    Strg+↵ im Ordner    Strg+C Pfad kopieren | ↵ abrir    Tab completar    Ctrl+↵ en carpeta    Ctrl+C copiar ruta | ↵ ouvrir    Tab compléter    Ctrl+↵ dans le dossier    Ctrl+C copier le chemin
+
+# Hľadanie: ďalšie zdroje
+Obrazovka | Display | Obrazovka | Bildschirm | Pantalla | Écran
+Zvuk | Sound | Zvuk | Sound | Sonido | Son
+Bluetooth | Bluetooth | Bluetooth | Bluetooth | Bluetooth | Bluetooth
+Wi-Fi | Wi-Fi | Wi-Fi | WLAN | Wi-Fi | Wi-Fi
+Sieť a internet | Network and internet | Síť a internet | Netzwerk und Internet | Red e internet | Réseau et Internet
+Napájanie a batéria | Power and battery | Napájení a baterie | Netzbetrieb und Akku | Energía y batería | Alimentation et batterie
+Úložisko | Storage | Úložiště | Speicher | Almacenamiento | Stockage
+Nainštalované aplikácie | Installed apps | Nainstalované aplikace | Installierte Apps | Aplicaciones instaladas | Applications installées
+Predvolené aplikácie | Default apps | Výchozí aplikace | Standard-Apps | Aplicaciones predeterminadas | Applications par défaut
+Aplikácie po spustení | Startup apps | Aplikace po spuštění | Autostart-Apps | Aplicaciones de inicio | Applications de démarrage
+Windows Update | Windows Update | Windows Update | Windows Update | Windows Update | Windows Update
+Prispôsobenie | Personalization | Přizpůsobení | Personalisierung | Personalización | Personnalisation
+Pozadie plochy | Desktop background | Pozadí plochy | Desktophintergrund | Fondo de escritorio | Arrière-plan du Bureau
+Panel úloh | Taskbar | Hlavní panel | Taskleiste | Barra de tareas | Barre des tâches
+Myš | Mouse | Myš | Maus | Ratón | Souris
+Písanie a klávesnica | Typing and keyboard | Psaní a klávesnice | Eingabe und Tastatur | Escritura y teclado | Saisie et clavier
+Jazyk a oblasť | Language and region | Jazyk a oblast | Sprache und Region | Idioma y región | Langue et région
+Dátum a čas | Date and time | Datum a čas | Datum und Uhrzeit | Fecha y hora | Date et heure
+Tlačiarne a skenery | Printers and scanners | Tiskárny a skenery | Drucker und Scanner | Impresoras y escáneres | Imprimantes et scanneurs
+Oznámenia | Notifications | Oznámení | Benachrichtigungen | Notificaciones | Notifications
+Súkromie a zabezpečenie | Privacy and security | Soukromí a zabezpečení | Datenschutz und Sicherheit | Privacidad y seguridad | Confidentialité et sécurité
+O tomto počítači | About this PC | O tomto počítači | Über diesen PC | Acerca de este equipo | À propos de ce PC
+Nastavenia Windows | Windows settings | Nastavení Windows | Windows-Einstellungen | Configuración de Windows | Paramètres Windows
+Prepnúť na okno | Switch to window | Přepnout na okno | Zum Fenster wechseln | Cambiar a la ventana | Basculer vers la fenêtre
+Ukončiť proces | End process | Ukončit proces | Prozess beenden | Finalizar proceso | Arrêter le processus
+Schránka – Enter skopíruje | Clipboard – Enter copies | Schránka – Enter zkopíruje | Zwischenablage – Enter kopiert | Portapapeles – Intro copia | Presse-papiers – Entrée copie
+Hľadať v schránke | Search clipboard | Hledat ve schránce | Zwischenablage durchsuchen | Buscar en el portapapeles | Rechercher dans le presse-papiers
+Mriežka s náhľadmi | Grid with thumbnails | Mřížka s náhledy | Raster mit Vorschau | Cuadrícula con miniaturas | Grille avec miniatures
+
+# Výber súboru pre okná Windows
+Vyberať súbory v Ostre | Pick files in Ostro | Vybírat soubory v Ostru | Dateien in Ostro wählen | Elegir archivos en Ostro | Choisir les fichiers dans Ostro
+Namiesto okien „Uložiť ako“ a „Otvoriť“ v appkách. | Instead of the “Save As” and “Open” windows in apps. | Místo oken „Uložit jako“ a „Otevřít“ v aplikacích. | Statt der Fenster „Speichern unter“ und „Öffnen“ in Apps. | En lugar de las ventanas “Guardar como” y “Abrir” de las apps. | À la place des fenêtres « Enregistrer sous » et « Ouvrir » des applications.
+Uložiť ako | Save As | Uložit jako | Speichern unter | Guardar como | Enregistrer sous
+Uložiť sem | Save here | Uložit sem | Hier speichern | Guardar aquí | Enregistrer ici
+Názov súboru | File name | Název souboru | Dateiname | Nombre del archivo | Nom du fichier
+Vyber súbor: Enter alebo dvojklik. Esc zruší výber. | Pick a file: Enter or double-click. Esc cancels. | Vyber soubor: Enter nebo dvojklik. Esc výběr zruší. | Datei wählen: Enter oder Doppelklick. Esc bricht ab. | Elige un archivo: Enter o doble clic. Esc cancela. | Choisissez un fichier : Entrée ou double-clic. Échap annule.
+Sem alebo pod týmto názvom sa uložiť nedá | Can’t save here or under this name | Sem nebo pod tímto názvem uložit nejde | Hier oder unter diesem Namen kann nicht gespeichert werden | No se puede guardar aquí o con este nombre | Impossible d’enregistrer ici ou sous ce nom
+Najprv vyber súbor na tomto počítači | First pick a file on this PC | Nejdřív vyber soubor na tomto počítači | Wähle zuerst eine Datei auf diesem PC | Primero elige un archivo de este equipo | Choisissez d’abord un fichier sur ce PC
+Cestu sa nepodarilo vložiť, použi okno Windows | Couldn’t fill in the path, use the Windows window | Cestu se nepodařilo vložit, použij okno Windows | Pfad konnte nicht eingesetzt werden, nutze das Windows-Fenster | No se pudo insertar la ruta, usa la ventana de Windows | Impossible d’insérer le chemin, utilisez la fenêtre Windows

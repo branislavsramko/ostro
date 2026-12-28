@@ -38,6 +38,7 @@ mod notes;
 mod obs;
 mod pages;
 mod panels;
+mod pick;
 mod picture;
 mod plan;
 mod preview;
@@ -47,6 +48,7 @@ mod settings;
 mod settings_ui;
 mod sftp;
 mod shell;
+mod sources;
 mod sums;
 mod takeover;
 mod taskbar;
@@ -150,6 +152,8 @@ const T_GAME: usize = 16;
 const T_PANEL: usize = 17;
 // 18 a 19 má panel úloh.
 const T_WORK: usize = 20;
+/// Nový dialóg ešte nemá svoje prvky, skúsi sa o chvíľu.
+const T_DIALOG: usize = 22;
 // 18 a 19 sú `taskbar::T_PEEK` a `T_BIG`.
 
 /// Kto práve klikal inam, nesmie omylom potvrdiť otázku, ktorá sa mu pod myšou objavila.
@@ -235,6 +239,7 @@ struct App {
     clips: Clips,
     clipboard: Option<Clipboard>,
     filter: usize,
+    clip_query: String,
     copied: Option<u64>,
     shelf: Shelf,
     thumbs: Thumbs,
@@ -292,6 +297,13 @@ struct App {
     desk: Vec<DeskTile>,
     /// Sleduje, kedy Windows ukáže plochu.
     desk_hook: Option<HWINEVENTHOOK>,
+    pick_hook: Option<HWINEVENTHOOK>,
+    /// Dialóg, ktorý sa práve skúma, a koľko pokusov ostáva.
+    dialog: Option<(HWND, u8)>,
+    /// Dialógy priehľadné od vytvorenia, kým sa po zobrazení neukáže, čo sú zač.
+    unsure: Vec<HWND>,
+    /// Dialógy, pre ktoré sa Ostro už otvorilo, po zrušení sa nevnucuje znova.
+    handled: Vec<HWND>,
     wallpaper: Option<Wallpaper>,
     /// Sem príde cesta z okna na výber videa.
     video: Arc<Mutex<Option<String>>>,
@@ -359,6 +371,13 @@ fn main() -> Result<()> {
     unsafe { _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     if arg("--predvolit") {
         install::make_default();
+        return Ok(());
+    }
+    if arg("--vyber") {
+        let h = std::env::args().skip_while(|a| a != "--vyber").nth(1).and_then(|a| a.parse::<isize>().ok());
+        if let Some(h) = h {
+            manager::serve_pick(HWND(h as *mut _));
+        }
         return Ok(());
     }
     // Samostatná appka sa spúšťa aj bez parametra, prípadne iba s cestou.
@@ -554,6 +573,33 @@ extern "system" fn foreground(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i
     with(|a| a.desk_order(hwnd));
 }
 
+extern "system" fn dialog_front(_: HWINEVENTHOOK, event: u32, hwnd: HWND, object: i32, _: i32, _: u32, _: u32) {
+    // Udalosť chodí aj za časti okien, zaujíma nás iba okno.
+    if event == EVENT_OBJECT_CREATE && object == OBJID_WINDOW.0 && pick::newborn(hwnd) {
+        with(|a| {
+            a.unsure.retain(|&u| unsafe { IsWindow(Some(u)) }.as_bool());
+            a.unsure.push(hwnd);
+            pick::ghost(hwnd, true);
+        });
+    }
+    if event != EVENT_OBJECT_SHOW || object != OBJID_WINDOW.0 {
+        return;
+    }
+    let mut name = [0u16; 8];
+    let n = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
+    if String::from_utf16_lossy(&name[..n]) == "#32770" {
+        let seen = with(|a| {
+            a.dialog = Some((hwnd, 8));
+            // Hneď, nech dialóg nestihne bliknúť; ak ešte nemá prvky, pokračuje časovač.
+            a.check_dialog();
+        });
+        // Ostrov práve robí niečo iné: dialóg priehľadný od vytvorenia nesmie taký ostať.
+        if seen.is_none() && pick::is_ghost(hwnd) {
+            pick::ghost(hwnd, false);
+        }
+    }
+}
+
 /// Pracovná plocha monitora, na ktorom je `r`, bez panela úloh.
 fn work_area(r: &RECT) -> RECT {
     let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -734,6 +780,7 @@ impl App {
                 clips: Clips::load(settings::dir().join("schranka")),
                 clipboard: None,
                 filter: 0,
+                clip_query: String::new(),
                 copied: None,
                 shelf: Shelf::load(),
                 thumbs: Thumbs::start(view, MSG_THUMBS),
@@ -773,6 +820,10 @@ impl App {
                 city: None,
                 desk: Vec::new(),
                 desk_hook: None,
+                pick_hook: None,
+                dialog: None,
+                handled: Vec::new(),
+                unsure: Vec::new(),
                 wallpaper: None,
                 video: Default::default(),
                 sites: web::load(),
@@ -830,6 +881,7 @@ impl App {
             let _ = ShowWindow(self.input, SW_SHOWNOACTIVATE);
         }
         self.sync_desk();
+        self.sync_pick();
         self.start_wallpaper();
         self.sync_bar();
         self.clock_timer();
@@ -848,6 +900,7 @@ impl App {
         }
         match launcher::Launcher::open(&self.g, self.view, MSG_ICONS, &self.mon.1, self.dpi, menu) {
             Ok(mut l) => {
+                l.set_clips(&self.clips.items);
                 l.refresh(&self.apps.all);
                 self.launcher = Some(l);
                 self.draw_launcher();
@@ -872,6 +925,12 @@ impl App {
         match self.launcher.as_mut()?.message(msg, wp, lp, &self.apps.all)? {
             launcher::Done::Keep => self.draw_launcher(),
             launcher::Done::Close => self.launcher = None,
+            launcher::Done::Copy(id) => {
+                if let (Some(b), Some(c)) = (&self.clipboard, self.clips.items.iter().find(|c| c.id == id)) {
+                    b.copy(&c.data);
+                }
+                self.launcher = None;
+            }
         }
         Some(0)
     }
@@ -999,6 +1058,51 @@ impl App {
         }
         self.watch_stats();
         self.refresh_weather();
+    }
+
+    // --- Dialógy Windows ---
+
+    fn sync_pick(&mut self) {
+        unsafe {
+            match (self.settings.pick, self.pick_hook) {
+                (true, None) => {
+                    let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+                    let (from, to) = (EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW);
+                    self.pick_hook = Some(SetWinEventHook(from, to, None, Some(dialog_front), 0, 0, flags));
+                }
+                (false, Some(h)) => {
+                    let _ = UnhookWinEvent(h);
+                    self.pick_hook = None;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn check_dialog(&mut self) {
+        let Some((h, tries)) = self.dialog.take() else { return };
+        unsafe { _ = KillTimer(Some(self.view), T_DIALOG) };
+        self.handled.retain(|&p| unsafe { IsWindow(Some(p)) }.as_bool());
+        if self.handled.contains(&h) {
+            return;
+        }
+        let file = pick::find(h).is_some();
+        // Nie je to výber súboru (hláška, výber priečinka), hneď ho ukázať.
+        if let Some(i) = self.unsure.iter().position(|&u| u == h) {
+            self.unsure.swap_remove(i);
+            if !file {
+                pick::ghost(h, false);
+            }
+        }
+        if file {
+            self.handled.push(h);
+            if let Err(e) = pick::start(h) {
+                eprintln!("výber: {e}");
+            }
+        } else if tries > 0 {
+            self.dialog = Some((h, tries - 1));
+            self.timer(T_DIALOG, 150);
+        }
     }
 
     /// Widgety sú pod všetkými oknami. „Zobraziť plochu“ (Win+D) však plochu zdvihne nad ne,
@@ -1585,7 +1689,10 @@ impl App {
                 b.ask_tray();
             }
         }
-        if !on(APPS) && !on(WIDGETS) && !on(WEB) && !(on(BELL) && self.section == day::REMIND) {
+        if !on(CLIPS) {
+            self.clip_query.clear();
+        }
+        if !on(APPS) && !on(CLIPS) && !on(WIDGETS) && !on(WEB) && !(on(BELL) && self.section == day::REMIND) {
             self.stop_typing(true);
         }
         if !on(WIDGETS) {
@@ -1631,12 +1738,20 @@ impl App {
         let (q, max) = match &mut self.city {
             Some(c) => (c, 60),
             None if apps => (&mut self.apps.query, 60),
+            None if self.page == Page::Tab(CLIPS) => (&mut self.clip_query, 60),
             None if self.page == Page::Tab(WEB) => (&mut self.address, 2000),
             None => (&mut self.draft, 120),
         };
         match key {
             0x0d if self.page == Page::Tab(WIDGETS) => return self.find_city(),
             0x0d if self.page == Page::Tab(WEB) => return self.open_address(),
+            0x0d if self.page == Page::Tab(CLIPS) => {
+                let first = pages::shown(&self.clips.items, self.filter, &self.clip_query).first().map(|c| c.id);
+                if let Some(id) = first {
+                    self.act(Action::Clip(id));
+                }
+                return;
+            }
             0x0d if !apps => return self.add_reminder(),
             0x0d => {
                 if let Some(&i) = self.apps.shown.first() {
@@ -1662,6 +1777,8 @@ impl App {
         }
         if apps {
             self.apps.filter();
+        }
+        if apps || self.page == Page::Tab(CLIPS) {
             self.scroll.snap(0.0);
         }
         self.wake();
@@ -2195,6 +2312,7 @@ impl App {
                         accent: th.accent,
                         clips: &self.clips.items,
                         filter: self.filter,
+                        query: &self.clip_query,
                         shelf: &self.shelf.items,
                         thumbs: &self.thumbs,
                         scroll: self.scroll.x,
@@ -2318,7 +2436,6 @@ impl App {
             }
             Action::Tab(BELL) => self.show_day(self.section),
             Action::Tab(i) => self.set_page(Page::Tab(i)),
-            Action::ToggleThemes => self.set_page(if self.page == Page::Themes { Page::Tab(0) } else { Page::Themes }),
             Action::OpenSettings => {
                 let r = self.open_settings();
                 self.check(r);
@@ -2368,6 +2485,10 @@ impl App {
             Action::Motion(m) => self.settings.motion = [Motion::Fluid, Motion::Balanced, Motion::Saver][m as usize],
             Action::Autostart => settings::set_autostart(!settings::autostart()),
             Action::Take(t) => takeover::set(t, !takeover::on(t)),
+            Action::PickFiles => {
+                self.settings.pick = !self.settings.pick;
+                self.sync_pick();
+            }
             Action::Edge(e) => self.settings.edge = e,
             Action::Lyrics => {
                 self.settings.lyrics = !self.settings.lyrics;
@@ -2432,7 +2553,7 @@ impl App {
                 }
             }
             Action::Mic => self.toggle_mic(),
-            Action::Search | Action::Address => self.start_typing(),
+            Action::Search | Action::ClipSearch | Action::Address => self.start_typing(),
             Action::App(i) => {
                 if let Some(a) = self.apps.all.get(i) {
                     apps::launch(a.path.clone());
@@ -2579,10 +2700,14 @@ impl App {
             }
             Action::AgentAnswer(ask, answer) => {
                 if self.shown.0 == ask && self.shown.1.elapsed() >= THINK {
+                    if answer == hook::Answer::Later && self.agents.in_claude(ask) {
+                        agents::open_claude();
+                    }
                     self.agents.answer(ask, answer, Instant::now());
                     self.next_ask();
                 }
             }
+            Action::AgentOpen => agents::open_claude(),
             Action::AgentShow(id) => {
                 self.back = self.page;
                 (self.page, self.alert) = (Page::Alert, Some(Alert::Agent(id)));
@@ -2663,7 +2788,7 @@ impl App {
     fn scroll_max(&self) -> f32 {
         match self.page {
             Page::Tab(SHELF) => pages::shelf_scroll(self.shelf.items.len()),
-            Page::Tab(CLIPS) => pages::clips_scroll(&self.clips.items, self.filter),
+            Page::Tab(CLIPS) => pages::clips_scroll(&self.clips.items, self.filter, &self.clip_query),
             Page::Tab(BELL) => day::scroll_max(self.section, &self.inbox, &self.reminders),
             Page::Tab(APPS) => panels::apps_scroll(self.apps.shown.len()),
             Page::Tab(WEB) => panels::apps_scroll(self.sites.len()),
@@ -3023,6 +3148,7 @@ impl App {
                 self.wake();
             }
             WM_TIMER => match wp.0 {
+                T_DIALOG => self.check_dialog(),
                 T_CLOCK => {
                     self.clock_timer();
                     self.ring();
@@ -3260,7 +3386,6 @@ impl App {
             WM_MOUSEHWHEEL if self.open && self.drag.is_none() => {
                 let at = match self.page {
                     Page::Tab(i) => i,
-                    Page::Themes => 0,
                     Page::Alert => return Some(0),
                 };
                 let n = self.swipe.feed((wp.0 >> 16) as i16 as f32, unsafe { GetMessageTime() } as u32);

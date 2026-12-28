@@ -6,6 +6,7 @@ use crate::gfx::*;
 use crate::icons;
 use crate::lang::tr;
 use crate::settings;
+use crate::sources;
 use crate::theme::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -44,6 +45,8 @@ const BOTTOM: f32 = 58.0;
 /// Výška nápovedy namiesto pripnutých, kým žiadne nie sú.
 const HINT: f32 = 40.0;
 const PINS: &str = "ponuka.txt";
+/// Posledný hľadaný text aj po reštarte.
+const LAST: &str = "hladanie.txt";
 /// Koľko súborov si vypýtať od Everything a koľko z nich ukázať.
 const ASK: u32 = 200;
 const FILES: usize = 30;
@@ -53,6 +56,8 @@ const BUTTON: usize = 10_000;
 thread_local! {
     /// Odpoveď Everything: číslo dopytu a súbory. Príde uprostred posielania dopytu, preto sa iba odloží.
     static FOUND: RefCell<Option<(u32, Vec<PathBuf>)>> = const { RefCell::new(None) };
+    /// Naposledy hľadaný text, kým Ostro beží.
+    static TYPED: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -110,6 +115,38 @@ enum Kind {
     Web,
     Sys(Sys),
     Shell,
+    Setting,
+    /// Otvorené okno.
+    Window(isize),
+    /// Ukončenie všetkých procesov zo súboru `path`.
+    Kill,
+    Bookmark,
+    /// Položka histórie schránky.
+    Clip(u64),
+}
+
+/// Zdroje, ktoré sa načítajú až pri prvom dopyte a platia do zavretia okna.
+#[derive(Default)]
+struct Extra {
+    windows: Vec<(isize, String, PathBuf)>,
+    processes: Vec<(u32, PathBuf)>,
+    bookmarks: Vec<(String, String)>,
+    /// Číslo, náhľad a text na hľadanie.
+    clips: Vec<(u64, String, String)>,
+    loaded: (bool, bool),
+}
+
+impl Extra {
+    fn load(&mut self, q: &str) {
+        if q.starts_with("kill ") {
+            if !std::mem::replace(&mut self.loaded.1, true) {
+                self.processes = sources::processes();
+            }
+        } else if !q.is_empty() && !std::mem::replace(&mut self.loaded.0, true) {
+            self.windows = sources::windows();
+            self.bookmarks = sources::bookmarks();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -144,6 +181,7 @@ pub struct Launcher {
     pins: Vec<Row>,
     top: Vec<Row>,
     used: HashMap<String, u32>,
+    extra: Extra,
     selected: usize,
     scroll: usize,
     hits: Vec<(Rect, usize)>,
@@ -156,7 +194,7 @@ pub struct Launcher {
     /// Tlačidlo ponuky pod myšou.
     over: Option<usize>,
     /// Vypnutie alebo reštart, ktorý čaká na druhé potvrdenie.
-    confirm: Option<Sys>,
+    confirm: Option<Kind>,
     mon: RECT,
     k: f32,
     view: HWND,
@@ -166,6 +204,8 @@ pub struct Launcher {
 pub enum Done {
     Keep,
     Close,
+    /// Skopírovať položku histórie schránky a zavrieť.
+    Copy(u64),
 }
 
 /// Aktivácia a odpoveď Everything prichádzajú aj počas práce appky, tie sa tu iba prepošlú do radu.
@@ -373,6 +413,11 @@ fn power(c: &[char], at: &mut usize) -> Option<f64> {
     Some(v)
 }
 
+/// Príkaz pre PowerShell môže obsahovať heslo, na disk sa preto nezapíše.
+fn saved(query: &str) -> &str {
+    if query.trim_start().starts_with('>') { "" } else { query }
+}
+
 fn web(q: &str) -> Row {
     let code: String = q
         .bytes()
@@ -385,10 +430,14 @@ fn web(q: &str) -> Row {
 }
 
 /// Príklad alebo adresa, appky podľa zhody a častosti, príkazy systému, web a súbory podľa zhody a dĺžky cesty.
-fn results(all: &[App], used: &HashMap<String, u32>, files: &[PathBuf], q: &str) -> Vec<Row> {
+fn results(all: &[App], used: &HashMap<String, u32>, extra: &Extra, files: &[PathBuf], q: &str) -> Vec<Row> {
     if let Some(cmd) = q.strip_prefix('>') {
         let cmd = cmd.trim();
-        return if cmd.is_empty() { Vec::new() } else { vec![made(Kind::Shell, cmd, tr("Spustiť v PowerShelli"), cmd)] };
+        return if cmd.is_empty() {
+            Vec::new()
+        } else {
+            vec![made(Kind::Shell, cmd, tr("Spustiť v PowerShelli"), cmd)]
+        };
     }
     if let Some((dir, rest)) = split_path(q) {
         return match rest.strip_prefix('>') {
@@ -399,9 +448,16 @@ fn results(all: &[App], used: &HashMap<String, u32>, files: &[PathBuf], q: &str)
     if let Some(text) = q.strip_prefix("g ") {
         return vec![web(text.trim())];
     }
+    if let Some(name) = q.strip_prefix("kill ") {
+        return kills(&extra.processes, name.trim());
+    }
+    if let Some(text) = q.strip_prefix("c ") {
+        return clips(&extra.clips, text.trim(), usize::MAX);
+    }
     let mut rows = Vec::new();
-    if let Some(v) = calc(q) {
-        rows.push(made(Kind::Calc, format!("= {v}"), tr("Enter skopíruje výsledok"), v));
+    let unit = sources::convert(q).map(|(v, u)| (format!("= {v} {u}"), v));
+    if let Some((shown, v)) = unit.or_else(|| calc(q).map(|v| (format!("= {v}"), v))) {
+        rows.push(made(Kind::Calc, shown, tr("Enter skopíruje výsledok"), v));
     }
     if !q.contains(' ') && ["http://", "https://", "www."].iter().any(|p| q.starts_with(p)) {
         let url = if q.starts_with("www.") { format!("https://{q}") } else { q.into() };
@@ -415,6 +471,19 @@ fn results(all: &[App], used: &HashMap<String, u32>, files: &[PathBuf], q: &str)
         let near = |name: &str| apps::rank(name, q).is_some_and(|r| r < 2);
         let system = SYSTEM.iter().filter(|s| near(tr(s.1)) || near(s.2));
         rows.extend(system.map(|s| made(Kind::Sys(s.0), tr(s.1), tr("Príkaz systému"), "")));
+        let low = q.to_lowercase();
+        let open = extra.windows.iter().filter(|w| {
+            let exe = w.2.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+            w.1.to_lowercase().contains(&low) || exe.starts_with(&low)
+        });
+        rows.extend(open.take(5).map(|w| made(Kind::Window(w.0), w.1.clone(), tr("Prepnúť na okno"), w.2.clone())));
+        let set = sources::SETTINGS
+            .iter()
+            .filter(|s| near(tr(s.0)) || near(s.0) || s.1.split(' ').any(|w| w.starts_with(&low)));
+        rows.extend(set.take(5).map(|s| made(Kind::Setting, tr(s.0), tr("Nastavenia Windows"), s.2)));
+        let marks = extra.bookmarks.iter().filter(|b| near(&b.0) || b.1.to_lowercase().contains(&low));
+        rows.extend(marks.take(5).map(|b| made(Kind::Bookmark, b.0.clone(), b.1.clone(), b.1.clone())));
+        rows.extend(clips(&extra.clips, q, 3));
     }
     rows.push(web(q));
     let mut other: Vec<Row> = files.iter().take(ASK as usize).map(|p| file_row(p, false)).collect();
@@ -427,6 +496,31 @@ fn results(all: &[App], used: &HashMap<String, u32>, files: &[PathBuf], q: &str)
     }
     rows.extend(other);
     rows
+}
+
+fn clips(all: &[(u64, String, String)], q: &str, most: usize) -> Vec<Row> {
+    let q = q.to_lowercase();
+    let line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let found = all.iter().filter(|c| c.2.contains(&q)).take(most);
+    found.map(|c| made(Kind::Clip(c.0), line(&c.1), tr("Schránka – Enter skopíruje"), "")).collect()
+}
+
+/// Jeden riadok za každý program, ktorého názov sedí.
+fn kills(processes: &[(u32, PathBuf)], name: &str) -> Vec<Row> {
+    let mut found: Vec<&PathBuf> = processes
+        .iter()
+        .map(|p| &p.1)
+        .filter(|p| {
+            !name.is_empty() && apps::rank(&p.file_stem().unwrap_or_default().to_string_lossy(), name).is_some()
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    let row = |p: &&PathBuf| {
+        let file = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        made(Kind::Kill, file, tr("Ukončiť proces"), (*p).clone())
+    };
+    found.iter().map(row).collect()
 }
 
 impl Launcher {
@@ -460,12 +554,20 @@ impl Launcher {
                 unsafe { _ = PostMessageW(Some(HWND(to as _)), message, WPARAM(0), LPARAM(0)) };
             }
         });
-        Ok(Self {
+        // Hľadanie začína s naposledy písaným textom, ponuka prázdna.
+        let last = match TYPED.with_borrow(Clone::clone) {
+            _ if menu => String::new(),
+            Some(text) => text,
+            None => settings::read(LAST).trim_end_matches(['\r', '\n']).to_string(),
+        };
+        let mut line = Line::new(&last);
+        line.anchor = line.caret;
+        let mut new = Self {
             hwnd,
             surf,
             menu,
-            query: String::new(),
-            line: Line::default(),
+            query: last,
+            line,
             stops: Vec::new(),
             selecting: false,
             rows: Vec::new(),
@@ -473,6 +575,7 @@ impl Launcher {
             pins: Vec::new(),
             top: Vec::new(),
             used: usage(),
+            extra: Extra::default(),
             selected: 0,
             scroll: 0,
             hits: Vec::new(),
@@ -487,7 +590,13 @@ impl Launcher {
             mon: *mon,
             k: dpi,
             view,
-        })
+        };
+        new.find();
+        Ok(new)
+    }
+
+    pub fn set_clips(&mut self, clips: &[crate::clips::Clip]) {
+        self.extra.clips = clips.iter().map(|c| (c.id, c.preview.clone(), c.hay())).collect();
     }
 
     pub fn owns(&self, hwnd: HWND) -> bool {
@@ -510,24 +619,17 @@ impl Launcher {
     /// Zoznam appiek prišiel alebo sa zmenili pripnuté.
     pub fn refresh(&mut self, all: &[App]) {
         let pinned = settings::read(PINS);
-        self.pins = pinned
-            .lines()
-            .filter_map(|l| all.iter().find(|a| a.path == Path::new(l)))
-            .take(12)
-            .map(row)
-            .collect();
+        self.pins =
+            pinned.lines().filter_map(|l| all.iter().find(|a| a.path == Path::new(l))).take(12).map(row).collect();
         let count = |a: &App| self.used.get(&a.id.to_lowercase()).copied().unwrap_or(0);
-        let mut often: Vec<_> = all
-            .iter()
-            .filter(|a| count(a) > 0 && !self.pins.iter().any(|p| p.path == a.path))
-            .collect();
+        let mut often: Vec<_> =
+            all.iter().filter(|a| count(a) > 0 && !self.pins.iter().any(|p| p.path == a.path)).collect();
         often.sort_by_key(|a| std::cmp::Reverse(count(a)));
         self.top = often.into_iter().take(12).map(row).collect();
-        self.rows = if self.query.trim().is_empty() {
-            Vec::new()
-        } else {
-            results(all, &self.used, &self.files, self.query.trim())
-        };
+        // Bez orezania zľava by `kill ` a `c ` nemali koniec.
+        let q = self.query.trim_start();
+        self.extra.load(q);
+        self.rows = if q.is_empty() { Vec::new() } else { results(all, &self.used, &self.extra, &self.files, q) };
         self.selected = self.selected.min(self.items().len().saturating_sub(1));
     }
 
@@ -574,7 +676,7 @@ impl Launcher {
             },
             None => (None, q.strip_prefix("g ").map_or(q, |_| "")),
         };
-        if text.is_empty() || q.starts_with('>') {
+        if text.is_empty() || q.starts_with('>') || q.starts_with("kill ") || q.starts_with("c ") {
             return;
         }
         let Ok(everything) = (unsafe { FindWindowW(w!("EVERYTHING_TASKBAR_NOTIFICATION"), PCWSTR::null()) }) else {
@@ -633,6 +735,18 @@ impl Launcher {
         };
         match r.kind {
             Kind::Sys(what) => return self.system(what),
+            Kind::Window(h) => crate::taskbar::raise(h),
+            Kind::Clip(id) => return Done::Copy(id),
+            Kind::Kill => {
+                // Zmena výberu potvrdenie ruší, takže patrí práve tomuto riadku.
+                // Alt+číslo spustí aj nevybraný riadok, ten sa najprv iba vyberie.
+                if self.confirm != Some(Kind::Kill) || self.selected != n {
+                    (self.selected, self.confirm) = (n, Some(Kind::Kill));
+                    return Done::Keep;
+                }
+                sources::kill(&r.path);
+            }
+            Kind::Setting | Kind::Bookmark => apps::launch(r.path),
             Kind::Calc => {
                 if let Err(e) = crate::clips::copy_text(self.hwnd, &r.path.to_string_lossy()) {
                     eprintln!("schránka: {e:?}");
@@ -660,8 +774,8 @@ impl Launcher {
     }
 
     fn system(&mut self, what: Sys) -> Done {
-        if what.risky() && self.confirm != Some(what) {
-            self.confirm = Some(what);
+        if what.risky() && self.confirm != Some(Kind::Sys(what)) {
+            self.confirm = Some(Kind::Sys(what));
             return Done::Keep;
         }
         what.run();
@@ -874,7 +988,9 @@ impl Launcher {
             .iter()
             .skip(if grid { 0 } else { self.scroll })
             .take(if grid { usize::MAX } else { page })
-            .filter(|r| matches!(r.kind, Kind::App | Kind::File | Kind::Folder | Kind::Here))
+            .filter(|r| {
+                matches!(r.kind, Kind::App | Kind::File | Kind::Folder | Kind::Here | Kind::Window(_) | Kind::Kill)
+            })
             .map(|r| r.path.clone())
             .collect();
         for p in visible {
@@ -900,6 +1016,13 @@ impl Launcher {
                 Kind::Web => icons::GLOBE,
                 Kind::Shell => icons::TEXT,
                 Kind::Sys(s) => s.info().3,
+                Kind::Setting => icons::GEAR,
+                Kind::Bookmark => icons::LINK,
+                Kind::Clip(_) => icons::TEXT,
+                Kind::Window(_) | Kind::Kill => match self.pics.get(&r.path) {
+                    Some(Some(b)) => return p.small_image(b, at),
+                    _ => return p.fill(at, 8.0, grey(0.08)),
+                },
             };
             p.fill(at, 9.0, fade(th.accent, 0.22));
             let (cx, cy) = ((at.left + at.right) / 2.0, (at.top + at.bottom) / 2.0);
@@ -1001,7 +1124,11 @@ impl Launcher {
                 }
                 pic(r, rect(24.0, top + 9.0, 32.0, 32.0));
                 let wide = WIDE - 156.0;
-                let waits = matches!(r.kind, Kind::Sys(s) if self.confirm == Some(s));
+                let waits = match r.kind {
+                    Kind::Sys(_) => self.confirm.as_ref() == Some(&r.kind),
+                    Kind::Kill => chosen && self.confirm == Some(Kind::Kill),
+                    _ => false,
+                };
                 let sub = if waits { tr("Stlač ešte raz na potvrdenie") } else { r.sub.as_str() };
                 let tint = if waits { crate::panels::RED } else { grey(if chosen { 0.6 } else { 0.42 }) };
                 p.text(&r.name, rect(70.0, top + 6.0, wide, 21.0), Font::Regular, 15.0, Align::Left, WHITE);
@@ -1034,7 +1161,7 @@ impl Launcher {
             for (i, s) in SYSTEM.iter().take(4).enumerate() {
                 let x = WIDE - 16.0 - (4 - i) as f32 * 42.0;
                 let at = rect(x, mid - 18.0, 36.0, 36.0);
-                let waits = self.confirm == Some(s.0);
+                let waits = self.confirm == Some(Kind::Sys(s.0));
                 if waits || self.over == Some(BUTTON + i) {
                     p.fill(at, 10.0, if waits { fade(crate::panels::RED, 0.85) } else { grey(0.11) });
                     let text = match waits {
@@ -1060,6 +1187,15 @@ impl Launcher {
 
 impl Drop for Launcher {
     fn drop(&mut self) {
+        if !self.menu {
+            TYPED.set(Some(self.query.clone()));
+            let keep = saved(&self.query);
+            if keep != settings::read(LAST)
+                && let Err(e) = settings::write(LAST, keep)
+            {
+                eprintln!("hľadanie: {e}");
+            }
+        }
         unsafe {
             _ = KillTimer(Some(self.view), T_FIND);
             _ = DestroyWindow(self.hwnd);
@@ -1084,7 +1220,8 @@ mod tests {
         let app = |n: &str| App { id: n.into(), name: n.into(), path: n.into(), pinned: false };
         let used = HashMap::from([("claude".to_string(), 9)]);
         let files = [PathBuf::from(r"C:\x\y\my clip.txt"), PathBuf::from(r"C:\x\cl.txt")];
-        let found = results(&[app("Clock"), app("Claude"), app("Paint")], &used, &files, "cl");
+        let all = [app("Clock"), app("Claude"), app("Paint")];
+        let found = results(&all, &used, &Extra::default(), &files, "cl");
         let names: Vec<_> = found.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["Claude", "Clock", "cl", "cl.txt", "my clip.txt"]);
         assert_eq!(rot13("{Pebc}\\Abgrcnq.rkr"), "{Crop}\\Notepad.exe");
@@ -1123,11 +1260,30 @@ mod tests {
 
     #[test]
     fn system_commands_and_web() {
-        let found = results(&[], &HashMap::new(), &[], "shut");
+        let found = results(&[], &HashMap::new(), &Extra::default(), &[], "shut");
         assert_eq!(found.iter().map(|r| r.kind.clone()).collect::<Vec<_>>(), [Kind::Sys(Sys::Off), Kind::Web]);
         assert!(Sys::Off.risky() && !Sys::Lock.risky());
         assert_eq!(web("a b&č").path, PathBuf::from("https://www.google.com/search?q=a%20b%26%C4%8D"));
-        assert_eq!(results(&[], &HashMap::new(), &[], "> dir")[0].kind, Kind::Shell);
+        assert_eq!(results(&[], &HashMap::new(), &Extra::default(), &[], "> dir")[0].kind, Kind::Shell);
+    }
+
+    #[test]
+    fn extra_sources() {
+        let extra = Extra {
+            windows: vec![(7, "Správa.txt – Notepad".into(), r"C:\w\notepad.exe".into())],
+            processes: vec![(1, r"C:\a\chrome.exe".into()), (2, r"C:\a\chrome.exe".into())],
+            bookmarks: vec![("Notion".into(), "https://notion.so".into())],
+            clips: vec![(5, "Note\npad".into(), "note\npad".into())],
+            loaded: (true, true),
+        };
+        let kinds =
+            |q: &str| results(&[], &HashMap::new(), &extra, &[], q).into_iter().map(|r| r.kind).collect::<Vec<_>>();
+        assert_eq!(kinds("note"), [Kind::Window(7), Kind::Clip(5), Kind::Web]);
+        assert_eq!(kinds("noti"), [Kind::Setting, Kind::Bookmark, Kind::Web]);
+        assert_eq!(kinds("kill chr"), [Kind::Kill]);
+        assert_eq!((kinds("kill "), kinds("c pad")), (vec![], vec![Kind::Clip(5)]));
+        assert_eq!(kinds("2 km to m"), [Kind::Calc, Kind::Web]);
+        assert_eq!((saved(" > net use /pass:x"), saved("note")), ("", "note"));
     }
 
     /// Číta skutočné počty spustení v tomto PC.

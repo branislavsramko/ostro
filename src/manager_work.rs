@@ -1664,7 +1664,7 @@ impl Manager {
         self.dirty |= self.context.take().is_some();
         let Some(Act::Body(p)) = self.under(m) else { return };
         (self.active, self.edit, self.popup) = (p, None, None);
-        let row = self.row_at(p, m.1);
+        let row = self.row_at(p, m);
         let t = self.panes[p].tab_mut();
         if t.entry(row).is_none() || !t.is_marked(row) {
             t.mark_all(false);
@@ -1696,13 +1696,13 @@ impl Manager {
         if keyboard {
             let Some(r) = &self.places().1[pane] else { return };
             let (x, y, _, h) = self.pixels(r.list);
-            let row = (t.cursor as f64 + 1.0) * self.row() - t.shown_top() as f64;
+            let row = ((t.cursor / t.wide) as f64 + 1.0) * self.row() - t.shown_top() as f64;
             at = POINT { x: x as i32 + (40.0 * self.k) as i32, y: y as i32 + (row as i32).clamp(0, h as i32) };
             unsafe { _ = ClientToScreen(self.hwnd, &mut at) };
         } else {
             let m = self.client(lp);
             match self.under(m) {
-                Some(Act::Body(p)) if p == pane => empty |= t.entry(self.row_at(p, m.1)).is_none(),
+                Some(Act::Body(p)) if p == pane => empty |= t.entry(self.row_at(p, m)).is_none(),
                 _ => return,
             }
         }
@@ -1807,8 +1807,8 @@ impl Manager {
         let a = self.under(m)?;
         let tab = |p: usize| self.panes[p].tab().path.clone();
         let (row, to) = match a {
-            Act::Body(p) => match self.full_path(p, self.row_at(p, m.1)) {
-                Some((dir, true)) => (Some(self.row_at(p, m.1)), dir),
+            Act::Body(p) => match self.full_path(p, self.row_at(p, m)) {
+                Some((dir, true)) => (Some(self.row_at(p, m)), dir),
                 // Výsledky hľadania nie sú priečinok, nebolo by jasné, kam súbor padne.
                 _ if self.panes[p].tab().find.is_some() => return None,
                 _ => (None, tab(p)),

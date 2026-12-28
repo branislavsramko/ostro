@@ -439,6 +439,46 @@ pub fn icon(p: &Path) -> Result<Vec<u8>> {
     }
 }
 
+/// Náhľad obsahu z vyrovnávacej pamäte Windows: šírka, výška a BGRA body.
+pub fn thumbnail(p: &Path, side: i32) -> Result<(u32, u32, Vec<u8>)> {
+    unsafe {
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(p), None)?;
+        let bmp = item.GetImage(SIZE { cx: side, cy: side }, SIIGBF_THUMBNAILONLY | SIIGBF_RESIZETOFIT)?;
+        let mut b = BITMAP::default();
+        let read = GetObjectW(bmp.into(), size_of::<BITMAP>() as i32, Some((&raw mut b).cast()));
+        let (w, h) = (b.bmWidth, b.bmHeight.abs());
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let fits = read != 0 && (1..=1024).contains(&w) && (1..=1024).contains(&h);
+        let mut px = vec![0u8; if fits { (w * h * 4) as usize } else { 0 }];
+        let dc = CreateCompatibleDC(None);
+        let n = if fits {
+            GetDIBits(dc, bmp, 0, h as u32, Some(px.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS)
+        } else {
+            0
+        };
+        let _ = DeleteDC(dc);
+        let _ = DeleteObject(bmp.into());
+        if n != h || !fits {
+            return Err(E_FAIL.into());
+        }
+        // Náhľad bez priehľadnosti má alfu nulovú a bol by neviditeľný.
+        if px.chunks(4).all(|c| c[3] == 0) {
+            px.chunks_mut(4).for_each(|c| c[3] = 255);
+        }
+        Ok((w as u32, h as u32, px))
+    }
+}
+
 pub fn system_dir() -> PathBuf {
     let mut dir = [0u16; 260];
     let n = unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut dir)) } as usize;

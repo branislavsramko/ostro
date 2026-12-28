@@ -247,6 +247,11 @@ impl Jobs {
         self.sort();
     }
 
+    /// Otázka patrí agentovi Claude, teda sa dá riešiť v jeho appke.
+    pub fn in_claude(&self, ask: u64) -> bool {
+        self.list.iter().any(|j| j.agent == "claude" && j.asks.iter().any(|a| a.id == ask))
+    }
+
     pub fn answer(&mut self, ask: u64, a: Answer, now: Instant) {
         for j in &mut self.list {
             if let Some(i) = j.asks.iter().position(|x| x.id == ask) {
@@ -298,6 +303,14 @@ impl Jobs {
                 Pill { icon: icons::BOT, color: VIOLET, text: j.name(), clock }
             }
         })
+    }
+}
+
+/// Ukáže okno appky Claude. CLI `claude.exe` v termináli vlastné okno nemá.
+pub fn open_claude() {
+    let claude = |p: &std::path::Path| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("claude.exe"));
+    if let Some(w) = crate::sources::windows().into_iter().find(|w| claude(&w.2)) {
+        crate::taskbar::raise(w.0);
     }
 }
 
@@ -415,10 +428,16 @@ pub fn alert(p: &Painter, ui: &mut Ui, j: &Job) {
     ui.hot(rect(0.0, 0.0, w, h), Action::Tab(crate::card::AGENTS));
     let (icon, color) = look(j.state);
     bubble(p, icon, rect(30.0, 23.0, 46.0, 46.0), color);
-    let title = |t: &str| p.text(t, rect(92.0, 20.0, w - 122.0, 28.0), Font::Semibold, 18.0, Align::Left, WHITE);
+    // Kde sa dá odpovedať iba v appke, má upozornenie vpravo tlačidlo, ktoré ju otvorí.
+    let open = j.asks.is_empty() && j.state == State::Waits && j.agent == "claude";
+    let tw = if open { w - 244.0 } else { w - 122.0 };
+    let title = |t: &str| p.text(t, rect(92.0, 20.0, tw, 28.0), Font::Semibold, 18.0, Align::Left, WHITE);
     let sub = |t: &str| {
-        p.text(t, rect(92.0, 47.0, w - 122.0, 22.0), Font::Regular, 13.5, Align::Left, fade(WHITE, 0.66));
+        p.text(t, rect(92.0, 47.0, tw, 22.0), Font::Regular, 13.5, Align::Left, fade(WHITE, 0.66));
     };
+    if open {
+        button(p, ui, rect(w - 144.0, 30.0, 116.0, 32.0), tr("Otvoriť appku"), true, Action::AgentOpen);
+    }
     let Some(a) = j.asks.first() else {
         match j.state {
             State::Done => title(&tf("{} skončil", &[&j.name()])),
@@ -427,7 +446,8 @@ pub fn alert(p: &Painter, ui: &mut Ui, j: &Job) {
         }
         let more = match j.state {
             State::Done | State::Failed if !j.text.is_empty() => j.text.clone(),
-            State::Waits if !j.tool.is_empty() => format!("{} · {}", j.title(), j.tool),
+            // Čo treba spraviť, je dôležitejšie než názov úlohy, ktorý by to mohol odtlačiť.
+            State::Waits if !j.tool.is_empty() => format!("{} · {}", j.tool, j.title()),
             _ => j.title().to_string(),
         };
         return sub(&more);

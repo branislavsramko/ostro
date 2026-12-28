@@ -112,6 +112,8 @@ pub struct Settings {
     pub game: game::Show,
     /// Vlastný panel úloh dole.
     pub taskbar: bool,
+    /// Okná „Uložiť ako“ a „Otvoriť“ vyberať v Ostre.
+    pub pick: bool,
     pub dock: Dock,
 }
 
@@ -145,6 +147,7 @@ impl Default for Settings {
             approve: true,
             game: game::Show::Games,
             taskbar: false,
+            pick: false,
             dock: Dock::default(),
         }
     }
@@ -216,6 +219,7 @@ impl Settings {
                 "agents_approve" => s.approve = v != "off",
                 "game_strip" => s.game = game::SHOW.iter().find(|g| g.1 == v).map_or(s.game, |g| g.0),
                 "taskbar" => s.taskbar = v == "on",
+                "pick_dialogs" => s.pick = v == "on",
                 "dock_size" => s.dock.size = number(DOCK_SIZE).unwrap_or(s.dock.size),
                 "dock_zoom" => s.dock.zoom = number(DOCK_ZOOM).unwrap_or(s.dock.zoom),
                 "dock_hide" => s.dock.hide = v == "on",
@@ -252,7 +256,7 @@ impl Settings {
         look + &format!(
             "language={}\nedge={}\nlyrics={}\nclipboard={}\nnotifications={}\nshape={}\ntheme={}\nsize={:.2}\nopen_size={:.2}\nmotion={}\n\
              widgets={}\nweather={}\nwallpaper={}\nvideo={}\nwallpaper_on_battery={}\n\
-             agents_approve={}\ngame_strip={}\ntaskbar={}\n\
+             agents_approve={}\ngame_strip={}\ntaskbar={}\npick_dialogs={}\n\
              dock_size={:.2}\ndock_zoom={:.2}\ndock_hide={}\ndock_dots={}\n",
             LANGS[self.language].0,
             match self.edge {
@@ -280,6 +284,7 @@ impl Settings {
             if self.approve { "on" } else { "off" },
             game::SHOW[self.game as usize].1,
             if self.taskbar { "on" } else { "off" },
+            if self.pick { "on" } else { "off" },
             self.dock.size,
             self.dock.zoom,
             if self.dock.hide { "on" } else { "off" },
@@ -354,6 +359,7 @@ mod tests {
             approve: false,
             game: game::Show::Always,
             taskbar: true,
+            pick: true,
             dock: Dock { size: 1.35, zoom: 0.0, hide: true, dots: false },
         };
         assert_eq!(Settings::parse(&s.to_text()), s);

@@ -423,6 +423,8 @@ pub struct Tab {
     /// Horný okraj v pixeloch, kam má zoznam dôjsť, a koľko mu ešte chýba.
     pub top: f64,
     pub lag: Spring,
+    /// Koľko položiek je vedľa seba: v zozname 1, v mriežke podľa šírky panela.
+    pub wide: usize,
     want: Option<OsString>,
     back: Vec<Place>,
     ahead: Vec<Place>,
@@ -451,6 +453,7 @@ impl Tab {
             cursor: 0,
             anchor: 0,
             top: 0.0,
+            wide: 1,
             lag: Spring::new(0.0, 0.16, 1.0),
             want: None,
             back: Vec::new(),
@@ -684,7 +687,7 @@ impl Tab {
     // --- Posun, všetko v pixeloch ---
 
     pub fn scroll_max(&self, row: f64, view: f64) -> f64 {
-        (self.order.len() as f64 * row - view).max(0.0)
+        (self.order.len().div_ceil(self.wide) as f64 * row - view).max(0.0)
     }
 
     /// `smooth` nechá zoznam dobehnúť, inak je tam hneď.
@@ -704,7 +707,7 @@ impl Tab {
     }
 
     pub fn reveal(&mut self, row: f64, view: f64, smooth: bool) {
-        let y = self.cursor as f64 * row;
+        let y = (self.cursor / self.wide) as f64 * row;
         let top = if y < self.top { y } else { self.top.max(y + row - view) };
         self.scroll_to(top, row, view, smooth);
     }
@@ -799,6 +802,8 @@ pub struct Saved {
     pub dual: bool,
     pub side: bool,
     pub hidden: bool,
+    /// Dlaždice s náhľadmi namiesto riadkov.
+    pub grid: bool,
     pub active: usize,
     /// `None` = používateľ ich ešte nemenil.
     pub stars: Option<Vec<PathBuf>>,
@@ -816,6 +821,7 @@ impl Default for Saved {
             dual: true,
             side: true,
             hidden: false,
+            grid: false,
             active: 0,
             stars: None,
             recent: Vec::new(),
@@ -843,6 +849,7 @@ impl Saved {
                 "dual" => s.dual = v != "off",
                 "side" => s.side = v != "off",
                 "hidden" => s.hidden = v == "on",
+                "grid" => s.grid = v == "on",
                 "active" => s.active = usize::from(v == "1"),
                 "stars" => s.stars = Some(Vec::new()),
                 "star" => s.stars.get_or_insert_default().extend(path()),
@@ -870,11 +877,12 @@ impl Saved {
     pub fn to_text(&self) -> String {
         let on = |b| if b { "on" } else { "off" };
         let mut t = format!(
-            "max={}\ndual={}\nside={}\nhidden={}\nactive={}\nfront0={}\nfront1={}\n",
+            "max={}\ndual={}\nside={}\nhidden={}\ngrid={}\nactive={}\nfront0={}\nfront1={}\n",
             on(self.max),
             on(self.dual),
             on(self.side),
             on(self.hidden),
+            on(self.grid),
             self.active,
             self.front[0],
             self.front[1],
@@ -1158,6 +1166,7 @@ mod tests {
             dual: false,
             side: false,
             hidden: true,
+            grid: true,
             active: 1,
             stars: Some(vec!["C:\\a=b, c".into()]),
             recent: vec!["D:\\".into()],

@@ -81,6 +81,15 @@ fn is_link(s: &str) -> bool {
 }
 
 impl Clip {
+    /// Text, v ktorom sa hľadá, malými písmenami. Obrázok nemá čo hľadať okrem popisu.
+    pub fn hay(&self) -> String {
+        match &self.data {
+            Data::Text(s) => s.to_lowercase(),
+            Data::Files(f) => f.iter().map(|p| name(p)).collect::<Vec<_>>().join("\n").to_lowercase(),
+            Data::Image(_) => self.preview.to_lowercase(),
+        }
+    }
+
     fn new(id: u64, key: u64, kind: Kind, data: Data, preview: String, note: String) -> Self {
         Self { id, at: id, key, kind, data, preview, note, pinned: false }
     }

@@ -174,7 +174,7 @@ fn app_id(r: &IApplicationResolver, h: HWND) -> Option<String> {
 }
 
 /// Okná, ktoré patria do panela úloh, ako ich vyberá Windows.
-fn windows() -> Vec<HWND> {
+pub(crate) fn windows() -> Vec<HWND> {
     unsafe extern "system" fn one(h: HWND, out: LPARAM) -> BOOL {
         unsafe {
             let ex = WINDOW_EX_STYLE(GetWindowLongPtrW(h, GWL_EXSTYLE) as u32);
@@ -196,7 +196,7 @@ fn windows() -> Vec<HWND> {
     out
 }
 
-fn title(h: isize) -> String {
+pub(crate) fn title(h: isize) -> String {
     let mut b = [0u16; 200];
     let n = unsafe { GetWindowTextW(HWND(h as _), &mut b) } as usize;
     String::from_utf16_lossy(&b[..n])

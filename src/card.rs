@@ -22,7 +22,6 @@ pub const W: f32 = 600.0;
 pub enum Action {
     Tab(usize),
     OpenSettings,
-    ToggleThemes,
     SetTheme(usize),
     /// Vlastný vzhľad: zapnúť, čo sa farbí, zložka farby v poradí `Hsv` a ostatné úpravy.
     Look,
@@ -43,6 +42,7 @@ pub enum Action {
     Motion(u8),
     Autostart,
     Take(crate::takeover::Take),
+    PickFiles,
     Lyrics,
     Edge(Edge),
     Prev,
@@ -65,6 +65,7 @@ pub enum Action {
     Bright,
     Mic,
     Search,
+    ClipSearch,
     App(usize),
     AppPin(usize),
     /// Časť stránky pod zvončekom.
@@ -110,6 +111,8 @@ pub enum Action {
     /// Odpoveď na otázku agenta s týmto číslom.
     AgentAnswer(u64, Answer),
     AgentShow(u64),
+    /// Prepne do okna appky Claude.
+    AgentOpen,
     AgentRemove(u64),
     /// Otvorí nastavenia s pripojením agentov.
     AgentSetup,
@@ -211,7 +214,6 @@ pub fn tab_x(i: usize) -> f32 {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Page {
     Tab(usize),
-    Themes,
     /// Malé upozornenie, ktoré ostrov otvorí sám. Nemá rad ikon.
     Alert,
 }
@@ -221,7 +223,6 @@ impl Page {
     pub fn order(self) -> usize {
         match self {
             Page::Tab(i) => 2 * i,
-            Page::Themes => 1,
             Page::Alert => 0,
         }
     }
@@ -254,7 +255,6 @@ pub struct Track {
 pub fn height(page: Page, has_track: bool, has_lyrics: bool) -> f32 {
     match page {
         Page::Tab(0) if has_track => 225.0 + if has_lyrics { 68.0 } else { 0.0 },
-        Page::Themes => 196.0,
         _ => 180.0,
     }
 }
@@ -314,7 +314,7 @@ pub fn draw(p: &Painter, ui: &mut Ui, v: &mut View, fresh: f32) {
     // Čas je iba v ostrove, preto aj v otvorenej karte.
     let now = unsafe { GetLocalTime() };
     let clock = format!("{}:{:02}", now.wHour, now.wMinute);
-    p.text(&clock, rect(490.0, TAB_Y - 10.0, 52.0, 20.0), Font::Semibold, 14.0, Align::Center, WHITE);
+    p.text(&clock, rect(W - 85.0, TAB_Y - 10.0, 52.0, 20.0), Font::Semibold, 14.0, Align::Right, WHITE);
     let gear = tab_x(TABS.len()) + 14.0;
     p.fill(rect(gear - 24.5, TAB_Y - 8.0, 1.0, 16.0), 0.5, fade(WHITE, 0.25));
     let hot = ui.hot(rect(gear - 16.0, 0.0, 33.0, 42.0), Action::OpenSettings);
@@ -328,26 +328,6 @@ pub fn draw(p: &Painter, ui: &mut Ui, v: &mut View, fresh: f32) {
     }
     if let Some(b) = v.desk.as_ref().filter(|d| d.recording.is_none()).and_then(|d| d.widgets.data.sys.battery) {
         battery(p, 64.0, TAB_Y, b);
-    }
-    if matches!(v.page, Page::Themes | Page::Tab(0)) {
-        let r = rect(543.0, 10.0, 36.0, 36.0);
-        let hot = ui.hot(r, Action::ToggleThemes);
-        let on = v.page == Page::Themes;
-        p.fill(
-            r,
-            11.0,
-            fade(
-                WHITE,
-                if on {
-                    0.3
-                } else if hot {
-                    0.2
-                } else {
-                    0.1
-                },
-            ),
-        );
-        p.icon(icons::PALETTE, 561.0, 28.0, 22.0, 1.7, WHITE);
     }
     let base = p.alpha.get();
     if let Some(l) = v.leaving.filter(|_| fresh < 1.0) {
@@ -391,7 +371,6 @@ fn content(p: &Painter, ui: &mut Ui, v: &View, page: Page) {
     match (page, v.track) {
         (Page::Tab(i), _) if desk.is_some_and(|d| full_page(p, ui, i, d)) => {}
         (Page::Tab(SHELF), _) if dropping => empty_tab(p, tr("Pusti súbory sem"), SHELF, v.theme),
-        (Page::Themes, _) => themes(p, ui, v.theme),
         (Page::Tab(0), Some(t)) => music(p, ui, t, v),
         (Page::Tab(0), None) => empty_tab(p, tr("Nič nehrá"), 0, v.theme),
         (Page::Alert, _) => {}
@@ -452,14 +431,6 @@ pub fn empty(p: &Painter, icon: &'static str, title: &str, text: &str, top: f32,
     p.icon(icon, x, y, 23.0, 1.7, c);
     p.text(title, rect(33.0, top + 64.0, W - 66.0, 24.0), Font::Semibold, 17.0, Align::Center, WHITE);
     p.text(text, rect(33.0, top + 87.0, W - 66.0, 19.0), Font::Regular, 13.5, Align::Center, fade(WHITE, 0.6));
-}
-
-fn themes(p: &Painter, ui: &mut Ui, current: &Theme) {
-    p.text(tr("Vzhľad"), rect(33.0, 44.0, 300.0, 34.0), Font::Semibold, 22.0, Align::Left, WHITE);
-    let step = (W - 66.0 + 10.0) / THEMES.len() as f32;
-    for i in 0..THEMES.len() {
-        swatch(p, ui, rect(33.0 + step * i as f32, 90.0, step - 10.0, 52.0), i, current);
-    }
 }
 
 pub fn swatch(p: &Painter, ui: &mut Ui, r: Rect, i: usize, current: &Theme) {

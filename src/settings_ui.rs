@@ -375,10 +375,13 @@ fn files(p: &Painter, ui: &mut Ui, s: &State) {
     row(p, 146.0, tr("Win+E otvorí Ostro"), tr("Správca súborov namiesto Prieskumníka."));
     switch(p, ui, 152.0, s.takes[1], Action::Take(Take::WinE));
     p.fill(rect(X, 200.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+    row(p, 216.0, tr("Vyberať súbory v Ostre"), tr("Namiesto okien „Uložiť ako“ a „Otvoriť“ v appkách."));
+    switch(p, ui, 222.0, s.settings.pick, Action::PickFiles);
+    p.fill(rect(X, 270.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
     let more =
         tr("Prieskumník ostáva v PC a po vypnutí je všetko ako predtým. „Zobraziť v priečinku“ z iných appiek \
                    a Ovládací panel ostávajú v ňom.");
-    p.text(more, rect(X, 216.0, CW, 60.0), Font::Regular, 12.5, Align::Left, fade(WHITE, 0.55));
+    p.text(more, rect(X, 286.0, CW, 60.0), Font::Regular, 12.5, Align::Left, fade(WHITE, 0.55));
 }
 
 fn agents(p: &Painter, ui: &mut Ui, s: &State) {
