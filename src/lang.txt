@@ -389,6 +389,10 @@ Typ | Type | Typ | Typ | Tipo | Type
 Zmenené | Modified | Změněno | Geändert | Modificado | Modifié
 Obľúbené | Favorites | Oblíbené | Favoriten | Favoritos | Favoris
 Disky | Drives | Disky | Laufwerke | Unidades | Disques
+Skryté | Hidden | Skryté | Versteckte | Ocultos | Masqués
+Zoznam | List | Seznam | Liste | Lista | Liste
+Mriežka | Grid | Mřížka | Raster | Cuadrícula | Grille
+Pridať tento priečinok | Add this folder | Přidat tuto složku | Diesen Ordner hinzufügen | Añadir esta carpeta | Ajouter ce dossier
 Domov | Home | Domů | Persönlicher Ordner | Inicio | Accueil
 Stiahnuté | Downloads | Stažené | Downloads | Descargas | Téléchargements
 Dokumenty | Documents | Dokumenty | Dokumente | Documentos | Documents
@@ -782,3 +786,10 @@ voľné | free | volné | frei | libres | libres
 kopírovať | copy | kopírovat | kopieren | copiar | copier
 mikrofón | microphone | mikrofon | Mikrofon | micrófono | micro
 {0} {1}. | {0} {1} | {0} {1}. | {0}, {1}. | {0} {1} | {0} {1}
+
+# Zvuk v karte
+Zvuky systému | System sounds | Zvuky systému | Systemsounds | Sonidos del sistema | Sons système
+Hlasitosť | Volume | Hlasitost | Lautstärke | Volumen | Volume
+Výstupné zariadenie | Output device | Výstupní zařízení | Ausgabegerät | Dispositivo de salida | Périphérique de sortie
+Celková | Master | Celková | Gesamt | General | Générale
+Citlivosť | Input level | Citlivost | Eingangspegel | Nivel de entrada | Niveau d’entrée

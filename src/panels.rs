@@ -7,6 +7,7 @@ use crate::gfx::*;
 use crate::icons;
 use crate::lang::tr;
 use crate::mic::{Call, Mute};
+use crate::sound::Sound;
 use crate::theme::*;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
@@ -33,6 +34,8 @@ const CW: f32 = W - 2.0 * X;
 
 pub struct Panel<'a> {
     pub level: f32,
+    /// Otvorený zvuk namiesto dlaždíc.
+    pub sound: Option<&'a Sound>,
     pub state: &'a State,
     pub mic: bool,
     pub muted: Mute,
@@ -48,7 +51,13 @@ pub struct Panel<'a> {
 
 pub fn control(p: &Painter, ui: &mut Ui, d: &Panel) {
     let half = (CW - 10.0) / 2.0;
-    slider(p, ui, rect(X, 50.0, half, 44.0), icons::SPEAKER, Some(d.level), Action::Volume);
+    slider(p, ui, rect(X, 50.0, half - 40.0, 44.0), icons::SPEAKER, Some(d.level), Action::Volume);
+    // Zariadenia a zmiešavač.
+    let more = rect(X + half - 34.0, 50.0, 34.0, 44.0);
+    let hot = ui.hot(more, Action::Sound);
+    p.fill(more, 13.0, fade(WHITE, if hot { 0.17 } else { 0.1 }));
+    p.icon(icons::RIGHT, more.left + 17.0, more.top + 22.0, 16.0, 2.0, WHITE);
+    focus_ring(p, ui, more, 13.0, Action::Sound);
     slider(p, ui, rect(X + half + 10.0, 50.0, half, 44.0), icons::SUN, d.state.bright, Action::Bright);
 
     let s = d.state;

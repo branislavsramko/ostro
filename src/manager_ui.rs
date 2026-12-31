@@ -33,11 +33,13 @@ pub const TILE: (f32, f32) = (118.0, 122.0);
 /// Miesto na náhľad v dlaždici.
 const PICTURE: (f32, f32) = (96.0, 72.0);
 pub const TOP: f32 = 44.0;
+/// Riadok s tlačidlami akcií pod horným pruhom.
+const CMD: f32 = 42.0;
 const SIDE: f32 = 200.0;
 /// V užšom okne by bočný panel zobral miesto zoznamom.
 const SIDE_FROM: f32 = 760.0;
 pub const GAP: f32 = 8.0;
-/// Spodný pruh s klávesmi a priebehom.
+/// Spodný pruh výberu súboru a miesto pre priebeh.
 pub const BAR: f32 = 40.0;
 const TEXT: f32 = 13.0;
 
@@ -66,6 +68,13 @@ fn place(r: Rect) -> Place {
         list: Rect { left: r.left + 1.0, top: r.top + 106.0, right: r.right - 1.0, bottom: r.bottom - 28.0 },
         foot: Rect { left: r.left + 14.0, top: r.bottom - 27.0, right: r.right - 14.0, bottom: r.bottom - 1.0 },
     }
+}
+
+/// Pole hľadania v hornom pruhu. Za ním ostáva kúsok, za ktorý sa dá okno ťahať.
+fn search(w: f32) -> Rect {
+    let wide = if w >= 900.0 { 190.0 } else { 36.0 };
+    let right = w - 3.0 * 46.0 - 24.0;
+    Rect { left: right - wide, top: 6.0, right, bottom: 38.0 }
 }
 
 /// Stĺpce podľa šírky zoznamu: druh, ľavý okraj, šírka. Úzky zoznam má iba názov a veľkosť.
@@ -132,6 +141,29 @@ pub fn button(p: &Painter, ui: &mut Ui, icon: &'static str, (x, y): (f32, f32), 
     p.icon(icon, x, y, 17.0, 1.9, fade(WHITE, if on { 0.85 } else { 0.25 }));
 }
 
+/// Tlačidlo v riadku akcií. Prázdny názov = iba ikona.
+struct Command {
+    icon: &'static str,
+    name: &'static str,
+    key: &'static str,
+    act: Act,
+    /// Prepínač zoznam/mriežka: zapnutá polovica sa nedá stlačiť, inak by prepla späť.
+    on_click_when_on: bool,
+}
+
+impl Command {
+    fn new(icon: &'static str, name: &'static str, key: &'static str, act: Act, named: bool) -> Self {
+        let (name, key) = if named && !name.is_empty() { (tr(name), key) } else { ("", "") };
+        Self { icon, name, key, act, on_click_when_on: false }
+    }
+
+    fn width(&self, p: &Painter) -> f32 {
+        let name = if self.name.is_empty() { 0.0 } else { p.width(self.name, Font::Regular, 12.5) + 7.0 };
+        let key = if self.key.is_empty() { 0.0 } else { p.width(self.key, Font::Regular, 10.5) + 4.0 };
+        34.0 + name + key
+    }
+}
+
 /// Ikona príkazu v ponuke, podľa jeho skratky.
 fn icon_of(key: &str) -> Option<&'static str> {
     Some(match key {
@@ -155,12 +187,19 @@ impl Manager {
     /// Bočný panel a oba zoznamy v jednotkách návrhu.
     pub fn places(&self) -> (Option<Rect>, [Option<Place>; 2]) {
         let (w, h) = (self.size.0 as f32 / self.k, self.size.1 as f32 / self.k);
-        let bottom = h - BAR;
+        let bottom = h - if self.pick.is_some() { BAR } else { GAP };
         let side = (self.side && w >= SIDE_FROM).then_some(Rect { left: GAP, top: TOP, right: SIDE, bottom });
         let left = side.map_or(GAP, |s| s.right + GAP);
-        let all = Rect { left, top: TOP, right: w - GAP, bottom };
+        let all = Rect { left, top: TOP + CMD, right: w - GAP, bottom };
         if !self.dual {
-            return (side, [Some(place(all)), None]);
+            // Jeden panel má cestu v hornom pruhu, zoznam tak začína o riadok vyššie.
+            let mut at = place(all);
+            let right = search(w).left - 8.0;
+            at.path = Rect { left: left.max(154.0), top: 6.0, right, bottom: 38.0 };
+            at.head.top -= 36.0;
+            at.head.bottom -= 36.0;
+            at.list.top -= 36.0;
+            return (side, [Some(at), None]);
         }
         let half = (all.right - left - GAP) / 2.0;
         let one = |x: f32| Some(place(Rect { left: x, right: x + half, ..all }));
@@ -232,6 +271,7 @@ impl Manager {
             self.draw_view(&p, ui, l, w);
         } else {
             self.top(&p, ui, w);
+            self.commands_row(&p, ui, side.map_or(GAP, |s| s.right + GAP), w);
             if let Some(r) = side {
                 self.sidebar(&p, ui, r);
             }
@@ -264,7 +304,7 @@ impl Manager {
         self.surf.end(1)
     }
 
-    /// Horný pruh: navigácia vľavo, zobrazenie a tlačidlá okna vpravo. Stred je voľný, okno sa zaň ťahá.
+    /// Horný pruh: navigácia, pri jednom paneli aj cesta, hľadanie a tlačidlá okna.
     fn top(&self, p: &Painter, ui: &mut Ui, w: f32) {
         let t = self.panes[self.active].tab();
         let y = TOP / 2.0;
@@ -272,20 +312,90 @@ impl Manager {
         button(p, ui, icons::LEFT, (66.0, y), t.can(true), Act::Back);
         button(p, ui, icons::RIGHT, (98.0, y), t.can(false), Act::Forward);
         button(p, ui, icons::UP, (130.0, y), t.path.parent().is_some(), Act::Up);
-        let x = w - 3.0 * 46.0;
-        button(p, ui, icons::TEXT, (x - 170.0, y), true, Act::Palette);
-        button(p, ui, icons::SEARCH, (x - 134.0, y), true, Act::Find);
-        for (icon, x, on, a) in [
-            (icons::GRID, x - 62.0, self.grid, Act::Grid),
-            (icons::EYE, x - 98.0, self.hidden, Act::Hidden),
-            (icons::PANES, x - 26.0, self.dual, Act::Dual),
-        ] {
-            if on {
-                p.fill(rect(x - 15.0, y - 15.0, 30.0, 30.0), 9.0, fade(self.th.accent, 0.24));
-            }
-            button(p, ui, icon, (x, y), true, a);
+        let r = search(w);
+        let over = hot(ui, r, Act::Find);
+        p.fill(r, 9.0 * self.th.round, fade(WHITE, if over { 0.12 } else { 0.07 }));
+        p.icon(icons::SEARCH, r.left + 18.0, y, 15.0, 1.9, fade(WHITE, 0.7));
+        if r.right - r.left > 100.0 {
+            let t = Rect { left: r.left + 34.0, ..r };
+            p.text(tr("Hľadať"), t, Font::Regular, TEXT, Align::Left, fade(WHITE, 0.55));
         }
         self.window_buttons(p, ui, w);
+    }
+
+    /// Tlačidlo s ikonou, názvom a klávesom. Vráti pravý okraj.
+    fn tool(&self, p: &Painter, ui: &mut Ui, c: &Command, x: f32, on: bool) -> f32 {
+        let r = rect(x, TOP + 3.0, c.width(p), 32.0);
+        let over = !(on && c.on_click_when_on) && hot(ui, r, c.act);
+        let back = if on { fade(self.th.accent, 0.24) } else { fade(WHITE, if over { 0.11 } else { 0.0 }) };
+        p.fill(r, 9.0 * self.th.round, back);
+        self.aimed(p, r, c.act);
+        p.icon(c.icon, x + 17.0, TOP + 19.0, 16.0, 1.8, fade(WHITE, 0.85));
+        let mut left = x + 31.0;
+        if !c.name.is_empty() {
+            let n = p.width(c.name, Font::Regular, 12.5) + 4.0;
+            p.text(c.name, rect(left, r.top, n, 32.0), Font::Regular, 12.5, Align::Left, fade(WHITE, 0.92));
+            left += n + 3.0;
+        }
+        if !c.key.is_empty() {
+            p.text(c.key, rect(left, r.top + 1.0, 24.0, 30.0), Font::Regular, 10.5, Align::Left, fade(WHITE, 0.45));
+        }
+        r.right
+    }
+
+    /// Riadok pod horným pruhom: vľavo práca so súbormi, vpravo zobrazenie.
+    fn commands_row(&self, p: &Painter, ui: &mut Ui, left: f32, w: f32) {
+        let work = [
+            (icons::PLUS, "Nový priečinok", "F7", Do::Folder),
+            (icons::CLIPBOARD, "Kopírovať", "F5", Do::Copy),
+            (icons::OPEN, "Presunúť", "F6", Do::Move),
+            (icons::TEXT, "Premenovať", "F2", Do::Rename),
+            (icons::TRASH, "Zmazať", "F8", Do::Bin),
+            (icons::EYE, "Náhľad", "F3", Do::View),
+            (icons::PAGE, "Upraviť", "F4", Do::Edit),
+        ];
+        // Na úzkom okne ostanú iba ikony: najprv stratia názov zobrazenia, potom aj akcie.
+        let build = |names: bool, views: bool| {
+            let work: Vec<Command> = work
+                .iter()
+                .filter(|_| self.pc.is_none())
+                .map(|&(icon, name, key, a)| Command::new(icon, name, key, Act::Work(a), names))
+                .collect();
+            let view: Vec<(Command, bool)> = [
+                (icons::EYE, "Skryté", Act::Hidden, self.hidden, true),
+                (icons::TEXT, "Zoznam", Act::Grid, !self.grid, false),
+                (icons::GRID, "Mriežka", Act::Grid, self.grid, false),
+                (icons::PANES, "Dva panely", Act::Dual, self.dual, true),
+                (icons::DOTS, "", Act::Palette, false, true),
+            ]
+            .into_iter()
+            .map(|(icon, name, a, on, again)| {
+                let mut c = Command::new(icon, name, "", a, views);
+                c.on_click_when_on = !again;
+                (c, on)
+            })
+            .collect();
+            (work, view)
+        };
+        let room = w - GAP - left;
+        let mut set = build(true, true);
+        for (names, views) in [(true, false), (false, false)] {
+            let used: f32 = set.0.iter().map(|c| c.width(p) + 2.0).sum::<f32>()
+                + set.1.iter().map(|c| c.0.width(p) + 2.0).sum::<f32>();
+            if used <= room {
+                break;
+            }
+            set = build(names, views);
+        }
+        let mut x = left;
+        for c in &set.0 {
+            x = self.tool(p, ui, c, x, false) + 2.0;
+        }
+        let used: f32 = set.1.iter().map(|c| c.0.width(p) + 2.0).sum();
+        let mut x = (w - GAP - used).max(x);
+        for (c, on) in &set.1 {
+            x = self.tool(p, ui, c, x, *on) + 2.0;
+        }
     }
 
     pub fn window_buttons(&self, p: &Painter, ui: &mut Ui, w: f32) {
@@ -340,7 +450,9 @@ impl Manager {
         title(tr("Obľúbené"), y);
         y += 26.0;
         // Disky majú prednosť, na nízkom okne sa neukážu posledné obľúbené.
-        let room = r.bottom - 34.0 - 46.0 * self.drives.len() as f32;
+        // Priečinok, v ktorom som a v paneli ešte nie je.
+        let add = self.pc.is_none() && !bin::is(here) && !self.stars().iter().any(|s| same(s, here));
+        let room = r.bottom - 34.0 - 46.0 * self.drives.len() as f32 - if add { 31.0 } else { 0.0 };
         for (i, path) in self.stars().iter().enumerate() {
             if y + 30.0 > room {
                 break;
@@ -349,6 +461,10 @@ impl Manager {
             if line(icon, &name, y, 30.0, same(path, here), Act::Fav(i)) {
                 remove = Some((i, y + 15.0));
             }
+            y += 31.0;
+        }
+        if add {
+            line(icons::PLUS, tr("Pridať tento priečinok"), y, 30.0, false, Act::Star(self.active));
             y += 31.0;
         }
         y += 8.0;
@@ -823,29 +939,22 @@ impl Manager {
         }
     }
 
-    /// Spodný pruh: vľavo klávesy, vpravo priebeh alebo správa o poslednej práci.
+    /// Priebeh práce alebo správa o poslednej, plávajú vpravo dole nad zoznamom.
     fn bar(&self, p: &Painter, ui: &mut Ui, w: f32, h: f32) {
-        let (top, y) = (h - BAR, h - BAR / 2.0);
         let v = &self.work.view;
-        let shows = v.now.is_some() || self.work.toast.is_some();
-        // Na úzkom okne má priebeh prednosť pred klávesmi.
+        if v.now.is_none() && self.work.toast.is_none() {
+            return;
+        }
         let wide = w >= 1000.0;
         let from = if wide { w - 440.0 } else { GAP };
-        // Na stránke „Tento počítač“ niet súboru, na ktorý by klávesy platili.
-        if (!shows || wide) && self.pc.is_none() {
-            let one = ((if shows { from } else { w } - 2.0 * GAP) / work::KEYS.len() as f32).min(130.0);
-            for (i, (key, name, a)) in work::KEYS.into_iter().enumerate() {
-                let r = rect(GAP + one * i as f32, top + 5.0, one - 4.0, BAR - 10.0);
-                let over = hot(ui, r, Act::Work(a));
-                p.fill(r, 8.0 * self.th.round, fade(WHITE, if over { 0.12 } else { 0.05 }));
-                let k = p.width(key, Font::Semibold, 11.5) + 12.0;
-                let t = Rect { left: r.left + 10.0, ..r };
-                p.text(key, t, Font::Semibold, 11.5, Align::Left, self.th.accent);
-                let t = Rect { left: t.left + k - 5.0, right: r.right - 4.0, ..r };
-                p.text(tr(name), t, Font::Regular, 12.0, Align::Left, fade(WHITE, 0.8));
-            }
-        }
-        let r = Rect { left: from, top: top + 4.0, right: w - GAP - 4.0, bottom: h - 4.0 };
+        let card = Rect { left: from - 8.0, top: h - BAR - 10.0, right: w - GAP, bottom: h - 6.0 };
+        // Klik na kartu nesmie prejsť na súbor pod ňou.
+        hot(ui, card, Act::Work(Do::Shade));
+        p.fill(card, 11.0 * self.th.round, Color { a: 1.0, ..self.th.bg });
+        p.fill(card, 11.0 * self.th.round, fade(WHITE, 0.08));
+        p.stroke(card, 11.0 * self.th.round, 1.0, fade(WHITE, 0.16));
+        let y = (card.top + card.bottom) / 2.0;
+        let r = Rect { left: from, top: y - 16.0, right: w - GAP - 8.0, bottom: y + 16.0 };
         if let Some(now) = &v.now {
             button(p, ui, icons::CLOSE, (r.right - 14.0, y), true, Act::Work(Do::Stop));
             let icon = if v.paused { icons::PLAY } else { icons::PAUSE };

@@ -12,7 +12,7 @@ use crate::panels::{self, Pill};
 use crate::settings::Edge;
 use crate::taskbar::Slot;
 use crate::theme::*;
-use crate::{agents, web, widgets};
+use crate::{agents, sound, web, widgets};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
@@ -50,6 +50,13 @@ pub enum Action {
     Next,
     Seek,
     Volume,
+    /// Otvorí a zavrie zvuk na stránke Ovládanie.
+    Sound,
+    Output(usize),
+    Input(usize),
+    MicLevel,
+    AppLevel(usize),
+    AppMute(usize),
     KeepClips,
     Filter(usize),
     Clip(u64),
@@ -397,7 +404,10 @@ fn full_page(p: &Painter, ui: &mut Ui, page: usize, d: &Desk) -> bool {
         }
         BELL => day::draw(p, ui, &d.day, d.thumbs, d.scroll, d.panel.typing),
         WIDGETS => widgets::page(p, ui, &d.widgets, d.panel.typing),
-        CONTROLS => panels::control(p, ui, &d.panel),
+        CONTROLS => match d.panel.sound {
+            Some(s) => sound::page(p, ui, s, d.panel.level, d.thumbs, d.scroll),
+            None => panels::control(p, ui, &d.panel),
+        },
         CALL => panels::call(p, ui, &d.panel),
         AGENTS => agents::page(p, ui, &d.agents, d.scroll),
         APPS => {

@@ -1,8 +1,9 @@
 //! Ikona appky na rovnakom zaoblenom štvorci ako v návrhu Apple docku. Ikony rôznych tvarov tak vyzerajú ako sada.
 
 /// Body sú BGRA s vynásobenou priehľadnosťou, `side` × `side`. Ikona, ktorá je sama štvorec, ho vyplní celý, ostatné
-/// sedia v jeho strede na svetlom podklade, veľmi svetlé na tmavom.
-pub fn tile(px: &[u8], side: usize) -> Vec<u8> {
+/// sedia v jeho strede na podklade. Ten je v tmavom režime (`night`) tmavý, iba pod takmer čiernou ikonou sivý;
+/// vo svetlom je svetlý, iba pod veľmi svetlou ikonou tmavý.
+pub fn tile(px: &[u8], side: usize, night: bool) -> Vec<u8> {
     let at = |x: usize, y: usize| &px[(y * side + x) * 4..][..4];
     // Obdĺžnik, v ktorom ikona naozaj je, lebo priesvitné okraje má každá iné.
     let (mut x0, mut y0, mut x1, mut y1) = (side, side, 0, 0);
@@ -23,11 +24,12 @@ pub fn tile(px: &[u8], side: usize) -> Vec<u8> {
     let (w, h) = ((x1 - x0) as f32, (y1 - y0) as f32);
     // Štvorec aj so zaoblenými rohmi pokrýva aspoň 90 % svojho obdĺžnika, kruh iba 79 %.
     let full = w.min(h) / w.max(h) > 0.95 && solid as f32 >= 0.9 * w * h;
-    let dark = light / solid as f32 > 0.72;
-    let (top, bottom): ([f32; 3], [f32; 3]) = match dark {
-        // Modrá, zelená, červená.
-        true => ([87.0, 77.0, 74.0], [34.0, 28.0, 27.0]),
-        false => ([255.0, 255.0, 255.0], [236.0, 227.0, 223.0]),
+    let light = light / solid as f32;
+    // Modrá, zelená, červená.
+    let (top, bottom): ([f32; 3], [f32; 3]) = match night {
+        true if light < 0.12 => ([150.0, 140.0, 137.0], [112.0, 103.0, 100.0]),
+        false if light <= 0.72 => ([255.0, 255.0, 255.0], [236.0, 227.0, 223.0]),
+        _ => ([87.0, 77.0, 74.0], [34.0, 28.0, 27.0]),
     };
     let size = side as f32;
     // Koľko bodov ikony pripadá na bod štvorca.
@@ -80,12 +82,15 @@ mod tests {
     fn square_icons_fill_the_tile_and_others_sit_on_it() {
         let red = [0, 0, 255, 255];
         let px = |t: &[u8], x: usize, y: usize| <[u8; 4]>::try_from(&t[(y * 64 + x) * 4..][..4]).unwrap();
-        let square = tile(&draw(|x, y| x.abs() < 24.0 && y.abs() < 24.0, red), 64);
+        let square = tile(&draw(|x, y| x.abs() < 24.0 && y.abs() < 24.0, red), 64, false);
         assert_eq!((px(&square, 32, 2), px(&square, 0, 0)), (red, [0; 4]));
-        let circle = tile(&draw(|x, y| x.hypot(y) < 24.0, red), 64);
+        let circle = tile(&draw(|x, y| x.hypot(y) < 24.0, red), 64, false);
         assert_eq!(px(&circle, 32, 32), red);
         assert!(px(&circle, 32, 2)[0] > 240 && px(&circle, 0, 0) == [0; 4]);
         // Biela ikona dostane tmavý podklad, aby ju bolo vidno.
-        assert!(px(&tile(&draw(|x, y| x.hypot(y) < 24.0, [255; 4]), 64), 32, 2)[0] < 120);
+        assert!(px(&tile(&draw(|x, y| x.hypot(y) < 24.0, [255; 4]), 64, false), 32, 2)[0] < 120);
+        // V tmavom režime je tmavý aj pod farebnou ikonou, takmer čierna ostane na sivom.
+        let dim = |color| px(&tile(&draw(|x, y| x.hypot(y) < 24.0, color), 64, true), 32, 2)[0];
+        assert!(dim(red) < 120 && dim([0, 0, 0, 255]) > 120);
     }
 }

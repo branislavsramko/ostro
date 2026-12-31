@@ -110,6 +110,8 @@ fn forget(p: &Path) {
 pub const THUMB: (u32, u32) = (240, 188);
 /// Naraz je vidno najviac 15 náhľadov, jeden má 180 kB.
 const MAX_THUMBS: usize = 40;
+/// Pred cestou k exe: chceme jeho ikonu, nie náhľad súboru. Ako cesta vo Windows existovať nemôže.
+pub const ICON_OF: &str = "ikona:";
 
 #[derive(Clone)]
 pub enum Seen {
@@ -150,7 +152,11 @@ impl Thumbs {
                 unsafe { _ = CoInitializeEx(None, COINIT_MULTITHREADED) };
                 let mut helper = None;
                 for p in rx {
-                    let f = if apps::is_app(&p) { app_icon(&mut helper, &p) } else { look(&p) };
+                    let f = match p.to_str().and_then(|s| s.strip_prefix(ICON_OF)) {
+                        Some(exe) => app_icon(&mut helper, Path::new(exe)),
+                        None if apps::is_app(&p) => app_icon(&mut helper, &p),
+                        None => look(&p),
+                    };
                     out.lock().unwrap().push((p, f));
                     unsafe { _ = PostMessageW(Some(HWND(to as _)), message, WPARAM(0), LPARAM(0)) };
                 }

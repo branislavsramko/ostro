@@ -494,7 +494,8 @@ pub struct Bar {
     /// Okná, ktoré si pýtajú pozornosť.
     flash: Vec<isize>,
     /// Tie isté ikony na štvorcoch pre Apple dock.
-    tiles: HashMap<PathBuf, ID2D1Bitmap1>,
+    /// Štvorce Apple docku, pre tmavý a svetlý režim.
+    tiles: HashMap<PathBuf, [ID2D1Bitmap1; 2]>,
     pics: HashMap<PathBuf, Option<ID2D1Bitmap1>>,
     loaded: Loaded,
     /// Koniec tohto procesu vráti panel Windows. Skončí, keď sa mu zavrie vstup.
@@ -686,10 +687,9 @@ impl Bar {
         for (path, px) in self.loaded.lock().unwrap().drain(..) {
             if let Some(seen) = self.pics.get_mut(&path) {
                 let side = apps::ICON;
-                if let Some(px) = &px
-                    && let Ok(b) = p.bitmap(side, side, &tile::tile(px, side as usize))
-                {
-                    self.tiles.insert(path.clone(), b);
+                let square = |night| p.bitmap(side, side, &tile::tile(px.as_ref()?, side as usize, night)).ok();
+                if let Some((dark, light)) = square(true).zip(square(false)) {
+                    self.tiles.insert(path.clone(), [dark, light]);
                 }
                 *seen = px.and_then(|px| p.bitmap(apps::ICON, apps::ICON, &px).ok());
             }
@@ -1180,7 +1180,7 @@ impl Bar {
             let hop = hop.map_or(0.0, |h| HOP * (h.1.elapsed().as_secs_f32() * PI / 0.6).sin().abs());
             let (r, mid) = icon(ui, cell, Slot::App(i), hop);
             let (front, calls) = (item.wins.contains(&self.front), item.wins.iter().any(|h| self.flash.contains(h)));
-            match self.tiles.get(&item.path).filter(|_| apple) {
+            match self.tiles.get(&item.path).filter(|_| apple).map(|t| &t[usize::from(self.look.light)]) {
                 Some(b) => p.small_image(b, r),
                 None => app_icon(&p, self.pics.get(&item.path), &item.name, r),
             }
@@ -1713,8 +1713,9 @@ mod tests {
             let pic = |f: &PathBuf| p.bitmap(apps::ICON, apps::ICON, &apps::icon(f).ok()?).ok();
             let pics: HashMap<_, _> = paths.iter().map(|f| (f.clone(), pic(f))).collect();
             let square = |f: &PathBuf| {
-                let px = tile::tile(&apps::icon(f).ok()?, apps::ICON as usize);
-                p.bitmap(apps::ICON, apps::ICON, &px).ok()
+                let px = apps::icon(f).ok()?;
+                let one = |night| p.bitmap(apps::ICON, apps::ICON, &tile::tile(&px, apps::ICON as usize, night)).ok();
+                Some([one(true)?, one(false)?])
             };
             let tiles: HashMap<_, _> = paths.iter().filter_map(|f| Some((f.clone(), square(f)?))).collect();
             let items = paths.iter().enumerate().map(|(i, f)| Item {

@@ -57,6 +57,7 @@ mod theme;
 mod tls;
 mod tray;
 mod volume;
+mod sound;
 mod wallpaper;
 mod weather;
 mod web;
@@ -151,6 +152,8 @@ const T_OBS: usize = 14;
 const T_AGENTS: usize = 15;
 const T_GAME: usize = 16;
 const T_PANEL: usize = 17;
+/// Obnovuje otvorený zmiešavač. 18, 19 a 23 patria docku.
+const T_SOUND: usize = 24;
 // 18 a 19 má panel úloh.
 const T_WORK: usize = 20;
 /// Nový dialóg ešte nemá svoje prvky, skúsi sa o chvíľu.
@@ -236,6 +239,8 @@ struct App {
     /// Ťahaný posuvník na karte a jeho hodnota 0..1.
     drag: Option<(Action, f32)>,
     volume_read: Instant,
+    /// Otvorený zvuk na stránke Ovládanie.
+    sound: Option<sound::Sound>,
 
     clips: Clips,
     clipboard: Option<Clipboard>,
@@ -773,6 +778,7 @@ impl App {
                 lyrics: None,
                 drag: None,
                 volume_read: Instant::now(),
+                sound: None,
                 clips: Clips::load(settings::dir().join("schranka")),
                 clipboard: None,
                 filter: 0,
@@ -1712,6 +1718,7 @@ impl App {
         let on = |i| open && page == Page::Tab(i);
         if !on(CONTROLS) {
             self.controls = None;
+            self.close_sound();
         } else if self.controls.is_none() {
             self.controls = Some(Controls::start(self.mon.0, self.view, MSG_CONTROLS));
             if let Some(b) = &self.bar {
@@ -1741,6 +1748,23 @@ impl App {
             }
         }
         self.read_volume();
+    }
+
+    fn close_sound(&mut self) {
+        if self.sound.take().is_some() {
+            self.stop(T_SOUND);
+        }
+    }
+
+    fn read_sound(&mut self) {
+        // Počas ťahania posuvníka sa zoznam pod myšou nemení.
+        if self.sound.is_none() || self.drag.is_some() {
+            return;
+        }
+        self.sound = Some(sound::Sound::read());
+        self.read_volume();
+        self.scroll_by(0.0);
+        self.retarget();
     }
 
     fn start_typing(&mut self) {
@@ -1926,6 +1950,7 @@ impl App {
             Page::Tab(SHELF) if !self.shelf.items.is_empty() => return pages::SHELF_H,
             Page::Tab(CLIPS) if !self.clips.items.is_empty() => return pages::CLIPS_H,
             Page::Tab(WIDGETS) => return widgets::PAGE_H,
+            Page::Tab(CONTROLS) if let Some(s) = &self.sound => return s.height(),
             Page::Tab(CONTROLS) => return panels::control_h(self.bar.as_ref().map_or(0, |b| b.tray_count())),
             Page::Tab(APPS) => return panels::APPS_H,
             Page::Tab(WEB) => return web::height(self.sites.len()),
@@ -2351,6 +2376,7 @@ impl App {
                         dropping: self.dropping,
                         panel: panels::Panel {
                             level: self.level,
+                            sound: self.sound.as_ref(),
                             state: &self.state,
                             mic: self.mic.as_ref().is_some_and(|m| m.available()),
                             muted: self.muted,
@@ -2462,6 +2488,31 @@ impl App {
             Action::Tray(i) => {
                 if let Some(b) = &self.bar {
                     b.tray_click(i, &[WM_LBUTTONDOWN, WM_LBUTTONUP, NIN_SELECT]);
+                }
+            }
+            Action::Sound => {
+                if self.sound.is_some() {
+                    self.close_sound();
+                } else {
+                    self.sound = Some(sound::Sound::read());
+                    self.timer(T_SOUND, 1000);
+                }
+                self.scroll.snap(0.0);
+                self.fade_in();
+                self.retarget();
+                self.wake();
+            }
+            Action::Output(i) | Action::Input(i) => {
+                if let Some(s) = &self.sound {
+                    s.select(matches!(a, Action::Input(_)), i);
+                    self.read_sound();
+                    self.wake();
+                }
+            }
+            Action::AppMute(i) => {
+                if let Some(s) = &mut self.sound {
+                    s.mute_app(i);
+                    self.wake();
                 }
             }
             Action::Tab(BELL) => self.show_day(self.section),
@@ -2711,6 +2762,7 @@ impl App {
                 self.start_wallpaper();
             }
             Action::Size | Action::OpenSize | Action::Seek | Action::Volume | Action::Bright => {}
+            Action::MicLevel | Action::AppLevel(_) => {}
             Action::ShelfItem(_) | Action::ShelfAll => {}
             Action::Site(i) => {
                 if let Some(s) = self.sites.get(i) {
@@ -2836,6 +2888,7 @@ impl App {
 
     fn scroll_max(&self) -> f32 {
         match self.page {
+            Page::Tab(CONTROLS) => self.sound.as_ref().map_or(0.0, |s| s.scroll_max()),
             Page::Tab(SHELF) => pages::shelf_scroll(self.shelf.items.len()),
             Page::Tab(CLIPS) => pages::clips_scroll(&self.clips.items, self.filter, &self.clip_query),
             Page::Tab(BELL) => day::scroll_max(self.section, &self.inbox, &self.reminders),
@@ -2921,6 +2974,13 @@ impl App {
             self.level = v;
             if let Some(t) = &mut self.track {
                 t.volume = v;
+            }
+        }
+        if let Some(s) = &mut self.sound {
+            match a {
+                Action::MicLevel => s.set_mic(v),
+                Action::AppLevel(i) => s.set_app(i, v),
+                _ => {}
             }
         }
         if a == Action::Bright
@@ -3205,6 +3265,10 @@ impl App {
             }
             WM_TIMER => match wp.0 {
                 T_DIALOG => self.check_dialog(),
+                T_SOUND => {
+                    self.read_sound();
+                    self.wake();
+                }
                 T_CLOCK => {
                     self.clock_timer();
                     self.ring();
@@ -3443,7 +3507,10 @@ impl App {
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let (x, y) = mouse(lp);
                 let m = (x + self.input_at.0 as f32, y + self.input_at.1 as f32);
-                if let Some(a @ (Action::Seek | Action::Volume | Action::Bright)) = self.ui.under(m).map(|h| h.a) {
+                if let Some(
+                    a @ (Action::Seek | Action::Volume | Action::Bright | Action::MicLevel | Action::AppLevel(_)),
+                ) = self.ui.under(m).map(|h| h.a)
+                {
                     unsafe { SetCapture(self.input) };
                     self.drag_to(a, m.0);
                 }
@@ -3472,6 +3539,7 @@ impl App {
                     Page::Tab(APPS | WEB) => panels::APPS_STEP,
                     Page::Tab(BELL) => day::WHEEL,
                     Page::Tab(AGENTS) => agents::WHEEL,
+                    Page::Tab(CONTROLS) => sound::WHEEL,
                     _ => 184.0,
                 };
                 self.scroll_by(-turn * step);

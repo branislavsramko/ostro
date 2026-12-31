@@ -6,6 +6,12 @@ pripomienky, widgety, spúšťač appiek a ďalšie.
 Appka je po anglicky. Slovenčinu, češtinu, nemčinu, španielčinu alebo francúzštinu si vyberieš v nastaveniach
 (**Settings → General**, úplne dole).
 
+## Čo je nové vo verzii 1.8.0
+
+- **Správca súborov** má nové lišty: cesta a hľadanie hore, pod nimi tlačidlá s názvom a klávesom namiesto pásu F2–F8 dole.
+- V bočnom paneli sa dá priečinok pridať riadkom **Pridať tento priečinok**.
+- **Ovládanie:** šípka vedľa hlasitosti otvorí výber zvukových zariadení a zmiešavač hlasitosti.
+
 ## Čo je nové vo verzii 1.7.0
 
 - **Tri typy docku** (**Settings → Dock**): Apple (sklo, zväčšovanie, ikony na zaoblených štvorcoch, kôš, poloha
