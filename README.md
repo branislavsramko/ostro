@@ -6,7 +6,16 @@ pripomienky, widgety, spúšťač appiek a ďalšie.
 Appka je po anglicky. Slovenčinu, češtinu, nemčinu, španielčinu alebo francúzštinu si vyberieš v nastaveniach
 (**Settings → General**, úplne dole).
 
-## Čo je nové vo verzii 1.6.0
+## Čo je nové vo verzii 1.7.0
+
+- **Tri typy docku** (**Settings → Dock**): Apple (sklo, zväčšovanie, ikony na zaoblených štvorcoch, kôš, poloha
+  dole, vľavo alebo vpravo), terajší a ostrovčeky (disk, pamäť, procesor, kód zo schránky, mikrofón, počasie a hodiny).
+- **Tmavý a svetlý režim** docku.
+- **Jedna ponuka po pravom kliknutí** v docku, pri hodinách, na widgetoch aj v správcovi súborov.
+- Ikona Štartu z docku zmizla, hľadanie ostáva na **Alt+medzerník**.
+- Kôš z docku sa otvára v správcovi súborov. Nová ikona správcu.
+
+## Vo verzii 1.6.0
 
 - **Hľadanie (Alt+medzerník):** pamätá si napísaný text, nájde nastavenia Windows, otvorené okná, procesy
   (`kill názov`), prevody jednotiek (`10 km to mi`), záložky z Chrome, Edge a Brave aj schránku (`c text`).

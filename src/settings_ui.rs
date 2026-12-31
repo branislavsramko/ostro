@@ -5,7 +5,7 @@ use crate::gfx::*;
 use crate::icons;
 use crate::lang::{self, LANGS, tf, tr};
 use crate::links::{self, AGENTS, Status};
-use crate::settings::{ALPHA, DOCK_SIZE, DOCK_ZOOM, EDGE, Edge, Motion, PARTS, PROGRESS, ROUND, SIZE, Settings};
+use crate::settings::{ALPHA, DOCK_SIZE, DOCK_ZOOM, EDGE, Edge, Motion, PARTS, PROGRESS, ROUND, SIZE, Settings, Style};
 use crate::takeover::Take;
 use crate::theme::*;
 use crate::wallpaper::{KINDS, VIDEO};
@@ -350,21 +350,46 @@ fn desktop(p: &Painter, ui: &mut Ui, s: &State) {
 
 fn dock(p: &Painter, ui: &mut Ui, s: &State) {
     let d = &s.settings.dock;
+    let islands = d.style == Style::Islands;
     heading(p, tr("Dock"), 20.0);
-    row(p, 76.0, tr("Dock namiesto panela Windows"), tr("Leží nad appkami. Panel Windows sa iba skryje."));
-    switch(p, ui, 82.0, s.settings.taskbar, Action::Taskbar);
-    p.fill(rect(X, 130.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 146.0, tr("Veľkosť"), tr("Celý dock v pokoji."));
-    slider(p, ui, 152.0, d.size, Action::DockSize);
-    p.fill(rect(X, 200.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 216.0, tr("Zväčšenie pod myšou"), tr("O koľko ikona narastie. Nula ho vypne."));
-    slider(p, ui, 222.0, d.zoom, Action::DockZoom);
-    p.fill(rect(X, 270.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 286.0, tr("Automaticky skrývať"), tr("Ukáže sa, keď myšou prídeš na spodný okraj."));
-    switch(p, ui, 292.0, d.hide, Action::DockHide);
-    p.fill(rect(X, 340.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
-    row(p, 356.0, tr("Bodky pod otvorenými appkami"), tr("Appku, ktorá ťa volá, označí oranžová aj bez nich."));
-    switch(p, ui, 362.0, d.dots, Action::DockDots);
+    let mut y = 62.0;
+    // Riadok s popisom a čiara nad ním, ovládač si každý dá na `y + 6`.
+    let mut next = |p: &Painter, title: &str, hint: &str| {
+        let at = y;
+        if at > 70.0 {
+            p.fill(rect(X, at - 8.0, CW, 1.0), 0.0, fade(WHITE, 0.08));
+        }
+        row(p, at, title, hint);
+        y += 58.0;
+        at + 6.0
+    };
+    let at = next(p, tr("Dock namiesto panela Windows"), tr("Leží nad appkami. Panel Windows sa iba skryje."));
+    switch(p, ui, at, s.settings.taskbar, Action::Taskbar);
+    let at = next(p, tr("Typ docku"), tr("Farby a zaoblenie sa menia vo Farbách a okraji."));
+    let styles = [("Apple", 0), (tr("Terajší"), 1), (tr("Ostrovčeky"), 2)].map(|(n, i)| (n, Action::DockStyle(i)));
+    segments(p, ui, at - 4.0, &styles, d.style as usize);
+    let at = next(p, tr("Režim"), tr("Dock, ponuky a náhľady okien."));
+    let modes = [(tr("Tmavý"), Action::DockLight(false)), (tr("Svetlý"), Action::DockLight(true))];
+    segments(p, ui, at - 4.0, &modes, d.light as usize);
+    if d.style == Style::Apple {
+        let at = next(p, tr("Poloha"), tr("Pri ktorom okraji obrazovky dock stojí."));
+        let sides = [(tr("Dole"), 0), (tr("Vľavo"), 1), (tr("Vpravo"), 2)].map(|(n, i)| (n, Action::DockSide(i)));
+        segments(p, ui, at - 4.0, &sides, d.side as usize);
+    }
+    if islands {
+        let at = next(p, tr("Spojiť do jedného"), tr("Ostrovčeky v jednom páse uprostred."));
+        switch(p, ui, at, d.join, Action::DockJoin);
+    }
+    let at = next(p, tr("Veľkosť"), tr("Celý dock v pokoji."));
+    slider(p, ui, at, d.size, Action::DockSize);
+    if !islands {
+        let at = next(p, tr("Zväčšenie pod myšou"), tr("O koľko ikona narastie. Nula ho vypne."));
+        slider(p, ui, at, d.zoom, Action::DockZoom);
+    }
+    let at = next(p, tr("Automaticky skrývať"), tr("Ukáže sa, keď myšou prídeš na okraj obrazovky."));
+    switch(p, ui, at, d.hide, Action::DockHide);
+    let at = next(p, tr("Bodky pod otvorenými appkami"), tr("Appku, ktorá ťa volá, označí oranžová aj bez nich."));
+    switch(p, ui, at, d.dots, Action::DockDots);
 }
 
 fn files(p: &Painter, ui: &mut Ui, s: &State) {

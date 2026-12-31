@@ -28,7 +28,9 @@ pub struct Glass {
     bend: ID2D1Effect,
     size: (u32, u32),
     /// Tvar, pre ktorý platí aktuálna mapa ohybu.
-    map_for: (i32, i32, i32),
+    map_for: (i32, i32, i32, i32),
+    /// Matné sklo bez ohnutých okrajov, pre Apple dock.
+    pub matte: bool,
 }
 
 struct Capture {
@@ -118,7 +120,7 @@ impl Glass {
             };
             let s = shared.clone();
             std::thread::Builder::new().stack_size(128 << 10).spawn(move || cap.run(&s)).expect("vlákno skla");
-            Ok(Self { shared, behind, blur, bend, size, map_for: (0, 0, 0) })
+            Ok(Self { shared, behind, blur, bend, size, map_for: (0, 0, 0, 0), matte: false })
         }
     }
 
@@ -128,16 +130,17 @@ impl Glass {
 
     /// Nakreslí sklo v pixeloch okna. Volajúci už orezal kreslenie na tvar ostrova.
     pub fn draw(&mut self, p: &Painter, shape: Rect, radius: f32, hanging: Option<Edge>, k: f32) -> Result<()> {
-        let key = ((shape.right - shape.left) as i32, (shape.bottom - shape.top) as i32, radius as i32);
-        if key != self.map_for {
+        let key = (shape.left as i32, (shape.right - shape.left) as i32, (shape.bottom - shape.top) as i32, radius as i32);
+        // Matné sklo okraje neohýba, stačí mu jedna mapa pre všetky tvary.
+        if key != self.map_for && !(self.matte && self.map_for != (0, 0, 0, 0)) {
             let map = bend_map(self.size, shape, radius, hanging, 26.0 * k);
             unsafe { self.bend.SetInput(1, &p.bitmap(self.size.0, self.size.1, &map)?, true) };
             self.map_for = key;
         }
         unsafe {
             let float = D2D1_PROPERTY_TYPE_FLOAT;
-            set(&self.blur, D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0, float, (5.0 * k).to_bits())?;
-            set(&self.bend, D2D1_DISPLACEMENTMAP_PROP_SCALE.0, float, (56.0 * k).to_bits())?;
+            set(&self.blur, D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0, float, (if self.matte { 22.0 } else { 5.0 } * k).to_bits())?;
+            set(&self.bend, D2D1_DISPLACEMENTMAP_PROP_SCALE.0, float, (if self.matte { 0.0 } else { 56.0 } * k).to_bits())?;
             p.dc.DrawImage(
                 &self.bend.GetOutput()?,
                 None,

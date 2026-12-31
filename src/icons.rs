@@ -19,6 +19,12 @@ pub const INFO: &str = "O 12 12 9 M 12 11 L 12 16.4 M 12 7.6 L 12 7.7";
 pub const PIN: &str =
     "M 9 3 L 15 3 L 14.4 10 L 17.6 13.6 L 6.4 13.6 L 9.6 10 Z M 11.8 13.6 L 12.2 13.6 L 12.2 21 L 11.8 21 Z";
 pub const TRASH: &str = "M 4.5 6.5 L 19.5 6.5 M 9 6.5 L 9.6 3.8 L 14.4 3.8 L 15 6.5 M 6.4 6.5 L 7.3 20 L 16.7 20 L 17.6 6.5 M 10 10.5 L 10.3 16.5 M 14 10.5 L 13.7 16.5";
+pub const BIN: &str = "M 5.5 6.5 L 18.5 6.5 L 17 21.5 C 16.9 22.3 16.3 23 15.5 23 L 8.5 23 C 7.7 23 7.1 22.3 7 21.5 Z";
+pub const BIN_LID: &str =
+    "M 5 6.5 C 5 5.4 8.1 4.5 12 4.5 C 15.9 4.5 19 5.4 19 6.5 C 19 7.6 15.9 8.5 12 8.5 C 8.1 8.5 5 7.6 5 6.5 Z";
+pub const BIN_RIBS: &str = "M 9 10 L 9.75 20 M 12 10 L 12 20 M 15 10 L 14.25 20";
+pub const PAPER: &str = "M 6.6 6.8 L 6 4.2 L 8.4 3.4 L 9 1.2 L 12.2 2.2 L 14.4 0.8 L 15.6 3 L 18 3.8 L 17.2 6.6 L 14.6 7.6 L 12 6.6 L 9.2 7.8 Z";
+pub const PAPER_FOLDS: &str = "M 9 3.6 L 11 5.2 L 12.2 2.8 M 11 5.2 L 10 7 M 14.2 2.6 L 13.6 4.8 L 16 5.6 M 13.6 4.8 L 12 6.4";
 pub const CLOSE: &str = "M 6 6 L 18 18 M 18 6 L 6 18";
 pub const CHECK: &str = "M 5 12.6 L 10 17.4 L 19 7.4";
 pub const LEFT: &str = "M 14.5 5 L 7.5 12 L 14.5 19";

@@ -306,7 +306,7 @@ pub fn tile(p: &Painter, ui: &mut Ui, kind: Kind, d: &Data, (x, y): (f32, f32)) 
 }
 
 /// Ikona a farba podľa kódu počasia WMO.
-fn look(code: u32, day: bool) -> (&'static str, Color) {
+pub(crate) fn look(code: u32, day: bool) -> (&'static str, Color) {
     match code {
         0 | 1 if day => (icons::SUN, rgb(0xf6c453)),
         0 | 1 => (icons::MOON, rgb(0xc9d4f0)),

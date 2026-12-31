@@ -1,7 +1,8 @@
 use crate::game;
 use crate::gfx::Color;
 use crate::lang::LANGS;
-use crate::theme::{Hsv, Progress, THEMES, Theme, WHITE, from_hsv, index_of, to_hsv};
+use crate::card::mix;
+use crate::theme::{Hsv, Progress, THEMES, Theme, WHITE, fade, from_hsv, index_of, rgb, to_hsv};
 use crate::weather::Place;
 use crate::{wallpaper, widgets};
 use std::path::PathBuf;
@@ -22,6 +23,26 @@ pub enum Edge {
     Right,
 }
 
+/// Typ docku. Kľúč v nastaveniach je v `STYLES`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Style {
+    Apple,
+    Current,
+    Islands,
+}
+
+pub const STYLES: [(Style, &str); 3] = [(Style::Apple, "apple"), (Style::Current, "current"), (Style::Islands, "islands")];
+
+/// Okraj, pri ktorom stojí Apple dock. Ostatné typy sú vždy dole.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Side {
+    Bottom,
+    Left,
+    Right,
+}
+
+pub const SIDES: [(Side, &str); 3] = [(Side::Bottom, "bottom"), (Side::Left, "left"), (Side::Right, "right")];
+
 /// Vzhľad a správanie docku.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Dock {
@@ -32,11 +53,18 @@ pub struct Dock {
     pub hide: bool,
     /// Bodky pod otvorenými appkami.
     pub dots: bool,
+    pub style: Style,
+    pub side: Side,
+    /// Ostrovčeky spojené do jedného pásu.
+    pub join: bool,
+    /// Svetlý dock, ponuky a náhľady.
+    pub light: bool,
 }
 
 impl Default for Dock {
     fn default() -> Self {
-        Self { size: 1.0, zoom: 0.5, hide: false, dots: true }
+        let (style, side) = (Style::Current, Side::Bottom);
+        Self { size: 1.0, zoom: 0.5, hide: false, dots: true, style, side, join: false, light: false }
     }
 }
 
@@ -176,6 +204,18 @@ impl Settings {
         }
     }
 
+    /// Téma docku, ponúk a náhľadov. Svetlá si z farby pozadia nechá iba nádych.
+    pub fn dock_theme(&self) -> Theme {
+        let th = self.theme();
+        if !self.dock.light {
+            return th;
+        }
+        let ink = rgb(0x17151f);
+        // Akcent tem je pastelový, na svetlom treba tmavší.
+        let accent = mix(th.accent, ink, 0.35);
+        Theme { bg: mix(th.bg, rgb(0xf6f5f9), 0.92), accent, text: ink, edge: Some((fade(ink, 0.14), 1.0)), glass: false, ..th }
+    }
+
     /// Neznáme alebo poškodené riadky sa preskočia, ostane predvolená hodnota.
     pub fn parse(text: &str) -> Self {
         let mut s = Self::default();
@@ -224,6 +264,10 @@ impl Settings {
                 "dock_zoom" => s.dock.zoom = number(DOCK_ZOOM).unwrap_or(s.dock.zoom),
                 "dock_hide" => s.dock.hide = v == "on",
                 "dock_dots" => s.dock.dots = v != "off",
+                "dock_style" => s.dock.style = STYLES.iter().find(|x| x.1 == v).map_or(s.dock.style, |x| x.0),
+                "dock_side" => s.dock.side = SIDES.iter().find(|x| x.1 == v).map_or(s.dock.side, |x| x.0),
+                "dock_join" => s.dock.join = v == "on",
+                "dock_light" => s.dock.light = v == "on",
                 "size" => s.size = number(SIZE).unwrap_or(s.size),
                 "open_size" => s.open_size = number(SIZE).unwrap_or(s.open_size),
                 "motion" => {
@@ -257,7 +301,7 @@ impl Settings {
             "language={}\nedge={}\nlyrics={}\nclipboard={}\nnotifications={}\nshape={}\ntheme={}\nsize={:.2}\nopen_size={:.2}\nmotion={}\n\
              widgets={}\nweather={}\nwallpaper={}\nvideo={}\nwallpaper_on_battery={}\n\
              agents_approve={}\ngame_strip={}\ntaskbar={}\npick_dialogs={}\n\
-             dock_size={:.2}\ndock_zoom={:.2}\ndock_hide={}\ndock_dots={}\n",
+             dock_size={:.2}\ndock_zoom={:.2}\ndock_hide={}\ndock_dots={}\ndock_style={}\ndock_side={}\ndock_join={}\ndock_light={}\n",
             LANGS[self.language].0,
             match self.edge {
                 Edge::Top => "top",
@@ -289,6 +333,10 @@ impl Settings {
             self.dock.zoom,
             if self.dock.hide { "on" } else { "off" },
             if self.dock.dots { "on" } else { "off" },
+            STYLES[self.dock.style as usize].1,
+            SIDES[self.dock.side as usize].1,
+            if self.dock.join { "on" } else { "off" },
+            if self.dock.light { "on" } else { "off" },
         )
     }
 
@@ -360,7 +408,16 @@ mod tests {
             game: game::Show::Always,
             taskbar: true,
             pick: true,
-            dock: Dock { size: 1.35, zoom: 0.0, hide: true, dots: false },
+            dock: Dock {
+                size: 1.35,
+                zoom: 0.0,
+                hide: true,
+                dots: false,
+                style: Style::Islands,
+                side: Side::Left,
+                join: true,
+                light: true,
+            },
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
     }

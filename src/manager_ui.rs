@@ -132,6 +132,25 @@ pub fn button(p: &Painter, ui: &mut Ui, icon: &'static str, (x, y): (f32, f32), 
     p.icon(icon, x, y, 17.0, 1.9, fade(WHITE, if on { 0.85 } else { 0.25 }));
 }
 
+/// Ikona príkazu v ponuke, podľa jeho skratky.
+fn icon_of(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "Enter" => icons::OPEN,
+        "F2" | "F4" | "Ctrl+M" => icons::TEXT,
+        "Ctrl+C" | "Ctrl+Shift+C" => icons::CLIPBOARD,
+        "Ctrl+V" | "Ctrl+X" | "F5" | "F6" => icons::PAGE,
+        "F7" => icons::FOLDER,
+        "F8" | "Shift+F8" | "Ctrl+Shift+E" => icons::TRASH,
+        "F3" => icons::EYE,
+        "Alt+F7" | "Ctrl+F" => icons::SEARCH,
+        "Ctrl+P" | "Ctrl+D" => icons::PIN,
+        "Alt+Enter" => icons::INFO,
+        "Ctrl+R" | "Ctrl+Z" | "Ctrl+Shift+R" => icons::RELOAD,
+        "" => icons::DOTS,
+        _ => return None,
+    })
+}
+
 impl Manager {
     /// Bočný panel a oba zoznamy v jednotkách návrhu.
     pub fn places(&self) -> (Option<Rect>, [Option<Place>; 2]) {
@@ -1047,29 +1066,21 @@ impl Manager {
         let row = ((h - 20.0 - 9.0 * lines) / n).clamp(18.0, 28.0);
         let (wide, high) = (340.0f32.min(w - 8.0), row * n + 9.0 * lines + 12.0);
         let r = rect(m.at.0.min(w - wide - 4.0).max(4.0), m.at.1.min(h - high - 4.0).max(4.0), wide, high);
-        let round = 11.0 * self.th.round;
         hot(ui, r, Act::MenuBack);
-        p.fill(r, round, Color { a: 1.0, ..self.th.bg });
-        p.fill(r, round, fade(WHITE, 0.09));
-        p.stroke(r, round, 1.0, fade(WHITE, 0.2));
+        crate::menu::frame(p, r, &self.th);
         let mut y = r.top + 6.0;
         for (i, key) in m.rows.iter().enumerate() {
             if *key == "-" {
-                p.fill(rect(r.left + 12.0, y + 4.0, wide - 24.0, 1.0), 0.0, fade(WHITE, 0.14));
+                crate::menu::line(p, rect(r.left, y, wide, 9.0));
                 y += 9.0;
                 continue;
             }
-            let c = rect(r.left + 6.0, y, wide - 12.0, row);
-            hot(ui, c, Act::Menu(i));
+            let c = rect(r.left, y, wide, row);
             // Myš iba presunie výber, v `mouse_moved`.
-            if i == m.sel {
-                p.fill(c, 7.0, fade(self.th.accent, 0.3));
-            }
+            hot(ui, rect(r.left + 5.0, y, wide - 10.0, row), Act::Menu(i));
             let name = COMMANDS.iter().find(|c| c.1 == *key).map_or("Ďalšie možnosti Windows…", |c| c.0);
-            let t = Rect { left: c.left + 12.0, right: c.right - 10.0, ..c };
-            let used = p.width(key, Font::Semibold, 11.0) + 10.0;
-            p.text(tr(name), Rect { right: t.right - used, ..t }, Font::Regular, TEXT, Align::Left, fade(WHITE, 0.95));
-            p.text(key, t, Font::Semibold, 11.0, Align::Right, fade(WHITE, 0.45));
+            let danger = matches!(*key, "F8" | "Shift+F8" | "Ctrl+Shift+E");
+            crate::menu::item(p, c, icon_of(key), tr(name), key, i == m.sel, danger, &self.th);
             y += row;
         }
     }

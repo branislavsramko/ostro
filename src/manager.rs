@@ -751,9 +751,7 @@ fn pump() {
                     continue;
                 }
                 if m.message == WM_RBUTTONUP && with(|mgr| mgr.is_editor(m.hwnd)).unwrap_or(false) {
-                    let mut at = POINT::default();
-                    let _ = GetCursorPos(&mut at);
-                    crate::editor::menu(m.hwnd, at);
+                    crate::editor::menu(m.hwnd, &|f| _ = with(|mgr| f(&mgr.g, &mgr.th)));
                     continue;
                 }
                 let _ = TranslateMessage(&m);

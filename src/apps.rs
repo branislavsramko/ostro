@@ -502,6 +502,10 @@ pub fn launch(p: PathBuf) {
     if std::env::current_exe().is_ok_and(|e| e == p) {
         return crate::manager::open("").unwrap_or_else(|e| eprintln!("správca súborov: {e}"));
     }
+    // Kôš patrí do správcu súborov, Windows by ho otvoril v Prieskumníkovi.
+    if crate::bin::is(&p) {
+        return crate::manager::open(crate::bin::PATH).unwrap_or_else(|e| eprintln!("správca súborov: {e}"));
+    }
     // Sloveso `open` obíde predvolený správca a priečinok by otvoril Prieskumník.
     if p.is_dir()
         && let Some(path) = p.to_str()

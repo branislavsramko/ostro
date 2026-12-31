@@ -32,6 +32,7 @@ mod lyrics;
 mod manager;
 mod manager_ui;
 mod media;
+mod menu;
 mod mic;
 mod net;
 mod notes;
@@ -96,7 +97,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::{
-    GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    GetModuleHandleW,
 };
 use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, OleInitialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -108,7 +109,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, PCSTR, PCWSTR, Result, w};
+use windows::core::{BOOL, PCWSTR, Result, w};
 
 const MSG_TRAY: u32 = WM_APP + 1;
 const MSG_BAR: u32 = WM_APP + 2;
@@ -328,6 +329,7 @@ struct App {
     strip: Option<game::Strip>,
     /// Vlastný panel úloh.
     bar: Option<taskbar::Bar>,
+    cpu_trail: Vec<f32>,
     glass: Option<glass::Glass>,
     win: Option<SettingsWindow>,
     hidden: bool,
@@ -491,8 +493,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     if msg == WM_NCRBUTTONUP
         && let Some(kind) = with(|a| a.desk.iter().find(|t| t.hwnd == hwnd).map(|t| t.kind)).flatten()
     {
-        let name = windows::core::HSTRING::from(tr("Odstrániť z plochy"));
-        if popup(hwnd, &[(1, PCWSTR(name.as_ptr()))]) == 1 {
+        if popup(hwnd, &[menu::Row::new(1, icons::CLOSE, tr("Odstrániť z plochy"))]) == 1 {
             with(|a| a.act(Action::Pin(kind)));
         }
         return LRESULT(0);
@@ -501,15 +502,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         && let Some(menu) = with(|a| a.bar_click(hwnd, mouse(lp), msg == WM_LBUTTONUP)).flatten()
     {
         // Mimo `with`: ponuka je otvorená, kým si používateľ nevyberie.
-        let names: Vec<_> = menu.iter().map(|m| windows::core::HSTRING::from(m.1.replace('&', "&&"))).collect();
-        let id = |i: usize| match menu[i].0 {
-            Pick::Line => 0,
-            Pick::Head => HEAD,
-            _ => i + 1,
-        };
-        let items: Vec<_> = names.iter().enumerate().map(|(i, n)| (id(i), PCWSTR(n.as_ptr()))).collect();
-        let n = if items.is_empty() { 0 } else { popup(hwnd, &items) };
-        if let Some((pick, _)) = menu.into_iter().nth((n as usize).wrapping_sub(1)) {
+        let n = popup(hwnd, &dock_rows(&menu));
+        if let Some((pick, _)) = menu.into_iter().nth(n.wrapping_sub(1)) {
             with(|a| a.bar_pick(pick));
         }
         return LRESULT(0);
@@ -521,8 +515,12 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
 }
 
 fn tray_menu(hwnd: HWND) {
-    let [f, a, b] = [tr("Súbory"), tr("Nastavenia"), tr("Ukončiť Ostro")].map(windows::core::HSTRING::from);
-    let items = [(3, PCWSTR(f.as_ptr())), (1, PCWSTR(a.as_ptr())), (0, PCWSTR::null()), (2, PCWSTR(b.as_ptr()))];
+    let items = [
+        menu::Row::new(3, icons::FOLDER, tr("Súbory")),
+        menu::Row::new(1, icons::GEAR, tr("Nastavenia")),
+        menu::Row::default(),
+        menu::Row::new(2, icons::POWER, tr("Ukončiť Ostro")),
+    ];
     match popup(hwnd, &items) {
         3 => _ = with(|a| a.act(Action::Manager)),
         1 => unsafe { _ = PostMessageW(Some(hwnd), MSG_SETTINGS, WPARAM(0), LPARAM(0)) },
@@ -531,42 +529,40 @@ fn tray_menu(hwnd: HWND) {
     }
 }
 
-/// Číslo položky, na ktorú sa nedá kliknúť.
-const HEAD: usize = 0xffff;
-
-/// Tmavé ponuky Windows. Na to je iba neverejná funkcia uxtheme číslo 135, bez nej ostanú svetlé.
-fn dark_menus() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| unsafe {
-        let Ok(lib) = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return };
-        if let Some(f) = GetProcAddress(lib, PCSTR(135 as _)) {
-            let set: extern "system" fn(i32) -> i32 = std::mem::transmute(f);
-            set(2); // ForceDark
-        }
-    });
+/// Sklo sníma obrazovku a to bez grafickej karty nejde. Treba ho pre sklenú tému aj pre Apple dock.
+fn wants_gpu(s: &Settings) -> bool {
+    s.theme().glass || (s.taskbar && s.dock.style == settings::Style::Apple)
 }
 
-/// Ponuka pri kurzore, vráti vybraté číslo. Položka 0 je oddeľovač.
-fn popup(hwnd: HWND, items: &[(usize, PCWSTR)]) -> i32 {
-    dark_menus();
-    unsafe {
-        let Ok(menu) = CreatePopupMenu() else { return 0 };
-        for (id, name) in items {
-            let kind = match *id {
-                0 => MF_SEPARATOR,
-                HEAD => MF_STRING | MF_GRAYED,
-                _ => MF_STRING,
+/// Jednotná ponuka vo vzhľade docku.
+fn popup(hwnd: HWND, rows: &[menu::Row]) -> usize {
+    menu::popup(hwnd, rows, &|f| _ = with(|a| f(&a.g, &a.settings.dock_theme())))
+}
+
+/// Riadky ponuky docku s ikonami.
+fn dock_rows(m: &taskbar::Menu) -> Vec<menu::Row> {
+    m.iter()
+        .enumerate()
+        .map(|(i, (pick, text))| {
+            let icon = match pick {
+                Pick::Launch(_) => icons::OPEN,
+                Pick::Open(_) | Pick::Show(_) => icons::PAGE,
+                Pick::Admin(_) => icons::LOCK,
+                Pick::Reveal(_) => icons::FOLDER,
+                Pick::Pin(..) => icons::PIN,
+                Pick::Add => icons::PLUS,
+                Pick::Tasks => icons::GAUGE,
+                Pick::Settings => icons::GEAR,
+                Pick::Off => icons::DESKTOP,
+                Pick::Close(_) => icons::CLOSE,
+                Pick::Empty => icons::TRASH,
+                Pick::Line | Pick::Head => "",
             };
-            let _ = AppendMenuW(menu, kind, *id, *name);
-        }
-        let mut p = POINT::default();
-        let _ = GetCursorPos(&mut p);
-        // Bez tohto by sa menu nezavrelo kliknutím vedľa.
-        let _ = SetForegroundWindow(hwnd);
-        let pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, None, hwnd, None).0;
-        let _ = DestroyMenu(menu);
-        pick
-    }
+            let id = if matches!(pick, Pick::Line) { 0 } else { i + 1 };
+            let (head, danger) = (matches!(pick, Pick::Head), matches!(pick, Pick::Close(_) | Pick::Empty));
+            menu::Row { id, text: text.clone(), icon: (!icon.is_empty()).then_some(icon), key: "", danger, head }
+        })
+        .collect()
 }
 
 extern "system" fn foreground(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
@@ -744,7 +740,7 @@ impl App {
             SetLayeredWindowAttributes(input, COLORREF(0), 1, LWA_ALPHA)?;
 
             let settings = Settings::load();
-            let g = Gfx::new(settings.theme().glass)?;
+            let g = Gfx::new(wants_gpu(&settings))?;
             let surf = Surface::new(&g, view, 8, 8)?;
             let s = |x| Spring::new(x, 0.38, 0.8);
             Ok(Self {
@@ -838,6 +834,7 @@ impl App {
                 shown: (0, Instant::now()),
                 strip: None,
                 bar: None,
+                cpu_trail: Vec::new(),
                 glass: None,
                 win: None,
                 hidden: false,
@@ -940,12 +937,15 @@ impl App {
     fn sync_bar(&mut self) {
         if !self.settings.taskbar {
             self.bar = None;
+            self.watch_stats();
         } else if self.bar.is_none() {
             // Bez vlastného panela ostane ten od Windows.
             match taskbar::Bar::new(&self.g, self.view, MSG_PANEL, &self.mon.1, self.dpi, self.settings.dock) {
                 Ok(mut b) => {
                     b.show(!self.hidden);
                     self.bar = Some(b);
+                    self.watch_stats();
+                    self.refresh_weather();
                     // Názvy a pripnuté appky pozná iba Windows.
                     self.apps.load(self.view, MSG_APPS);
                     self.refresh_bar();
@@ -984,6 +984,7 @@ impl App {
     fn bar_pick(&mut self, p: Pick) {
         match p {
             Pick::Line => {}
+            Pick::Empty => taskbar::empty_bin(),
             Pick::Open(path) => apps::open_file(path),
             Pick::Launch(path) => apps::launch(path),
             Pick::Head => {}
@@ -1137,9 +1138,36 @@ impl App {
         (self.open && self.page == Page::Tab(WIDGETS)) || self.desk.iter().any(|t| t.kind == kind)
     }
 
+    /// Ostrovčeky ukazujú počítač aj počasie stále.
+    fn islands(&self) -> bool {
+        self.settings.taskbar && self.settings.dock.style == settings::Style::Islands
+    }
+
+    fn bar_info(&self) -> taskbar::Info {
+        let sky = self.settings.place.as_ref().and_then(|_| self.weather.sky()).map(|s| {
+            let (icon, c) = widgets::look(s.code, s.day);
+            (s.now, icon, c)
+        });
+        // Kód po piatich minútach zmizne, ako jeho platnosť.
+        let code = self.clips.items.first().filter(|c| clips::now().saturating_sub(c.at) < 300_000);
+        let code = code.and_then(|c| match &c.data {
+            clips::Data::Text(s) => taskbar::code_in(s),
+            _ => None,
+        });
+        taskbar::Info {
+            cpu: self.sys.cpu,
+            trail: self.cpu_trail.clone(),
+            ram: self.sys.ram,
+            sky,
+            muted: self.mic.as_ref().filter(|m| m.available()).map(|_| self.muted != Mute::Off),
+            code,
+            now: plan::now(),
+        }
+    }
+
     /// Procesor a pamäť sa merajú, iba kým je ich kde vidieť.
     fn watch_stats(&mut self) {
-        if !self.widget_shown(widgets::Kind::System) {
+        if !self.widget_shown(widgets::Kind::System) && !self.islands() {
             self.stop(T_STATS);
             self.sys = Sys::default();
             self.sys.read_battery();
@@ -1152,7 +1180,7 @@ impl App {
     fn refresh_weather(&mut self) {
         if let Some(p) = &self.settings.place
             && !self.weather.searching
-            && self.widget_shown(widgets::Kind::Weather)
+            && (self.widget_shown(widgets::Kind::Weather) || self.islands())
         {
             self.weather.refresh(p, self.view, MSG_WEATHER);
         }
@@ -1672,6 +1700,7 @@ impl App {
         let Some(m) = &mut self.mic else { return };
         m.set(m.muted() == Mute::Off);
         self.muted = m.muted();
+        self.redraw_bar();
         self.notice = true;
         self.timer(T_NOTICE, 2500);
         self.wake();
@@ -2143,8 +2172,9 @@ impl App {
         if let Some(b) = &mut self.bar {
             b.step(dt, still);
         }
-        if let Some(b) = self.bar.as_mut().filter(|b| b.dirty) {
-            let r = b.render(&self.g, &self.settings.theme());
+        let info = self.bar.as_ref().filter(|b| b.dirty).map(|_| self.bar_info());
+        if let Some((b, info)) = self.bar.as_mut().zip(info) {
+            let r = b.render(&self.g, &self.settings.dock_theme(), info);
             self.check(r);
         }
         let r = self.render_settings();
@@ -2180,7 +2210,7 @@ impl App {
         self.track = None;
         self.thumbs.clear();
         self.desk.clear();
-        self.g = Gfx::new(self.settings.theme().glass)?;
+        self.g = Gfx::new(wants_gpu(&self.settings))?;
         self.surf.detach();
         self.surf = Surface::new(&self.g, self.view, 8, 8)?;
         if let Some(b) = &mut self.bar {
@@ -2756,6 +2786,25 @@ impl App {
                 self.settings.dock.dots = !self.settings.dock.dots;
                 self.place_bar();
             }
+            Action::DockStyle(i) => {
+                self.settings.dock.style = settings::STYLES[i as usize].0;
+                self.place_bar();
+                self.watch_stats();
+                self.refresh_weather();
+                self.refresh_bar();
+            }
+            Action::DockSide(i) => {
+                self.settings.dock.side = settings::SIDES[i as usize].0;
+                self.place_bar();
+            }
+            Action::DockJoin => {
+                self.settings.dock.join = !self.settings.dock.join;
+                self.place_bar();
+            }
+            Action::DockLight(on) => {
+                self.settings.dock.light = on;
+                self.place_bar();
+            }
             Action::DockSize | Action::DockZoom | Action::Bar(_) | Action::Files(_) => {}
             Action::WebBack | Action::WebReload | Action::WebPin | Action::WebBrowser => {}
         }
@@ -2909,7 +2958,7 @@ impl App {
             w.dirty = true;
         }
         // Sklo a ostatné témy kreslí iné zariadenie. Až z časovača, okno nastavení práve spracúva klik.
-        if self.settings.theme().glass != self.g.glass {
+        if wants_gpu(&self.settings) != self.g.glass {
             self.timer(T_RECOVER, 1);
         }
     }
@@ -3038,6 +3087,7 @@ impl App {
                 for c in self.clipboard.as_ref().map(|b| b.take()).unwrap_or_default() {
                     self.clips.add(c);
                 }
+                self.redraw_bar();
                 if self.open {
                     self.stored(Ok(()));
                 }
@@ -3057,6 +3107,7 @@ impl App {
                 }
             }
             MSG_MIC => {
+                self.redraw_bar();
                 if let Some(m) = &mut self.mic {
                     if wp.0 == 1 {
                         m.refresh()
@@ -3102,6 +3153,11 @@ impl App {
                     if let Some(n) = fresh {
                         self.raise(Alert::Note(n), 5000);
                     }
+                }
+            }
+            taskbar::MSG_GLASS => {
+                if let Some(b) = &mut self.bar {
+                    b.glass_moved();
                 }
             }
             MSG_WEATHER => self.weather_arrived(),
@@ -3160,6 +3216,15 @@ impl App {
                 }
                 T_STATS => {
                     self.sys.read();
+                    self.cpu_trail.extend(self.sys.cpu);
+                    let extra = self.cpu_trail.len().saturating_sub(taskbar::TRAIL);
+                    self.cpu_trail.drain(..extra);
+                    if let Some(b) = &mut self.bar
+                        && self.settings.dock.style == settings::Style::Islands
+                    {
+                        b.measure();
+                        b.dirty = true;
+                    }
                     if let Some(t) = self.desk.iter_mut().find(|t| t.kind == widgets::Kind::System) {
                         t.dirty = true;
                     }
@@ -3194,6 +3259,11 @@ impl App {
                 launcher::T_FIND => {
                     if let Some(l) = &mut self.launcher {
                         l.find();
+                    }
+                }
+                taskbar::T_BIN => {
+                    if let Some(b) = &mut self.bar {
+                        b.check_bin();
                     }
                 }
                 taskbar::T_BIG => {

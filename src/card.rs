@@ -127,6 +127,10 @@ pub enum Action {
     DockZoom,
     DockHide,
     DockDots,
+    DockStyle(u8),
+    DockSide(u8),
+    DockJoin,
+    DockLight(bool),
     Bar(Slot),
     /// Služby Windows na stránke Ovládanie.
     Quick,

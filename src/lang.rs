@@ -100,7 +100,8 @@ mod tests {
     #[test]
     fn every_text_is_translated() {
         let mut n = 0;
-        for f in std::fs::read_dir("src").unwrap().map(|f| f.unwrap().path()) {
+        let dirs = ["src", "src/taskbar"].map(|d| std::fs::read_dir(d).unwrap());
+        for f in dirs.into_iter().flatten().map(|f| f.unwrap().path()).filter(|f| f.is_file()) {
             let s = std::fs::read_to_string(&f).unwrap().replace("\r\n", "\n");
             if f.extension().is_none_or(|e| e != "rs") || f.ends_with("lang.rs") {
                 continue;

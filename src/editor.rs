@@ -1,6 +1,7 @@
 //! Úprava textového súboru priamo v náhľade: natívny RichEdit (výber, schránka, Späť) vo vlastnom okne nad správcom
 //! a uloženie v tom istom kódovaní. Do okna správcu sa vložiť nedá, kreslí sa cez DirectComposition a prekryl by ho.
 use crate::find::decode;
+use crate::icons;
 use crate::jobs::{long, why};
 use crate::lang::tr;
 use std::path::{Path, PathBuf};
@@ -264,23 +265,22 @@ fn window(owner: HWND) -> Result<HWND> {
 }
 
 /// Ponuka pod pravým tlačidlom, RichEdit vlastnú nemá. Volá sa, keď správca nie je požičaný.
-pub fn menu(h: HWND, at: POINT) {
-    unsafe {
-        let Ok(m) = CreatePopupMenu() else { return };
-        let items =
-            [(WM_UNDO, tr("Vrátiť")), (WM_CUT, tr("Vystrihnúť")), (WM_COPY, tr("Kopírovať")), (WM_PASTE, tr("Vložiť"))];
-        for (id, name) in items {
-            _ = AppendMenuW(m, MF_STRING, id as usize, &HSTRING::from(name));
-        }
-        _ = AppendMenuW(m, MF_STRING, EM_SETSEL as usize, &HSTRING::from(tr("Označiť všetko")));
-        let pick = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, None, h, None).0 as u32;
-        _ = DestroyMenu(m);
-        match pick {
-            0 => {}
-            EM_SETSEL => _ = send(h, EM_SETSEL, 0, -1),
-            id => _ = send(h, id, 0, 0),
-        }
+pub fn menu(h: HWND, lend: crate::menu::Lend) {
+    use crate::menu::Row;
+    let row = |id: u32, icon, name: &str, key| Row { key, ..Row::new(id as usize, icon, name) };
+    let rows = [
+        row(WM_UNDO, icons::RELOAD, tr("Vrátiť"), "Ctrl+Z"),
+        row(WM_CUT, icons::PAGE, tr("Vystrihnúť"), "Ctrl+X"),
+        row(WM_COPY, icons::CLIPBOARD, tr("Kopírovať"), "Ctrl+C"),
+        row(WM_PASTE, icons::PAGE, tr("Vložiť"), "Ctrl+V"),
+        row(EM_SETSEL, icons::SQUARE, tr("Označiť všetko"), "Ctrl+A"),
+    ];
+    match crate::menu::popup(h, &rows, lend) as u32 {
+        0 => {}
+        EM_SETSEL => _ = send(h, EM_SETSEL, 0, -1),
+        id => _ = send(h, id, 0, 0),
     }
+    unsafe { _ = SetFocus(Some(h)) };
 }
 
 #[cfg(test)]

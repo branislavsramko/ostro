@@ -759,3 +759,26 @@ Vyber súbor: Enter alebo dvojklik. Esc zruší výber. | Pick a file: Enter or 
 Sem alebo pod týmto názvom sa uložiť nedá | Can’t save here or under this name | Sem nebo pod tímto názvem uložit nejde | Hier oder unter diesem Namen kann nicht gespeichert werden | No se puede guardar aquí o con este nombre | Impossible d’enregistrer ici ou sous ce nom
 Najprv vyber súbor na tomto počítači | First pick a file on this PC | Nejdřív vyber soubor na tomto počítači | Wähle zuerst eine Datei auf diesem PC | Primero elige un archivo de este equipo | Choisissez d’abord un fichier sur ce PC
 Cestu sa nepodarilo vložiť, použi okno Windows | Couldn’t fill in the path, use the Windows window | Cestu se nepodařilo vložit, použij okno Windows | Pfad konnte nicht eingesetzt werden, nutze das Windows-Fenster | No se pudo insertar la ruta, usa la ventana de Windows | Impossible d’insérer le chemin, utilisez la fenêtre Windows
+
+# Typy docku, ponuky a ostrovčeky
+Typ docku | Dock type | Typ docku | Dock-Art | Tipo de dock | Type de dock
+Farby a zaoblenie sa menia vo Farbách a okraji. | Colours and rounding are set in Colours and edge. | Barvy a zaoblení se mění v Barvách a okraji. | Farben und Rundung: unter Farben und Rand. | Colores y redondeo: en Colores y borde. | Couleurs et arrondi : voir Couleurs et bord.
+Terajší | Classic | Dosavadní | Klassisch | Clásico | Classique
+Ostrovčeky | Islands | Ostrůvky | Inseln | Islas | Îlots
+Režim | Mode | Režim | Modus | Modo | Mode
+Dock, ponuky a náhľady okien. | Dock, menus and window previews. | Dock, nabídky a náhledy oken. | Dock, Menüs und Fenstervorschauen. | Dock, menús y vistas de ventanas. | Dock, menus et aperçus des fenêtres.
+Tmavý | Dark | Tmavý | Dunkel | Oscuro | Sombre
+Svetlý | Light | Světlý | Hell | Claro | Clair
+Pri ktorom okraji obrazovky dock stojí. | Which screen edge the dock sits on. | U kterého okraje obrazovky dock stojí. | An welchem Bildschirmrand das Dock steht. | En qué borde de la pantalla está el dock. | Sur quel bord de l’écran se trouve le dock.
+Dole | Bottom | Dole | Unten | Abajo | En bas
+Spojiť do jedného | Join into one | Spojit do jednoho | Zu einem verbinden | Unir en una | Réunir en un seul
+Ostrovčeky v jednom páse uprostred. | All islands in one bar in the middle. | Ostrůvky v jednom pásu uprostřed. | Alle Inseln in einer Leiste in der Mitte. | Todas las islas en una barra centrada. | Tous les îlots dans une barre au centre.
+Ukáže sa, keď myšou prídeš na okraj obrazovky. | Appears when you move the mouse to the screen edge. | Ukáže se, když myší najedeš na okraj obrazovky. | Erscheint, wenn du mit der Maus an den Bildschirmrand fährst. | Aparece al llevar el ratón al borde de la pantalla. | Apparaît quand vous amenez la souris au bord de l’écran.
+{} voľných | {} free | {} volných | {} frei | {} libres | {} libres
+Uvoľniť miesto | Free up space | Uvolnit místo | Speicher freigeben | Liberar espacio | Libérer de l’espace
+Berie najviac | Top users | Bere nejvíc | Größte Verbraucher | Lo que más usa | Les plus gourmands
+Meriam… | Measuring… | Měřím… | Messe… | Midiendo… | Mesure…
+voľné | free | volné | frei | libres | libres
+kopírovať | copy | kopírovat | kopieren | copiar | copier
+mikrofón | microphone | mikrofon | Mikrofon | micrófono | micro
+{0} {1}. | {0} {1} | {0} {1}. | {0}, {1}. | {0} {1} | {0} {1}
