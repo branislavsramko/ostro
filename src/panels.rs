@@ -5,25 +5,16 @@ use crate::controls::{Cmd, State};
 use crate::files::{Seen, Thumbs};
 use crate::gfx::*;
 use crate::icons;
-use crate::lang::tr;
+use crate::lang::{tf, tr};
 use crate::mic::{Call, Mute};
+use crate::quick::{Kind, Quick};
 use crate::sound::Sound;
 use crate::theme::*;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
-/// Rad služieb Windows: ikony pri hodinách po `TRAY` vedľa seba, pod nimi názov tej pod myšou.
-const TRAY: usize = 13;
-const CELL_W: f32 = 40.0;
-// shortcut: najviac tri rady (39 ikon), pri väčšom počte by trebalo posúvanie.
-const ROWS: usize = 3;
-pub const CONTROL_MAX_H: f32 = 286.0 + CELL_W * ROWS as f32;
-
-pub fn control_h(icons: usize) -> f32 {
-    match icons.div_ceil(TRAY).min(ROWS) {
-        0 => 266.0,
-        rows => 286.0 + CELL_W * rows as f32,
-    }
-}
+/// O koľko sú dlaždice vyššie než jeden rad, všetko pod nimi je nižšie.
+const TILES: f32 = 110.0;
+pub const CONTROL_H: f32 = TILES + 266.0;
 pub const APPS_H: f32 = 284.0;
 /// Šírka jednej strany spúšťača, 6 stĺpcov × 2 riadky.
 pub const APPS_STEP: f32 = 552.0;
@@ -36,10 +27,15 @@ pub struct Panel<'a> {
     pub level: f32,
     /// Otvorený zvuk namiesto dlaždíc.
     pub sound: Option<&'a Sound>,
+    /// Otvorená podstránka, napríklad Wi‑Fi.
+    pub quick: Option<&'a Quick>,
     pub state: &'a State,
     pub mic: bool,
     pub muted: Mute,
-    pub hotkey: bool,
+    /// Skratka na stlmenie, vypnutá je prázdna.
+    pub hotkey: String,
+    /// Skratku už má iná appka.
+    pub taken: bool,
     pub call: Option<&'a Call>,
     pub apps: &'a Apps,
     pub typing: bool,
@@ -61,43 +57,71 @@ pub fn control(p: &Painter, ui: &mut Ui, d: &Panel) {
     slider(p, ui, rect(X + half + 10.0, 50.0, half, 44.0), icons::SUN, d.state.bright, Action::Bright);
 
     let s = d.state;
-    type Tile = (&'static str, &'static str, Option<bool>, Color, fn(bool) -> Cmd);
-    let tiles: [Tile; 4] = [
-        (icons::WIFI, "Wi\u{2011}Fi", s.wifi, rgb(0x4a8fe7), Cmd::Wifi),
-        (icons::BLUETOOTH, "Bluetooth", s.bluetooth, rgb(0x4a8fe7), Cmd::Bluetooth),
-        (icons::NIGHT, tr("Nočné svetlo"), s.night, rgb(0xe0913a), Cmd::Night),
-        (icons::MOON, tr("Sústredenie"), s.quiet, rgb(0x8a78d6), Cmd::Quiet),
+    let (blue, orange, violet, green) = (rgb(0x4a8fe7), rgb(0xe0913a), rgb(0x8a78d6), GREEN);
+    // Dlaždica prepína, šípka na nej otvorí podstránku. Bez prepínača otvára podstránku celá.
+    type Tile = (&'static str, &'static str, Color, Option<(Option<bool>, fn(bool) -> Cmd)>, Option<Kind>);
+    let tiles: [Tile; 9] = [
+        (icons::WIFI, "Wi\u{2011}Fi", blue, Some((s.wifi, Cmd::Wifi)), Some(Kind::Wifi)),
+        (icons::BLUETOOTH, "Bluetooth", blue, Some((s.bluetooth, Cmd::Bluetooth)), Some(Kind::Bluetooth)),
+        (icons::AIRPLANE, tr("V lietadle"), orange, Some((s.airplane, Cmd::Airplane)), None),
+        (icons::LEAF, tr("Šetrič energie"), green, Some((s.saver, Cmd::Saver)), None),
+        (icons::NIGHT, tr("Nočné svetlo"), orange, Some((s.night, Cmd::Night)), Some(Kind::Night)),
+        (icons::MOON, tr("Sústredenie"), violet, Some((s.quiet, Cmd::Quiet)), None),
+        (icons::HOTSPOT, tr("Hotspot"), blue, Some((s.hotspot, Cmd::Hotspot)), Some(Kind::Hotspot)),
+        (icons::ACCESS, tr("Prístupnosť"), blue, None, Some(Kind::Access)),
+        (icons::DESKTOP, tr("Premietanie"), blue, None, Some(Kind::Project)),
     ];
-    let step = (CW + 8.0) / 4.0;
-    for (i, (icon, name, on, color, cmd)) in tiles.into_iter().enumerate() {
-        let r = rect(X + step * i as f32, 104.0, step - 8.0, 56.0);
-        let a = Action::Control(cmd(on != Some(true)));
-        let hot = on.is_some() && ui.hot(r, a);
-        let dim = if on.is_some() { 1.0 } else { 0.4 };
-        p.fill(r, 16.0, fade(WHITE, if hot { 0.17 } else { 0.1 }));
+    let step = (CW + 8.0) / 3.0;
+    for (i, (icon, name, color, main, page)) in tiles.into_iter().enumerate() {
+        let r = rect(X + step * (i % 3) as f32, 104.0 + 58.0 * (i / 3) as f32, step - 8.0, 50.0);
+        let on = main.and_then(|m| m.0);
+        let a = match (main, page) {
+            (None, Some(k)) => Action::Page(k),
+            _ => Action::Control(main.map_or(Cmd::Refresh, |m| m.1(on != Some(true)))),
+        };
+        let live = main.is_none() || on.is_some();
+        let hot = live && ui.hot(r, a);
+        let dim = if live { 1.0 } else { 0.4 };
+        p.fill(r, ROUND_L, fade(WHITE, if hot { 0.17 } else { 0.1 }));
         let bubble = if on == Some(true) { color } else { fade(WHITE, 0.14) };
-        p.circle(r.left + 24.0, r.top + 28.0, 16.0, bubble);
-        p.icon(icon, r.left + 24.0, r.top + 28.0, 19.0, 1.9, fade(WHITE, dim));
-        let line = |y: f32, h: f32| rect(r.left + 46.0, r.top + y, r.right - r.left - 50.0, h);
-        p.text(name, line(10.0, 18.0), Font::Semibold, 12.5, Align::Left, fade(WHITE, dim));
+        p.circle(r.left + 24.0, r.top + 25.0, 15.0, bubble);
+        p.icon(icon, r.left + 24.0, r.top + 25.0, 18.0, 1.9, fade(WHITE, dim));
+        if let Some(k) = page {
+            let b = rect(r.right - 32.0, r.top, 32.0, 50.0);
+            let open = Action::Page(k);
+            let hot = main.is_some() && ui.hot(b, open);
+            p.fill(rect(b.left + 2.0, b.top + 11.0, 26.0, 28.0), ROUND_S, fade(WHITE, if hot { 0.17 } else { 0.0 }));
+            p.icon(icons::RIGHT, b.left + 15.0, b.top + 25.0, 14.0, 2.0, fade(WHITE, 0.8));
+            if main.is_some() {
+                focus_ring(p, ui, b, ROUND_S, open);
+            }
+        }
+        if main.is_none() {
+            let line = rect(r.left + 46.0, r.top + 16.0, step - 88.0, 18.0);
+            p.text(name, line, Font::Semibold, 12.5, Align::Left, WHITE);
+            focus_ring(p, ui, r, ROUND_L, a);
+            continue;
+        }
+        let line = |y: f32, h: f32| rect(r.left + 46.0, r.top + y, step - if page.is_some() { 88.0 } else { 58.0 }, h);
+        p.text(name, line(7.0, 18.0), Font::Semibold, 12.5, Align::Left, fade(WHITE, dim));
         let text = match on {
             Some(true) if icon == icons::MOON => tr("Nerušiť"),
             Some(true) => tr("Zapnuté"),
             Some(false) => tr("Vypnuté"),
             None => tr("Nedostupné"),
         };
-        p.text(text, line(28.0, 17.0), Font::Regular, 12.0, Align::Left, fade(WHITE, 0.6 * dim));
-        focus_ring(p, ui, r, 16.0, a);
+        p.text(text, line(25.0, 17.0), Font::Regular, 12.0, Align::Left, fade(WHITE, 0.6 * dim));
+        focus_ring(p, ui, r, ROUND_L, a);
     }
 
-    let r = rect(X, 170.0, CW, 40.0);
+    let r = rect(X, TILES + 170.0, CW, 40.0);
     p.fill(r, 14.0, fade(WHITE, 0.1));
     let w = CW / 3.0;
     for (i, (icon, name)) in [(icons::LEAF, tr("Úspora")), (icons::GAUGE, tr("Vyvážený")), (icons::BOLT, tr("Výkon"))]
         .into_iter()
         .enumerate()
     {
-        let r = rect(X + w * i as f32 + 3.0, 173.0, w - 6.0, 34.0);
+        let r = rect(X + w * i as f32 + 3.0, TILES + 173.0, w - 6.0, 34.0);
         let on = s.power == Some(i);
         let hot = s.power.is_some() && ui.hot(r, Action::Control(Cmd::Power(i)));
         p.fill(r, 11.0, if on { rgb(0xf2f1ed) } else { fade(WHITE, if hot { 0.12 } else { 0.0 }) });
@@ -108,38 +132,39 @@ pub fn control(p: &Painter, ui: &mut Ui, d: &Panel) {
         p.text(name, rect(x + 24.0, r.top, tw + 6.0, 34.0), Font::Semibold, 13.5, Align::Left, c);
     }
 
-    // Služby Windows: rýchle nastavenia, kalendár a ikony pri hodinách.
-    for (i, (icon, name, a)) in [
+    // Služby Windows: rýchle nastavenia, kalendár a karta s ikonami pri hodinách.
+    let all = [
         (icons::SLIDERS, tr("Rýchle nastavenia"), Action::Quick),
         (icons::BELL, tr("Kalendár a notifikácie"), Action::Calendar),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let r = rect(X + (half + 10.0) * i as f32, 220.0, half, 34.0);
+        (icons::GRID, tr("Služby"), Action::Page(Kind::Services)),
+    ];
+    // Bez ikon by karta služieb bola prázdna.
+    let all = &all[..if d.tray.is_empty() { 2 } else { 3 }];
+    // Šírka podľa textu, kalendár by sa do tretiny nezmestil.
+    let wide = |name: &str| p.width(name, Font::Semibold, 13.0) + 24.0;
+    let gaps = 8.0 * (all.len() - 1) as f32;
+    let spare = (CW - gaps - all.iter().map(|b| wide(b.1)).sum::<f32>()) / all.len() as f32;
+    let mut left = X;
+    for &(icon, name, a) in all {
+        let r = rect(left, TILES + 220.0, wide(name) + spare, 34.0);
+        left = r.right + 8.0;
         let hot = ui.hot(r, a);
-        p.fill(r, 11.0, fade(WHITE, if hot { 0.17 } else { 0.1 }));
+        p.fill(r, ROUND_M, fade(WHITE, if hot { 0.17 } else { 0.1 }));
         let tw = p.width(name, Font::Semibold, 13.0);
         let x = (r.left + r.right - tw - 24.0) / 2.0;
         p.icon(icon, x + 8.0, r.top + 17.0, 16.0, 1.8, fade(WHITE, 0.85));
         p.text(name, rect(x + 24.0, r.top, tw + 6.0, 34.0), Font::Semibold, 13.0, Align::Left, fade(WHITE, 0.9));
-        focus_ring(p, ui, r, 11.0, a);
+        focus_ring(p, ui, r, ROUND_M, a);
     }
-    for (i, (pic, tip)) in d.tray.iter().take(TRAY * ROWS).enumerate() {
-        let r = rect(X + CELL_W * (i % TRAY) as f32, 262.0 + CELL_W * (i / TRAY) as f32, CELL_W, CELL_W);
-        let a = Action::Tray(i);
-        if ui.hot(r, a) {
-            p.fill(rect(r.left + 2.0, r.top + 2.0, CELL_W - 4.0, CELL_W - 4.0), 9.0, fade(WHITE, 0.12));
-            let line = rect(X, 264.0 + CELL_W * d.tray.len().div_ceil(TRAY).min(ROWS) as f32, CW, 18.0);
-            // Popis má občas viac riadkov, zmestí sa iba prvý.
-            let tip = tip.lines().next().unwrap_or_default();
-            p.text(tip, line, Font::Regular, 12.0, Align::Center, fade(WHITE, 0.7));
-        }
-        if let Some(b) = pic {
-            p.small_image(b, rect(r.left + 10.0, r.top + 10.0, 20.0, 20.0));
-        }
-        focus_ring(p, ui, r, 9.0, a);
-    }
+}
+
+/// Prepínač 46 × 26.
+pub fn switch(p: &Painter, ui: &mut Ui, x: f32, y: f32, on: bool, a: Action) {
+    let r = rect(x, y, 46.0, 26.0);
+    let hot = ui.hot(r, a);
+    p.fill(r, 13.0, if on { rgb(0x3f8f6b) } else { fade(WHITE, if hot { 0.24 } else { 0.16 }) });
+    p.circle(if on { r.right - 13.0 } else { r.left + 13.0 }, r.top + 13.0, 9.5, WHITE);
+    focus_ring(p, ui, rect(r.left - 4.0, r.top - 4.0, 54.0, 34.0), 17.0, a);
 }
 
 fn slider(p: &Painter, ui: &mut Ui, r: Rect, icon: &'static str, value: Option<f32>, a: Action) {
@@ -187,15 +212,17 @@ pub fn call(p: &Painter, ui: &mut Ui, d: &Panel) {
     };
     let tw = if d.call.is_some() { 270.0 } else { 416.0 };
     p.text(title, rect(150.0, 66.0, tw, 34.0), Font::Semibold, 24.0, Align::Left, WHITE);
+    let k = &d.hotkey;
     let sub = match (d.call.is_some(), muted) {
-        _ if d.muted == Mute::Partial => tr("Niektorý mikrofón sa nedá stlmiť, môže ťa byť počuť"),
-        _ if !d.hotkey => tr("Skratku Ctrl+Alt+M už používa iná appka"),
-        (true, true) => tr("Mikrofón je stlmený, zapne ho Ctrl+Alt+M"),
-        (true, false) => tr("Mikrofón je zapnutý, stlmí ho Ctrl+Alt+M"),
-        (false, true) => tr("Ctrl+Alt+M ho znova zapne"),
-        (false, false) => tr("Ctrl+Alt+M ho stlmí vo všetkých appkách"),
+        _ if d.muted == Mute::Partial => tr("Niektorý mikrofón sa nedá stlmiť, môže ťa byť počuť").into(),
+        _ if k.is_empty() => tr("Skratka na stlmenie je vypnutá").into(),
+        _ if d.taken => tf("Skratku {} už používa iná appka", &[k]),
+        (true, true) => tf("Mikrofón je stlmený, zapne ho {}", &[k]),
+        (true, false) => tf("Mikrofón je zapnutý, stlmí ho {}", &[k]),
+        (false, true) => tf("{} ho znova zapne", &[k]),
+        (false, false) => tf("{} ho stlmí vo všetkých appkách", &[k]),
     };
-    p.text(sub, rect(150.0, 102.0, 416.0, 28.0), Font::Regular, 16.0, Align::Left, fade(WHITE, 0.62));
+    p.text(&sub, rect(150.0, 102.0, 416.0, 28.0), Font::Regular, 16.0, Align::Left, fade(WHITE, 0.62));
     if let Some(c) = d.call {
         let t = rect(420.0, 66.0, 147.0, 34.0);
         p.text(&time(c.seconds()), t, Font::Mono, 24.0, Align::Right, WHITE);
@@ -240,12 +267,12 @@ pub struct Pill<'a> {
 
 pub fn pill(p: &Painter, side: bool, l: &Pill, width: f32) {
     let at = if side { rect(6.0, 9.0, 24.0, 24.0) } else { rect(7.0, 6.0, 24.0, 24.0) };
-    p.fill(at, 8.0, l.color);
+    p.fill(at, ROUND_S, l.color);
     p.icon(l.icon, at.left + 12.0, at.top + 12.0, 17.0, 2.0, WHITE);
     let clock = &l.clock;
     if side {
-        // Na úzkom ostrove idú časti času pod seba.
-        let parts: Vec<_> = clock.iter().flat_map(|t| t.split(':')).collect();
+        // Na úzkom ostrove idú časti času aj znak % pod seba.
+        let parts: Vec<_> = clock.iter().flat_map(|t| t.split([':', ' '])).collect();
         for (i, t) in parts.iter().enumerate() {
             let y = 137.0 - 18.0 * (parts.len() - i) as f32;
             p.text(t, rect(0.0, y, 36.0, 18.0), Font::Semibold, 15.0, Align::Center, WHITE);
@@ -324,20 +351,20 @@ pub fn cell(
 ) -> (Rect, bool) {
     let r = rect(x + 2.0, y, CELL.0 - 4.0, CELL.1 - 4.0);
     let hot = ui.hot(r, a);
-    p.fill(r, 15.0, fade(WHITE, if hot || first { 0.12 } else { 0.0 }));
+    p.fill(r, ROUND_L, fade(WHITE, if hot || first { 0.12 } else { 0.0 }));
     let (cx, cy) = (x + CELL.0 / 2.0, y + 30.0);
     let tile = rect(cx - 21.0, cy - 21.0, 42.0, 42.0);
     match pic {
         Seen::Picture(b) => {
             // Ikony stránok bývajú tmavé, na čiernej karte by ich nebolo vidno.
             if size < 42.0 {
-                p.fill(tile, 11.0, rgb(0xf2f1ed));
+                p.fill(tile, ROUND_M, rgb(0xf2f1ed));
             }
             p.image(&b, rect(cx - size / 2.0, cy - size / 2.0, size, size), 1.0)
         }
         Seen::Loading => {}
         _ => {
-            p.fill(tile, 11.0, fade(WHITE, 0.14));
+            p.fill(tile, ROUND_M, fade(WHITE, 0.14));
             let letter = name.chars().take(1).collect::<String>().to_uppercase();
             p.text(&letter, tile, Font::Semibold, 20.0, Align::Center, WHITE);
         }
@@ -375,11 +402,6 @@ pub fn launcher(p: &Painter, ui: &mut Ui, d: &Panel, thumbs: &Thumbs, scroll: f3
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tray_rows() {
-        assert_eq!([0, 13, 14, 1000].map(control_h), [266.0, 326.0, 366.0, CONTROL_MAX_H]);
-    }
 
     #[test]
     fn launcher_pages() {

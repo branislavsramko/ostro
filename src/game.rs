@@ -313,7 +313,7 @@ fn draw(p: &Painter, th: &Theme, k: f32, sys: &Sys, r: &Rates) {
     }
     let w = CELLS[..cells.len()].iter().sum::<f32>() + PAD;
     p.place(0.0, 0.0, k);
-    if let Ok(geo) = p.g.path(&shape(rect(SIDE, 0.0, w, H), 12.0 * th.round, SIDE, Some(Edge::Top)), true) {
+    if let Ok(geo) = p.g.path(&shape(rect(SIDE, 0.0, w, H), ROUND_M * th.round, SIDE, Some(Edge::Top)), true) {
         p.clip(&geo, || p.fill(rect(0.0, 0.0, w + 2.0 * SIDE, H), 0.0, fade(th.bg, 0.82 * th.alpha)));
     }
     p.wear(Some(th));

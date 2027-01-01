@@ -3,7 +3,7 @@ use super::*;
 use crate::anim::Spring;
 use crate::card::time;
 use crate::editor::Editor;
-use crate::manager_ui::{TOP, button, hot};
+use crate::manager_ui::{TOP, button, hot, window_buttons};
 use crate::preview::{self, Ink, Loaded, Sheet, Text};
 use crate::wallpaper::Video;
 use std::collections::HashMap;
@@ -784,7 +784,7 @@ impl Manager {
         let r = self.stage(l.film().is_some());
         let (x, y, pw, ph) = self.pixels(r);
         let (x, y, k) = (x as f32, y as f32, self.k);
-        p.fill(r, 13.0 * self.th.round, fade(WHITE, 0.03));
+        p.fill(r, ROUND_M * self.th.round, fade(WHITE, 0.03));
         hot(ui, r, Act::See(See::Body));
         let say = |text: &str, dy: f32, light: f32| {
             let y = (r.top + r.bottom) / 2.0 + dy;
@@ -858,12 +858,12 @@ impl Manager {
     }
 
     fn view_head(&self, p: &Painter, ui: &mut Ui, l: &Preview, w: f32) {
-        self.window_buttons(p, ui, w);
+        window_buttons(p, ui, w, self.max);
         let y = TOP / 2.0;
         let name = tr("Späť");
         let back = rect(8.0, y - 15.0, p.width(name, Font::Semibold, 12.5) + 24.0, 30.0);
         let over = hot(ui, back, Act::See(See::Close));
-        p.fill(back, 9.0 * self.th.round, fade(self.th.accent, if over { 0.4 } else { 0.24 }));
+        p.fill(back, ROUND_S * self.th.round, fade(self.th.accent, if over { 0.4 } else { 0.24 }));
         p.text(name, back, Font::Semibold, 12.5, Align::Center, WHITE);
         button(p, ui, icons::LEFT, (back.right + 22.0, y), true, Act::See(See::Back));
         button(p, ui, icons::RIGHT, (back.right + 54.0, y), true, Act::See(See::Next));
@@ -872,7 +872,7 @@ impl Manager {
             button(p, ui, icons::PLUS, (right - 16.0, y), true, Act::See(See::In));
             let r = rect(right - 86.0, y - 15.0, 52.0, 30.0);
             let over = hot(ui, r, Act::See(See::Fit));
-            p.fill(r, 9.0, fade(WHITE, if over { 0.13 } else { 0.0 }));
+            p.fill(r, ROUND_S, fade(WHITE, if over { 0.13 } else { 0.0 }));
             let part = s.scale / if s.pdf { self.k as f64 } else { 1.0 };
             let text = format!("{} %", (part * 100.0).round().max(1.0));
             p.text(&text, r, Font::Regular, 12.5, Align::Center, fade(WHITE, 0.85));

@@ -1003,13 +1003,13 @@ impl Launcher {
         let mut hits = Vec::new();
         let p = self.surf.begin(g);
         p.place(0.0, 0.0, k);
-        crate::taskbar::glass(&p, rect(0.0, 0.0, WIDE, h), 18.0, th, 0.98);
+        crate::taskbar::glass(&p, rect(0.0, 0.0, WIDE, h), ROUND_L, th, 0.98);
         let grey = |a| fade(WHITE, a);
         let pic = |r: &Row, at: Rect| {
             let line = match &r.kind {
                 Kind::App | Kind::File | Kind::Folder | Kind::Here => match self.pics.get(&r.path) {
                     Some(Some(b)) => return p.small_image(b, at),
-                    _ => return p.fill(at, 8.0, grey(0.08)),
+                    _ => return p.fill(at, ROUND_S, grey(0.08)),
                 },
                 Kind::Calc => icons::PLUS,
                 Kind::Url => icons::LINK,
@@ -1021,10 +1021,10 @@ impl Launcher {
                 Kind::Clip(_) => icons::TEXT,
                 Kind::Window(_) | Kind::Kill => match self.pics.get(&r.path) {
                     Some(Some(b)) => return p.small_image(b, at),
-                    _ => return p.fill(at, 8.0, grey(0.08)),
+                    _ => return p.fill(at, ROUND_S, grey(0.08)),
                 },
             };
-            p.fill(at, 9.0, fade(th.accent, 0.22));
+            p.fill(at, ROUND_S, fade(th.accent, 0.22));
             let (cx, cy) = ((at.left + at.right) / 2.0, (at.top + at.bottom) / 2.0);
             p.icon(line, cx, cy, (at.right - at.left) * 0.6, 1.8, WHITE);
         };
@@ -1032,7 +1032,7 @@ impl Launcher {
         // Pole. V ponuke je vsadené, samotné hľadanie je ním celé.
         let left = 58.0;
         if self.menu {
-            p.fill(rect(14.0, 13.0, WIDE - 28.0, BAR - 22.0), 13.0, grey(0.07));
+            p.fill(rect(14.0, 13.0, WIDE - 28.0, BAR - 22.0), ROUND_M, grey(0.07));
         }
         let mid = if self.menu { 36.0 } else { BAR / 2.0 };
         p.icon(icons::SEARCH, 34.0, mid, 21.0, 1.9, grey(0.55));
@@ -1097,7 +1097,7 @@ impl Launcher {
                     let (cx, cy) = (12.0 + (i % 6) as f32 * CELL, y + (i / 6) as f32 * TILE);
                     let cell = rect(cx + 3.0, cy + 2.0, CELL - 6.0, TILE - 4.0);
                     if n == self.selected && self.over.is_none() {
-                        p.fill(cell, 12.0, grey(0.09));
+                        p.fill(cell, ROUND_M, grey(0.09));
                     }
                     pic(r, rect(cx + (CELL - 42.0) / 2.0, cy + 12.0, 42.0, 42.0));
                     let label = rect(cx + 8.0, cy + 60.0, CELL - 16.0, 22.0);
@@ -1120,7 +1120,7 @@ impl Launcher {
                 let at = rect(10.0, top, WIDE - 20.0, ROW - 2.0);
                 let chosen = i == self.selected;
                 if chosen {
-                    p.fill(at, 11.0, fade(th.accent, 0.2));
+                    p.fill(at, ROUND_M, fade(th.accent, 0.2));
                 }
                 pic(r, rect(24.0, top + 9.0, 32.0, 32.0));
                 let wide = WIDE - 156.0;

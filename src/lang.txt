@@ -193,11 +193,11 @@ Mikrofón sa nedá ovládať | Microphone can’t be controlled | Mikrofon nelze
 Mikrofón je stlmený | Microphone is muted | Mikrofon je ztlumený | Mikrofon ist stumm | Micrófono silenciado | Micro coupé
 Mikrofón je zapnutý | Microphone is on | Mikrofon je zapnutý | Mikrofon ist an | Micrófono activado | Micro activé
 Niektorý mikrofón sa nedá stlmiť, môže ťa byť počuť | One microphone can’t be muted, you may be heard | Některý mikrofon nejde ztlumit, můžeš být slyšet | Ein Mikrofon bleibt an, man könnte dich hören | Un micrófono no se silencia, podrían oírte | Un micro reste actif, on peut vous entendre
-Skratku Ctrl+Alt+M už používa iná appka | Another app already uses Ctrl+Alt+M | Zkratku Ctrl+Alt+M už používá jiná appka | Strg+Alt+M wird schon von einer App benutzt | Otra app ya usa Ctrl+Alt+M | Une autre appli utilise déjà Ctrl+Alt+M
-Mikrofón je stlmený, zapne ho Ctrl+Alt+M | Microphone is muted, Ctrl+Alt+M turns it on | Mikrofon je ztlumený, zapne ho Ctrl+Alt+M | Mikrofon ist stumm, Strg+Alt+M schaltet es ein | Silenciado, Ctrl+Alt+M lo activa | Micro coupé, Ctrl+Alt+M l’active
-Mikrofón je zapnutý, stlmí ho Ctrl+Alt+M | Microphone is on, Ctrl+Alt+M mutes it | Mikrofon je zapnutý, ztlumí ho Ctrl+Alt+M | Mikrofon ist an, Strg+Alt+M schaltet es stumm | Activado, Ctrl+Alt+M lo silencia | Micro activé, Ctrl+Alt+M le coupe
-Ctrl+Alt+M ho znova zapne | Ctrl+Alt+M turns it back on | Ctrl+Alt+M ho znovu zapne | Strg+Alt+M schaltet es wieder ein | Ctrl+Alt+M lo vuelve a activar | Ctrl+Alt+M le réactive
-Ctrl+Alt+M ho stlmí vo všetkých appkách | Ctrl+Alt+M mutes it in all apps | Ctrl+Alt+M ho ztlumí ve všech appkách | Strg+Alt+M schaltet es in allen Apps stumm | Ctrl+Alt+M lo silencia en todas las apps | Ctrl+Alt+M le coupe dans toutes les applis
+Skratku {} už používa iná appka | Another app already uses {} | Zkratku {} už používá jiná appka | {} wird schon von einer App benutzt | Otra app ya usa {} | Une autre appli utilise déjà {}
+Mikrofón je stlmený, zapne ho {} | Microphone is muted, {} turns it on | Mikrofon je ztlumený, zapne ho {} | Mikrofon ist stumm, {} schaltet es ein | Silenciado, {} lo activa | Micro coupé, {} l’active
+Mikrofón je zapnutý, stlmí ho {} | Microphone is on, {} mutes it | Mikrofon je zapnutý, ztlumí ho {} | Mikrofon ist an, {} schaltet es stumm | Activado, {} lo silencia | Micro activé, {} le coupe
+{} ho znova zapne | {} turns it back on | {} ho znovu zapne | {} schaltet es wieder ein | {} lo vuelve a activar | {} le réactive
+{} ho stlmí vo všetkých appkách | {} mutes it in all apps | {} ho ztlumí ve všech appkách | {} schaltet es in allen Apps stumm | {} lo silencia en todas las apps | {} le coupe dans toutes les applis
 Nestlmené všetko | Not all muted | Neztlumeno vše | Nicht alles stumm | No todo mudo | Pas tout coupé
 Stlmený | Muted | Ztlumený | Stumm | Silenciado | Coupé
 Mikrofón stlmený | Mic muted | Mikrofon ztlumen | Mikrofon stumm | Micro silenciado | Micro coupé
@@ -213,7 +213,7 @@ Appku sa nepodarilo spustiť. Možno je už odinštalovaná. | The app could not
 # Panel s webom
 Adresa alebo hľadanie | Address or search | Adresa nebo hledání | Adresse oder Suche | Dirección o búsqueda | Adresse ou recherche
 Zavrieť panel | Close panel | Zavřít panel | Panel schließen | Cerrar panel | Fermer le panneau
-Panel: Ctrl+Alt+T | Panel: Ctrl+Alt+T | Panel: Ctrl+Alt+T | Panel: Strg+Alt+T | Panel: Ctrl+Alt+T | Panneau : Ctrl+Alt+T
+Panel: {} | Panel: {} | Panel: {} | Panel: {} | Panel: {} | Panneau : {}
 Otvor stránku a pripni ju špendlíkom v paneli.\nPotom ju nájdeš tu. | Open a page and pin it in the panel.\nThen you’ll find it here. | Otevři stránku a připni ji špendlíkem v panelu.\nPak ji najdeš tady. | Öffne eine Seite und hefte sie im Panel an.\nDann findest du sie hier. | Abre una página y fíjala en el panel.\nLuego la encontrarás aquí. | Ouvrez une page et épinglez-la dans le panneau.\nVous la retrouverez ici.
 Chýba WebView2 Runtime od Microsoftu, bez neho sa panel nedá otvoriť. | Microsoft’s WebView2 Runtime is missing, the panel can’t open without it. | Chybí WebView2 Runtime od Microsoftu, bez něj panel nejde otevřít. | Die WebView2 Runtime von Microsoft fehlt, ohne sie öffnet sich das Panel nicht. | Falta WebView2 Runtime de Microsoft, sin él no se abre el panel. | Il manque WebView2 Runtime de Microsoft, le panneau ne peut pas s’ouvrir.
 Web sa nepodarilo otvoriť. {} | The page could not be opened. {} | Web se nepodařilo otevřít. {} | Die Seite konnte nicht geöffnet werden. {} | No se pudo abrir la página. {} | Impossible d’ouvrir la page. {}
@@ -224,6 +224,8 @@ Panel s webom sa nedá otvoriť. {} | The web panel can’t be opened. {} | Pane
 # Dock a ponuky
 Štart | Start | Start | Start | Inicio | Démarrer
 Rýchle nastavenia | Quick settings | Rychlé nastavení | Schnelleinstellungen | Ajustes rápidos | Paramètres rapides
+Služby | Services | Služby | Dienste | Servicios | Services
+Žiadne služby | No services | Žádné služby | Keine Dienste | Ningún servicio | Aucun service
 Kalendár a notifikácie | Calendar and notifications | Kalendář a oznámení | Kalender und Mitteilungen | Calendario y avisos | Calendrier et notifications
 Pridať appku… | Add an app… | Přidat appku… | App hinzufügen… | Añadir app… | Ajouter une appli…
 Správca úloh | Task Manager | Správce úloh | Task-Manager | Administrador de tareas | Gestionnaire des tâches
@@ -294,7 +296,10 @@ Vždy | Always | Vždy | Immer | Siempre | Toujours
 Vždy znamená aj nad videom a nad hrou, ktorú Windows nepozná. Hra musí bežať v okne bez okrajov, vo výhradnom režime celej obrazovky pás nevidno. FPS nemusia ísť pri hrách s ochranou proti podvádzaniu. | Always also covers videos and games Windows doesn’t recognize. The game must run in a borderless window, the bar is not visible in exclusive full screen. FPS may not work in games with anti-cheat. | Vždy znamená i nad videem a nad hrou, kterou Windows nezná. Hra musí běžet v okně bez okrajů, ve výhradním režimu celé obrazovky pás není vidět. FPS nemusí jít u her s ochranou proti podvádění. | Immer gilt auch für Videos und Spiele, die Windows nicht kennt. Das Spiel muss im randlosen Fenster laufen, im exklusiven Vollbild ist die Leiste nicht sichtbar. Mit Anti-Cheat gehen FPS eventuell nicht. | Siempre incluye vídeos y juegos que Windows no reconoce. El juego debe ir en ventana sin bordes, en pantalla completa exclusiva la barra no se ve. Los FPS pueden fallar en juegos con antitrampas. | Toujours inclut les vidéos et les jeux inconnus de Windows. Le jeu doit être en fenêtre sans bordure, la barre est invisible en plein écran exclusif. Les FPS peuvent manquer avec un anti-triche.
 Vlastný vzhľad | Custom look | Vlastní vzhled | Eigenes Aussehen | Aspecto propio | Apparence personnalisée
 Prekryje farby témy. Výber inej témy ho vypne. | Overrides the theme colors. Picking a theme turns it off. | Překryje barvy motivu. Výběr jiného motivu ho vypne. | Ersetzt die Designfarben. Ein anderes Design schaltet es aus. | Cambia los colores del tema. Elegir un tema lo desactiva. | Remplace les couleurs du thème. Choisir un thème l’arrête.
-Zapni ho a zmeň farbu pozadia, akcentu, textu aj okraja, hrúbku okraja, zaoblenie rohov, priehľadnosť a priebeh skladby. Platí pre ostrov, dock, widgety, herný pás aj panel s webom. Úpravy ostanú uložené, aj keď ho vypneš. | Turn it on to change the background, accent, text and border colors, border width, corner rounding, transparency and the song progress. It applies to the island, dock, widgets, game bar and web panel. Your changes are kept when you turn it off. | Zapni ho a změň barvu pozadí, akcentu, textu i okraje, tloušťku okraje, zaoblení rohů, průhlednost a průběh skladby. Platí pro ostrov, dock, widgety, herní pás i panel s webem. Úpravy zůstanou uložené, i když ho vypneš. | Schalte es ein und ändere Hintergrund-, Akzent-, Text- und Rahmenfarbe, Rahmenbreite, Eckenrundung, Transparenz und den Songfortschritt. Gilt für Insel, Dock, Widgets, Spieleleiste und Webpanel. Beim Ausschalten bleibt alles gespeichert. | Actívalo para cambiar los colores de fondo, acento, texto y borde, el grosor del borde, las esquinas, la transparencia y el progreso. Se aplica a la isla, el dock, los widgets, la barra de juego y el panel web. Los cambios se guardan aunque lo desactives. | Activez-la pour changer les couleurs du fond, de l’accent, du texte et du bord, l’épaisseur du bord, les coins, la transparence et la progression. Elle vaut pour l’île, le dock, les widgets, la barre de jeu et le panneau web. Vos choix sont conservés.
+Zapni ho a zmeň farbu pozadia, akcentu, textu aj okraja, hrúbku okraja, zaoblenie rohov, priehľadnosť a priebeh skladby. Platí pre časť vybranú hore. Úpravy ostanú uložené, aj keď ho vypneš. | Turn it on to change the background, accent, text and border colors, border width, corner rounding, transparency and the song progress. It applies to the part selected above. Your changes are kept when you turn it off. | Zapni ho a změň barvu pozadí, akcentu, textu i okraje, tloušťku okraje, zaoblení rohů, průhlednost a průběh skladby. Platí pro část vybranou nahoře. Úpravy zůstanou uložené, i když ho vypneš. | Schalte es ein und ändere Hintergrund-, Akzent-, Text- und Rahmenfarbe, Rahmenbreite, Eckenrundung, Transparenz und den Songfortschritt. Gilt für den oben gewählten Teil. Beim Ausschalten bleibt alles gespeichert. | Actívalo para cambiar los colores de fondo, acento, texto y borde, el grosor del borde, las esquinas, la transparencia y el progreso. Se aplica a la parte elegida arriba. Los cambios se guardan aunque lo desactives. | Activez-la pour changer les couleurs du fond, de l’accent, du texte et du bord, l’épaisseur du bord, les coins, la transparence et la progression. Elle vaut pour la partie choisie en haut. Vos choix sont conservés.
+Témy | Themes | Motivy | Designs | Temas | Thèmes
+Ako ostrov | Same as the island | Jako ostrov | Wie die Insel | Como la isla | Comme l’île
+Mesiac a slnko prepínajú režim iba tej časti. Tlačidlá hore zmenia všetky naraz. | The moon and sun switch only that part. The buttons above change all at once. | Měsíc a slunce přepínají režim jen té části. Tlačítka nahoře změní všechny najednou. | Mond und Sonne schalten nur diesen Teil um. Die Tasten oben ändern alle zugleich. | La luna y el sol cambian solo esa parte. Los botones de arriba cambian todas a la vez. | La lune et le soleil ne changent que cette partie. Les boutons du haut changent tout.
 Pozadie | Fill | Pozadí | Fläche | Fondo | Fond
 Akcent | Accent | Akcent | Akzent | Acento | Accent
 Okraj | Border | Okraj | Rahmen | Borde | Bord
@@ -467,6 +472,8 @@ Hľadám, zatiaľ: {} | Searching, so far: {} | Hledám, zatím: {} | Suche läu
 Nájdené: {} | Found: {} | Nalezeno: {} | Gefunden: {} | Encontrados: {} | Trouvés : {}
 Viac ako {} sa neukáže | Only the first {} are shown | Víc než {} se neukáže | Nur die ersten {} werden gezeigt | Solo se muestran los primeros {} | Seuls les {} premiers sont affichés
 Neprečítané: {} | Couldn’t read: {} | Nepřečteno: {} | Nicht gelesen: {} | Sin leer: {} | Non lus : {}
+Súbor tohto typu tu nie je | No file of this type here | Soubor tohoto typu tu není | Hier ist keine Datei dieses Typs | Aquí no hay archivos de este tipo | Aucun fichier de ce type ici
+Typ súboru sa nepodarilo zmeniť | The file type could not be changed | Typ souboru se nepodařilo změnit | Der Dateityp ließ sich nicht ändern | No se pudo cambiar el tipo de archivo | Impossible de changer le type de fichier
 Filtru nič nevyhovuje | Nothing matches the filter | Filtru nic nevyhovuje | Nichts passt zum Filter | Nada coincide con el filtro | Rien ne correspond au filtre
 Výsledky hľadania nie sú priečinok, najprv nejaký otvor | Search results aren’t a folder, open one first | Výsledky hledání nejsou složka, nejdřív nějakou otevři | Suchergebnisse sind kein Ordner, öffne zuerst einen | Los resultados no son una carpeta, abre una primero | Les résultats ne sont pas un dossier, ouvres-en un d’abord
 Hromadne premenovať | Rename in bulk | Hromadně přejmenovat | Mehrere umbenennen | Renombrar en lote | Renommer en lot
@@ -556,6 +563,15 @@ Súbor sa počas balenia zmenil | The file changed while being compressed | Soub
 
 # Správca súborov: porovnanie, duplicity, miesto na disku, súčty a delenie
 Duplicity: {} | Duplicates: {} | Duplicity: {} | Duplikate: {} | Duplicados: {} | Doublons : {}
+Najväčšie: {} | Largest: {} | Největší: {} | Größte: {} | Más grandes: {} | Plus gros : {}
+Staré: {} | Old: {} | Staré: {} | Alte: {} | Antiguos: {} | Anciens : {}
+Najväčšie | Largest | Největší | Größte | Más grandes | Plus gros
+Staré | Old | Staré | Alte | Antiguos | Anciens
+Rovnaké | Identical | Stejné | Gleiche | Iguales | Identiques
+Súbory: {} · Zaberajú: {} | Files: {} · Taking up: {} | Soubory: {} · Zabírají: {} | Dateien: {} · Belegen: {} | Archivos: {} · Ocupan: {} | Fichiers : {} · Occupent : {}
+Najprv označ, čo chceš zmazať (Ctrl+klik alebo Insert) | First mark what you want to delete (Ctrl+click or Insert) | Nejdřív označ, co chceš smazat (Ctrl+klik nebo Insert) | Markiere zuerst, was du löschen willst (Strg+Klick oder Einfg) | Primero marca lo que quieres eliminar (Ctrl+clic o Insert) | Marque d’abord ce que tu veux supprimer (Ctrl+clic ou Inser)
+Tu sa maže iba do Koša (F8) | Here you can only delete to the Recycle Bin (F8) | Tady se maže jen do Koše (F8) | Hier wird nur in den Papierkorb gelöscht (F8) | Aquí solo se elimina a la Papelera (F8) | Ici, on supprime seulement vers la Corbeille (F8)
+Do Koša sa nezmestia, ostali na mieste: {} | Too big for the Recycle Bin, left in place: {} | Do Koše se nevejdou, zůstaly na místě: {} | Passen nicht in den Papierkorb, nicht gelöscht: {} | No caben en la Papelera, se han dejado: {} | Trop gros pour la Corbeille, laissés en place : {}
 Miesto: {} | Space: {} | Místo: {} | Speicherplatz: {} | Espacio: {} | Espace : {}
 Porovnanie: {} | Comparison: {} | Porovnání: {} | Vergleich: {} | Comparación: {} | Comparaison : {}
 V súbore nie sú žiadne kontrolné súčty | The file contains no checksums | V souboru nejsou žádné kontrolní součty | Die Datei enthält keine Prüfsummen | El archivo no contiene sumas de verificación | Le fichier ne contient aucune somme de contrôle
@@ -756,8 +772,12 @@ Mriežka s náhľadmi | Grid with thumbnails | Mřížka s náhledy | Raster mit
 # Výber súboru pre okná Windows
 Vyberať súbory v Ostre | Pick files in Ostro | Vybírat soubory v Ostru | Dateien in Ostro wählen | Elegir archivos en Ostro | Choisir les fichiers dans Ostro
 Namiesto okien „Uložiť ako“ a „Otvoriť“ v appkách. | Instead of the “Save As” and “Open” windows in apps. | Místo oken „Uložit jako“ a „Otevřít“ v aplikacích. | Statt der Fenster „Speichern unter“ und „Öffnen“ in Apps. | En lugar de las ventanas “Guardar como” y “Abrir” de las apps. | À la place des fenêtres « Enregistrer sous » et « Ouvrir » des applications.
+Priebeh v ostrove | Progress in the island | Průběh v ostrově | Fortschritt in der Insel | Progreso en la isla | Progression dans l’îlot
+Kopírovanie, presun a rozbaľovanie aj s percentami. | Copying, moving and unpacking, with percentages. | Kopírování, přesun a rozbalování i s procenty. | Kopieren, Verschieben und Entpacken mit Prozent. | Copiar, mover y extraer, con porcentajes. | Copie, déplacement et extraction, avec pourcentages.
 Uložiť ako | Save As | Uložit jako | Speichern unter | Guardar como | Enregistrer sous
 Uložiť sem | Save here | Uložit sem | Hier speichern | Guardar aquí | Enregistrer ici
+Vybrať priečinok | Select folder | Vybrat složku | Ordner wählen | Seleccionar carpeta | Choisir le dossier
+Najprv vyber priečinok na tomto počítači | First pick a folder on this PC | Nejdřív vyber složku na tomto počítači | Wähle zuerst einen Ordner auf diesem PC | Primero elige una carpeta de este equipo | Choisissez d’abord un dossier sur ce PC
 Názov súboru | File name | Název souboru | Dateiname | Nombre del archivo | Nom du fichier
 Vyber súbor: Enter alebo dvojklik. Esc zruší výber. | Pick a file: Enter or double-click. Esc cancels. | Vyber soubor: Enter nebo dvojklik. Esc výběr zruší. | Datei wählen: Enter oder Doppelklick. Esc bricht ab. | Elige un archivo: Enter o doble clic. Esc cancela. | Choisissez un fichier : Entrée ou double-clic. Échap annule.
 Sem alebo pod týmto názvom sa uložiť nedá | Can’t save here or under this name | Sem nebo pod tímto názvem uložit nejde | Hier oder unter diesem Namen kann nicht gespeichert werden | No se puede guardar aquí o con este nombre | Impossible d’enregistrer ici ou sous ce nom
@@ -787,9 +807,145 @@ kopírovať | copy | kopírovat | kopieren | copiar | copier
 mikrofón | microphone | mikrofon | Mikrofon | micrófono | micro
 {0} {1}. | {0} {1} | {0} {1}. | {0}, {1}. | {0} {1} | {0} {1}
 
+# Podstránky Ovládania
+V lietadle | Airplane mode | V letadle | Flugmodus | Modo avión | Mode avion
+Šetrič energie | Energy saver | Spořič energie | Energiesparen | Ahorro de energía | Éco d’énergie
+Hotspot | Hotspot | Hotspot | Hotspot | Zona wifi | Point d’accès
+Mobilný hotspot | Mobile hotspot | Mobilní hotspot | Mobiler Hotspot | Zona wifi móvil | Point d’accès mobile
+Prístupnosť | Accessibility | Přístupnost | Bedienhilfen | Accesibilidad | Accessibilité
+Premietanie | Project | Promítání | Projizieren | Proyectar | Projeter
+Sila | Strength | Síla | Stärke | Intensidad | Intensité
+Heslo | Password | Heslo | Passwort | Contraseña | Mot de passe
+Zabudnúť | Forget | Zapomenout | Vergessen | Olvidar | Oublier
+Sedí | It matches | Sedí | Stimmt | Coincide | Correct
+Názov siete | Network name | Název sítě | Netzwerkname | Nombre de la red | Nom du réseau
+Pripojené zariadenia | Connected devices | Připojená zařízení | Verbundene Geräte | Dispositivos conectados | Appareils connectés
+Hotspot potrebuje pripojenie na internet | The hotspot needs an internet connection | Hotspot potřebuje připojení k internetu | Der Hotspot braucht eine Internetverbindung | La zona wifi necesita conexión a internet | Le point d’accès a besoin d’Internet
+Zväčšovacie sklo | Magnifier | Lupa | Bildschirmlupe | Lupa | Loupe
+Farebné filtre | Color filters | Barevné filtry | Farbfilter | Filtros de color | Filtres de couleur
+Moderátor | Narrator | Předčítání | Sprachausgabe | Narrador | Narrateur
+Živé titulky | Live captions | Živé titulky | Liveuntertitel | Subtítulos en directo | Sous-titres en direct
+Jedným prstom | Sticky keys | Jedním prstem | Einrastfunktion | Teclas especiales | Touches rémanentes
+Klávesnica na obrazovke | On-screen keyboard | Klávesnice na obrazovce | Bildschirmtastatur | Teclado en pantalla | Clavier visuel
+Iba obrazovka počítača | PC screen only | Jen obrazovka počítače | Nur PC-Bildschirm | Solo pantalla de PC | Écran du PC uniquement
+Duplikovať | Duplicate | Duplikovat | Duplizieren | Duplicar | Dupliquer
+Rozšíriť | Extend | Rozšířit | Erweitern | Ampliar | Étendre
+Iba druhá obrazovka | Second screen only | Jen druhá obrazovka | Nur zweiter Bildschirm | Solo segunda pantalla | Deuxième écran uniquement
+Druhá obrazovka nie je pripojená | No second screen is connected | Druhá obrazovka není připojená | Kein zweiter Bildschirm angeschlossen | No hay una segunda pantalla conectada | Aucun deuxième écran connecté
+Bezdrôtová obrazovka | Wireless display | Bezdrátová obrazovka | Kabelloser Bildschirm | Pantalla inalámbrica | Écran sans fil
+Hľadanie otvorí okno Windows | Searching opens a Windows panel | Hledání otevře okno Windows | Die Suche öffnet ein Windows-Fenster | La búsqueda abre una ventana de Windows | La recherche ouvre une fenêtre Windows
+Pripája sa… | Connecting… | Připojuje se… | Verbindet… | Conectando… | Connexion…
+Odpája sa… | Disconnecting… | Odpojuje se… | Trennt… | Desconectando… | Déconnexion…
+Pripojené | Connected | Připojeno | Verbunden | Conectado | Connecté
+Uložená | Saved | Uložená | Gespeichert | Guardada | Enregistré
+Zabezpečená | Secured | Zabezpečená | Gesichert | Protegida | Sécurisé
+Otvorená, bez hesla | Open, no password | Otevřená, bez hesla | Offen, ohne Passwort | Abierta, sin contraseña | Ouvert, sans mot de passe
+Firemná sieť, pripoj ju v nastaveniach Windows | Company network, connect in Windows Settings | Firemní síť, připoj ji v nastavení Windows | Firmennetz, in den Windows-Einstellungen verbinden | Red de empresa, conéctala en Configuración | Réseau d’entreprise, à connecter dans Paramètres
+Nepripojilo sa | Couldn’t connect | Nepřipojilo se | Nicht verbunden | No se pudo conectar | Échec de la connexion
+Nepripojilo sa, skontroluj heslo | Couldn’t connect, check the password | Nepřipojilo se, zkontroluj heslo | Nicht verbunden, Passwort prüfen | No se pudo conectar, revisa la contraseña | Échec, vérifiez le mot de passe
+Povoľ appkám polohu | Allow apps to use location | Povol aplikacím polohu | Standort für Apps erlauben | Permite la ubicación a las apps | Autorisez la localisation
+Windows bez nej siete neukáže | Windows hides networks without it | Windows bez ní sítě neukáže | Ohne ihn zeigt Windows keine Netze | Sin ella Windows oculta las redes | Sans elle, Windows masque les réseaux
+Wi‑Fi v tomto počítači nie je | This PC has no Wi‑Fi | Wi‑Fi v tomto počítači není | Dieser PC hat kein WLAN | Este PC no tiene wifi | Ce PC n’a pas de Wi‑Fi
+Žiadna sieť v dosahu alebo je Wi‑Fi vypnutá | No network in range, or Wi‑Fi is off | Žádná síť v dosahu nebo je Wi‑Fi vypnutá | Kein Netz in Reichweite oder WLAN ist aus | No hay redes cerca o el wifi está apagado | Aucun réseau à portée ou Wi‑Fi désactivé
+Nepodarilo sa, je zapnuté a blízko? | Didn’t work. Is it on and nearby? | Nepovedlo se, je zapnuté a blízko? | Fehlgeschlagen. Ist es an und in der Nähe? | No ha funcionado. ¿Está encendido y cerca? | Échec. Est-il allumé et à proximité ?
+Spárované | Paired | Spárováno | Gekoppelt | Vinculado | Associé
+Nové zariadenie | New device | Nové zařízení | Neues Gerät | Dispositivo nuevo | Nouvel appareil
+Najprv na ňom zapni párovanie | Turn on pairing on it first | Nejdřív na něm zapni párování | Zuerst dort die Kopplung einschalten | Activa antes su modo de vinculación | Activez d’abord son mode association
+V okolí | Nearby | V okolí | In der Nähe | Cerca | À proximité
+Spárovať | Pair | Spárovat | Koppeln | Vincular | Associer
+Páruje sa… | Pairing… | Páruje se… | Koppelt… | Vinculando… | Association…
+Je na zariadení kód {}? | Does the device show {}? | Je na zařízení kód {}? | Zeigt das Gerät {}? | ¿El dispositivo muestra {}? | L’appareil affiche-t-il {} ?
+Napíš na zariadení {} | Type {} on the device | Napiš na zařízení {} | {} auf dem Gerät eingeben | Escribe {} en el dispositivo | Saisissez {} sur l’appareil
+Bluetooth nie je dostupný | Bluetooth isn’t available | Bluetooth není dostupný | Bluetooth ist nicht verfügbar | Bluetooth no está disponible | Bluetooth n’est pas disponible
+
 # Zvuk v karte
 Zvuky systému | System sounds | Zvuky systému | Systemsounds | Sonidos del sistema | Sons système
 Hlasitosť | Volume | Hlasitost | Lautstärke | Volumen | Volume
 Výstupné zariadenie | Output device | Výstupní zařízení | Ausgabegerät | Dispositivo de salida | Périphérique de sortie
 Celková | Master | Celková | Gesamt | General | Générale
 Citlivosť | Input level | Citlivost | Eingangspegel | Nivel de entrada | Niveau d’entrée
+Hlasitosť, jas a hudba v ostrove | Volume, brightness and music in the island | Hlasitost, jas a hudba v ostrově | Lautstärke, Helligkeit und Musik in der Insel | Volumen, brillo y música en la isla | Volume, luminosité et musique dans l’îlot
+Ostrov ich pri zmene na chvíľu ukáže. | The island shows them briefly when they change. | Ostrov je při změně na chvíli ukáže. | Die Insel zeigt sie bei einer Änderung kurz an. | La isla los muestra un momento al cambiar. | L’îlot les affiche brièvement à chaque changement.
+Bluetooth zariadenia v ostrove | Bluetooth devices in the island | Bluetooth zařízení v ostrově | Bluetooth-Geräte in der Insel | Dispositivos Bluetooth en la isla | Appareils Bluetooth dans l’îlot
+Po pripojení ukáže názov a batériu, ak ju hlásia. | Shows name and battery, if reported, on connect. | Po připojení ukáže název a baterii, pokud ji hlásí. | Zeigt beim Verbinden Name und Akku, falls gemeldet. | Al conectar muestra nombre y batería, si la indican. | Affiche nom et batterie, si connue, à la connexion.
+Notifikácie iba v ostrove | Notifications only in the island | Oznámení jen v ostrově | Mitteilungen nur in der Insel | Notificaciones solo en la isla | Notifications uniquement dans l’îlot
+Vypne bannery Windows, v centre oznámení ostanú. | Turns off Windows banners, they stay in the notification center. | Vypne bannery Windows, v centru oznámení zůstanou. | Schaltet Windows-Banner aus, im Info-Center bleiben sie. | Desactiva los avisos de Windows, siguen en el centro. | Désactive les bannières Windows, le centre les garde.
+Farba Windows podľa témy | Windows color follows the theme | Barva Windows podle motivu | Windows-Farbe nach dem Design | Color de Windows según el tema | Couleur de Windows selon le thème
+Farba zvýraznenia ako ostrov. Režim Windows nemení. | Accent color matches the island. Windows mode stays. | Barva zvýraznění jako ostrov. Režim Windows nemění. | Akzentfarbe wie die Insel. Der Windows-Modus bleibt. | Color de acento como la isla. El modo no cambia. | Couleur d’accent comme l’île. Le mode reste.
+Po vypnutí Ostro vráti, čo bolo vo Windows predtým. Systém, budíky a hovory z telefónu bannery majú stále. Appke, ktorej banner znova zapneš v nastaveniach Windows, ho Ostro nechá. Vlastný ukazovateľ hlasitosti Windows skryť nedovolí, treba naň doplnok Windhawk. | When turned off, Ostro restores what Windows had before. System, alarms and phone calls always keep their banners. If you turn a banner back on in Windows settings, Ostro leaves it on. Windows does not allow hiding its own volume indicator, that takes a Windhawk mod. | Po vypnutí Ostro vrátí, co bylo ve Windows předtím. Systém, budíky a hovory z telefonu bannery mají stále. Aplikaci, které banner znovu zapneš v nastavení Windows, ho Ostro nechá. Vlastní ukazatel hlasitosti Windows skrýt nedovolí, je na něj potřeba doplněk Windhawk. | Nach dem Ausschalten stellt Ostro den vorherigen Zustand wieder her. System, Wecker und Telefonanrufe behalten ihre Banner. Schaltest du ein Banner in den Windows-Einstellungen wieder ein, bleibt es an. Die eigene Lautstärkeanzeige lässt Windows nicht ausblenden, dafür braucht es einen Windhawk-Mod. | Al desactivarlo, Ostro restaura lo que había en Windows. El sistema, las alarmas y las llamadas siempre conservan sus avisos. Si reactivas un aviso en la configuración de Windows, Ostro lo respeta. Windows no permite ocultar su propio indicador de volumen, hace falta un mod de Windhawk. | Une fois désactivé, Ostro rétablit ce qu’il y avait dans Windows. Le système, les alarmes et les appels gardent toujours leurs bannières. Si tu réactives une bannière dans les paramètres Windows, Ostro la laisse. Windows ne permet pas de masquer son indicateur de volume, il faut un mod Windhawk.
+
+# Správca úloh
+Ostro ukončíš z ponuky pri hodinách. | Quit Ostro from its menu near the clock. | Ostro ukončíš z nabídky u hodin. | Ostro beendest du über sein Menü neben der Uhr. | Cierra Ostro desde su menú junto al reloj. | Quitte Ostro depuis son menu près de l’horloge.
+Rozbaľ riadok šípkou a vyber jeden proces. | Expand the row with the arrow and pick one process. | Rozbal řádek šipkou a vyber jeden proces. | Klappe die Zeile mit dem Pfeil auf und wähle einen Prozess. | Despliega la fila con la flecha y elige un proceso. | Déplie la ligne avec la flèche et choisis un processus.
+Bez tohto procesu Windows nefunguje, ukončiť sa nedá. | Windows cannot run without this process, it can’t be ended. | Bez tohoto procesu Windows nefunguje, ukončit nejde. | Ohne diesen Prozess läuft Windows nicht, er lässt sich nicht beenden. | Windows no funciona sin este proceso, no se puede finalizar. | Windows ne fonctionne pas sans ce processus, impossible de l’arrêter.
+Patrí Windowsu. Po ukončení môže prestať fungovať časť systému, kým počítač nereštartuješ. | It belongs to Windows. Ending it may break part of the system until you restart. | Patří Windows. Po ukončení může přestat fungovat část systému, dokud počítač nerestartuješ. | Gehört zu Windows. Danach kann ein Teil des Systems bis zum Neustart ausfallen. | Pertenece a Windows. Al finalizarlo, parte del sistema puede fallar hasta que reinicies. | Il appartient à Windows. Une partie du système peut ne plus fonctionner jusqu’au redémarrage.
+Má otvorené okno. Čo v ňom nie je uložené, sa stratí. | It has an open window. Anything unsaved in it will be lost. | Má otevřené okno. Co v něm není uložené, se ztratí. | Es hat ein offenes Fenster. Nicht Gespeichertes geht verloren. | Tiene una ventana abierta. Lo que no esté guardado se perderá. | Une fenêtre est ouverte. Ce qui n’est pas enregistré sera perdu.
+Skončí hneď a nestihne nič uložiť. | It ends at once and can’t save anything. | Skončí hned a nestihne nic uložit. | Es endet sofort und kann nichts mehr speichern. | Termina al instante y no podrá guardar nada. | Il s’arrête aussitôt et ne peut rien enregistrer.
+Procesy Windowsu | Windows processes | Procesy Windows | Windows-Prozesse | Procesos de Windows | Processus Windows
+Ukončiť {}? | End {}? | Ukončit {}? | {} beenden? | ¿Finalizar {}? | Arrêter {} ?
+Zavrieť | Close | Zavřít | Schließen | Cerrar | Fermer
+Ukončiť hneď | End now | Ukončit hned | Sofort beenden | Finalizar ya | Arrêter
+{} z {} | {} of {} | {} z {} | {} von {} | {} de {} | {} sur {}
+Vyber appku alebo proces | Pick an app or a process | Vyber aplikaci nebo proces | Wähle eine App oder einen Prozess | Elige una app o un proceso | Choisis une app ou un processus
+Zatváram: {}. Appka sa ešte môže opýtať na uloženie. | Closing: {}. The app may still ask you to save. | Zavírám: {}. Aplikace se ještě může zeptat na uložení. | Wird geschlossen: {}. Die App fragt eventuell noch nach dem Speichern. | Cerrando: {}. La app aún puede pedirte guardar. | Fermeture : {}. L’app peut encore proposer d’enregistrer.
+Okno už nie je otvorené | The window is no longer open | Okno už není otevřené | Das Fenster ist nicht mehr offen | La ventana ya no está abierta | La fenêtre n’est plus ouverte
+Ukončené: {} | Ended: {} | Ukončeno: {} | Beendet: {} | Finalizado: {} | Arrêté : {}
+Windows to nedovolil. Proces beží s právami správcu alebo je chránený. | Windows did not allow it. The process runs as administrator or is protected. | Windows to nedovolil. Proces běží s právy správce nebo je chráněný. | Windows hat es nicht erlaubt. Der Prozess läuft als Administrator oder ist geschützt. | Windows no lo permitió. El proceso se ejecuta como administrador o está protegido. | Windows a refusé. Le processus tourne en administrateur ou est protégé.
+Už {} minút berie {} % procesora | For {} minutes using {} % of the processor | Už {} minut bere {} % procesoru | Nutzt seit {} Minuten {} % des Prozessors | Lleva {} minutos usando el {} % del procesador | Utilise depuis {} minutes {} % du processeur
+Pamäť je plná na {} %, berie {} | Memory is {} % full, this app uses {} | Paměť je plná na {} %, bere {} | Speicher zu {} % voll, davon belegt {} | Memoria al {} %, esta app usa {} | Mémoire pleine à {} %, cette app prend {}
+Upozorniť na dlhú záťaž | Warn about heavy load | Upozornit na dlouhou zátěž | Bei langer Last warnen | Avisar de carga prolongada | Alerter en cas de forte charge
+Keď appka dlho berie veľa procesora alebo pamäte. | When an app uses a lot of processor or memory for long. | Když aplikace dlouho bere hodně procesoru nebo paměti. | Wenn eine App lange viel Prozessor oder Speicher nutzt. | Cuando una app usa mucho procesador o memoria. | Quand une app utilise longtemps processeur ou mémoire.
+Pero | Pen | Pero | Stift | Lápiz | Stylo
+Šípka | Arrow | Šipka | Pfeil | Flecha | Flèche
+Rámik | Frame | Rámeček | Rahmen | Marco | Cadre
+Zvýrazňovač | Highlighter | Zvýrazňovač | Textmarker | Resaltador | Surligneur
+Prekryť | Cover | Překrýt | Abdecken | Cubrir | Masquer
+Rozmazať | Blur | Rozmazat | Unkenntlich machen | Difuminar | Flouter
+Číslovaný bod | Numbered point | Číslovaný bod | Nummerierter Punkt | Punto numerado | Point numéroté
+Hrúbka a veľkosť písma | Thickness and text size | Tloušťka a velikost písma | Stärke und Schriftgröße | Grosor y tamaño del texto | Épaisseur et taille du texte
+Uložiť | Save | Uložit | Speichern | Guardar | Enregistrer
+Tlačiť | Print | Tisknout | Drucken | Imprimir | Imprimer
+Pripnúť na obrazovku, dvojklik zavrie | Pin to screen, double-click closes | Připnout na obrazovku, dvojklik zavře | An Bildschirm heften, Doppelklick schließt | Fijar en pantalla, doble clic cierra | Épingler à l’écran, double-clic pour fermer
+Skopírovať text z obrázka | Copy text from image | Zkopírovat text z obrázku | Text aus dem Bild kopieren | Copiar texto de la imagen | Copier le texte de l’image
+Hľadať obrázok na webe | Search image on the web | Hledat obrázek na webu | Bild im Web suchen | Buscar imagen en la web | Rechercher l’image sur le web
+Ťahaním vyber text. Esc zruší. | Drag to select text. Esc cancels. | Tažením vyber text. Esc zruší. | Text durch Ziehen auswählen. Esc bricht ab. | Arrastra para elegir texto. Esc cancela. | Fais glisser pour choisir le texte. Échap annule.
+Ťahaním vyber oblasť. Enter vezme celú obrazovku, Esc zruší. | Drag to select an area. Enter takes the whole screen, Esc cancels. | Tažením vyber oblast. Enter vezme celou obrazovku, Esc zruší. | Bereich durch Ziehen auswählen. Enter nimmt den ganzen Bildschirm, Esc bricht ab. | Arrastra para elegir un área. Intro toma toda la pantalla, Esc cancela. | Fais glisser pour choisir une zone. Entrée prend tout l’écran, Échap annule.
+Snímka sa skopíruje a otvorí sa Google. Nahrá sa, až keď ju tam vložíš cez Ctrl+V. | The screenshot is copied and Google opens. It is uploaded only when you paste it there with Ctrl+V. | Snímek se zkopíruje a otevře se Google. Nahraje se, až když ho tam vložíš přes Ctrl+V. | Der Screenshot wird kopiert und Google geöffnet. Hochgeladen wird er erst, wenn du ihn dort mit Strg+V einfügst. | La captura se copia y se abre Google. Solo se sube cuando la pegas allí con Ctrl+V. | La capture est copiée et Google s’ouvre. Elle n’est envoyée que si tu la colles avec Ctrl+V.
+Otvoriť Google | Open Google | Otevřít Google | Google öffnen | Abrir Google | Ouvrir Google
+Snímka | Screenshot | Snímek | Screenshot | Captura | Capture
+Windows nemá nainštalované čítanie textu pre žiadny z tvojich jazykov | Windows has no text recognition installed for any of your languages | Windows nemá nainstalované čtení textu pro žádný z tvých jazyků | In Windows ist für keine deiner Sprachen Texterkennung installiert | Windows no tiene reconocimiento de texto para ninguno de tus idiomas | Windows n’a pas de reconnaissance de texte pour tes langues
+Tlač sa nepodarilo otvoriť: {} | Could not open printing: {} | Tisk se nepodařilo otevřít: {} | Drucken konnte nicht geöffnet werden: {} | No se pudo abrir la impresión: {} | Impossible d’ouvrir l’impression : {}
+Obrazovku sa nepodarilo odfotiť: {} | Could not capture the screen: {} | Obrazovku se nepodařilo vyfotit: {} | Bildschirm konnte nicht aufgenommen werden: {} | No se pudo capturar la pantalla: {} | Impossible de capturer l’écran : {}
+Nepodarilo sa: {} | Failed: {} | Nepodařilo se: {} | Fehlgeschlagen: {} | Error: {} | Échec : {}
+Čítam text… | Reading text… | Čtu text… | Text wird gelesen… | Leyendo el texto… | Lecture du texte…
+Text sa v obrázku nenašiel | No text found in the image | Text se v obrázku nenašel | Kein Text im Bild gefunden | No se encontró texto en la imagen | Aucun texte trouvé dans l’image
+Text je v schránke, znakov: {} | Text is in the clipboard, characters: {} | Text je ve schránce, znaků: {} | Text ist in der Zwischenablage, Zeichen: {} | El texto está en el portapapeles, caracteres: {} | Texte dans le presse-papiers, caractères : {}
+Snímka oblasti | Capture an area | Snímek oblasti | Bereich aufnehmen | Capturar un área | Capturer une zone
+Snímka celej obrazovky | Capture the whole screen | Snímek celé obrazovky | Ganzen Bildschirm aufnehmen | Capturar toda la pantalla | Capturer tout l’écran
+Text z obrázka | Text from image | Text z obrázku | Text aus Bild | Texto de una imagen | Texte d’une image
+Spúšťač appiek | App launcher | Spouštěč aplikací | App-Starter | Lanzador de apps | Lanceur d’applis
+Webový panel | Web panel | Webový panel | Web-Panel | Panel web | Panneau web
+Stlmiť mikrofón | Mute microphone | Ztlumit mikrofon | Mikrofon stummschalten | Silenciar el micrófono | Couper le micro
+medzerník | Space | mezerník | Leertaste | Espacio | Espace
+Ctrl | Ctrl | Ctrl | Strg | Ctrl | Ctrl
+Priečinok na snímky | Screenshot folder | Složka na snímky | Ordner für Screenshots | Carpeta de capturas | Dossier des captures
+Snímky | Screenshots | Snímky | Screenshots | Capturas | Captures
+Skratky | Shortcuts | Zkratky | Tastenkürzel | Atajos | Raccourcis
+Zmeniť | Change | Změnit | Ändern | Cambiar | Modifier
+Formát | Format | Formát | Format | Formato | Format
+PNG je bez straty kvality, JPG je menší. | PNG keeps full quality, JPG is smaller. | PNG je bez ztráty kvality, JPG je menší. | PNG ist verlustfrei, JPG ist kleiner. | PNG no pierde calidad, JPG ocupa menos. | PNG sans perte, JPG plus léger.
+Po výbere oblasti | After selecting an area | Po výběru oblasti | Nach der Auswahl | Al elegir el área | Après la sélection
+Ukázať nástroje alebo hneď skopírovať. | Show tools or copy right away. | Ukázat nástroje nebo hned zkopírovat. | Werkzeuge zeigen oder gleich kopieren. | Mostrar herramientas o copiar ya. | Afficher les outils ou copier aussitôt.
+Nástroje | Tools | Nástroje | Tools | Opciones | Outils
+Ukázať kurzor | Show cursor | Ukázat kurzor | Mauszeiger zeigen | Mostrar el cursor | Afficher le curseur
+Na snímke bude aj šípka myši. | The mouse arrow will be in the picture. | Na snímku bude i šipka myši. | Der Mauszeiger ist auf dem Bild. | El puntero saldrá en la captura. | Le pointeur sera sur la capture.
+Skopírovaná aj uložená snímka ide na policu v ostrove. Nič sa samo nenahráva na internet a text z obrázka číta Windows priamo v tomto počítači. | Copied and saved screenshots go to the shelf in the island. Nothing is uploaded on its own, and Windows reads text from images right on this computer. | Zkopírovaný i uložený snímek jde na polici v ostrově. Nic se samo nenahrává na internet a text z obrázku čte Windows přímo v tomto počítači. | Kopierte und gespeicherte Screenshots landen in der Ablage der Insel. Nichts wird von selbst hochgeladen, Text aus Bildern liest Windows direkt auf diesem PC. | Las capturas copiadas y guardadas van al estante de la isla. Nada se sube solo y Windows lee el texto de las imágenes en este mismo equipo. | Les captures copiées et enregistrées vont sur l’étagère de l’îlot. Rien n’est envoyé tout seul et Windows lit le texte des images sur cet ordinateur.
+Pridaj Ctrl, Alt alebo Win, inak by klávesa prestala písať. | Add Ctrl, Alt or Win, otherwise the key would stop typing. | Přidej Ctrl, Alt nebo Win, jinak by klávesa přestala psát. | Nimm Strg, Alt oder Win dazu, sonst tippt die Taste nicht mehr. | Añade Ctrl, Alt o Win, si no la tecla dejaría de escribir. | Ajoute Ctrl, Alt ou Win, sinon la touche n’écrirait plus.
+V iných appkách už táto skratka nepôjde. | This shortcut will stop working in other apps. | V jiných aplikacích už tato zkratka nepůjde. | In anderen Apps geht dieses Kürzel nicht mehr. | Este atajo dejará de funcionar en otras apps. | Ce raccourci ne marchera plus dans les autres applis.
+Stlač novú skratku, Esc nechá pôvodnú. | Press a new shortcut, Esc keeps the old one. | Stiskni novou zkratku, Esc nechá původní. | Neues Kürzel drücken, Esc behält das alte. | Pulsa el nuevo atajo, Esc deja el anterior. | Appuie sur le nouveau raccourci, Échap garde l’ancien.
+Tú istú má: {} | Same as: {} | Stejnou má: {} | Gleich wie: {} | Igual que: {} | Identique à : {}
+Už ju používa iná appka. | Another app already uses it. | Už ji používá jiná appka. | Eine andere App benutzt es schon. | Otra app ya lo usa. | Une autre appli l’utilise déjà.
+Klikni na skratku a stlač novú. Šípka vráti predvolenú, krížik ju vypne. Ak PrtSc berú Výstrižky, vypni ich v Nastavenia Windows → Zjednodušenie ovládania → Klávesnica. | Click a shortcut and press a new one. The arrow restores the default, the cross turns it off. If PrtSc opens Snipping Tool, turn that off in Windows Settings → Accessibility → Keyboard. | Klikni na zkratku a stiskni novou. Šipka vrátí výchozí, křížek ji vypne. Pokud PrtSc otevře Výstřižky, vypni to v Nastavení Windows → Usnadnění přístupu → Klávesnice. | Klicke auf ein Kürzel und drücke ein neues. Der Pfeil stellt den Standard wieder her, das Kreuz schaltet es aus. Öffnet Druck das Snipping Tool, schalte das unter Windows-Einstellungen → Barrierefreiheit → Tastatur aus. | Haz clic en un atajo y pulsa otro. La flecha restaura el original, la cruz lo desactiva. Si ImprPant abre Recortes, desactívalo en Configuración de Windows → Accesibilidad → Teclado. | Clique sur un raccourci et appuie sur un autre. La flèche remet celui d’origine, la croix le désactive. Si Impr. écran ouvre l’Outil Capture, désactive-le dans Paramètres Windows → Accessibilité → Clavier.
+Skratka na stlmenie je vypnutá | The mute shortcut is off | Zkratka na ztlumení je vypnutá | Das Kürzel zum Stummschalten ist aus | El atajo para silenciar está desactivado | Le raccourci pour couper le micro est désactivé
+Vrátiť späť | Undo | Vrátit zpět | Rückgängig | Deshacer | Annuler
+Teraz ju berú Výstrižky vo Windowse. | Snipping Tool in Windows takes it now. | Teď ji berou Výstřižky ve Windows. | Das Snipping Tool von Windows nutzt es gerade. | Ahora la usa Recortes de Windows. | L’Outil Capture de Windows l’utilise.

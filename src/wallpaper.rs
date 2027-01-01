@@ -67,34 +67,39 @@ impl Drop for Wallpaper {
 
 // --- Výber videa ---
 
-/// Okno na výber súboru otvára tiež druhé Ostro (`--video`), Prieskumník by v ostrove nechal svoje knižnice.
-pub fn ask_video(owner: HWND, out: Arc<Mutex<Option<String>>>, notify: HWND, message: u32) {
+/// Okno na výber videa alebo priečinka (`what`) otvára tiež druhé Ostro, Prieskumník by v ostrove nechal svoje knižnice.
+pub fn ask(what: &'static str, owner: HWND, out: Arc<Mutex<Option<String>>>, notify: HWND, message: u32) {
     let (owner, to) = (owner.0 as isize, notify.0 as isize);
     std::thread::spawn(move || {
         let ask = || {
             let mut c = Command::new(std::env::current_exe()?);
-            c.args(["--video", &owner.to_string()]).creation_flags(CREATE_NO_WINDOW.0).output()
+            c.args([what, &owner.to_string()]).creation_flags(CREATE_NO_WINDOW.0).output()
         };
         match ask().map(|o| String::from_utf8(o.stdout)) {
             Ok(Ok(path)) if !path.is_empty() => *out.lock().unwrap() = Some(path),
             Ok(_) => return,
-            Err(e) => return eprintln!("výber videa: {e}"),
+            Err(e) => return eprintln!("výber súboru: {e}"),
         }
         unsafe { _ = PostMessageW(Some(HWND(to as _)), message, WPARAM(0), LPARAM(0)) };
     });
 }
 
-/// Telo procesu na výber videa. Cestu vypíše, po zrušení nevypíše nič.
-pub fn pick(owner: isize) {
+/// Telo procesu na výber videa alebo priečinka. Cestu vypíše, po zrušení nevypíše nič.
+pub fn pick(owner: isize, folder: bool) {
     let ask = || unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        d.SetFileTypes(&[COMDLG_FILTERSPEC {
-            pszName: w!("Video"),
-            pszSpec: w!("*.mp4;*.m4v;*.mov;*.wmv;*.mkv;*.webm"),
-        }])?;
-        d.SetTitle(&HSTRING::from(tr("Video na živú tapetu")))?;
+        if folder {
+            d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)?;
+            d.SetTitle(&HSTRING::from(tr("Priečinok na snímky")))?;
+        } else {
+            d.SetFileTypes(&[COMDLG_FILTERSPEC {
+                pszName: w!("Video"),
+                pszSpec: w!("*.mp4;*.m4v;*.mov;*.wmv;*.mkv;*.webm"),
+            }])?;
+            d.SetTitle(&HSTRING::from(tr("Video na živú tapetu")))?;
+        }
         // Nastavenia sú vlastníkom okna, takže dovtedy čakajú a okno sa nedá otvoriť dvakrát.
         d.Show((owner != 0).then_some(HWND(owner as _)))?;
         let name = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;

@@ -215,19 +215,23 @@ impl Sound {
 
 const X: f32 = 33.0;
 const CW: f32 = W - 2.0 * X;
-const TOP: f32 = 86.0;
+pub const TOP: f32 = 86.0;
 const ROW: f32 = 36.0;
 pub const MAX_H: f32 = 406.0;
 pub const WHEEL: f32 = 2.0 * ROW;
 
-pub fn page(p: &Painter, ui: &mut Ui, s: &Sound, level: f32, thumbs: &Thumbs, scroll: f32) {
+/// Šípka späť a názov podstránky.
+pub fn head(p: &Painter, ui: &mut Ui, title: &str, a: Action) {
     let back = rect(X, 48.0, 30.0, 30.0);
-    let hot = ui.hot(back, Action::Sound);
+    let hot = ui.hot(back, a);
     p.fill(back, 10.0, fade(WHITE, if hot { 0.17 } else { 0.1 }));
     p.icon(icons::LEFT, X + 15.0, 63.0, 16.0, 2.0, WHITE);
-    focus_ring(p, ui, back, 10.0, Action::Sound);
-    p.text(tr("Zvuk"), rect(X + 42.0, 48.0, 300.0, 30.0), Font::Semibold, 16.0, Align::Left, WHITE);
+    focus_ring(p, ui, back, 10.0, a);
+    p.text(title, rect(X + 42.0, 48.0, 300.0, 30.0), Font::Semibold, 16.0, Align::Left, WHITE);
+}
 
+pub fn page(p: &Painter, ui: &mut Ui, s: &Sound, level: f32, thumbs: &Thumbs, scroll: f32) {
+    head(p, ui, tr("Zvuk"), Action::Sound);
     let rows = s.rows();
     let bottom = s.height() - 12.0;
     list(p, ui, rows.len(), (TOP, bottom, ROW), scroll, |ui, i, r| match rows[i] {
@@ -250,7 +254,7 @@ pub fn page(p: &Painter, ui: &mut Ui, s: &Sound, level: f32, thumbs: &Thumbs, sc
             let b = rect(r.left + 4.0, r.top + 2.0, 28.0, 28.0);
             let act = Action::AppMute(n);
             if ui.hot(b, act) {
-                p.fill(b, 8.0, fade(WHITE, 0.14));
+                p.fill(b, ROUND_S, fade(WHITE, 0.14));
             }
             let pic = (!a.path.as_os_str().is_empty()).then(|| thumbs.get(&a.path));
             match pic {
@@ -262,7 +266,7 @@ pub fn page(p: &Painter, ui: &mut Ui, s: &Sound, level: f32, thumbs: &Thumbs, sc
                     }
                 }
             }
-            focus_ring(p, ui, b, 8.0, act);
+            focus_ring(p, ui, b, ROUND_S, act);
             level_row(p, ui, r, &a.name, a.level, a.muted, Action::AppLevel(n));
         }
     });
@@ -270,16 +274,16 @@ pub fn page(p: &Painter, ui: &mut Ui, s: &Sound, level: f32, thumbs: &Thumbs, sc
 
 fn device(p: &Painter, ui: &mut Ui, r: Rect, d: &Device, a: Action) {
     let hot = ui.hot(r, a);
-    p.fill(r, 10.0, fade(WHITE, if hot { 0.14 } else if d.on { 0.09 } else { 0.0 }));
+    p.fill(r, ROUND_M, fade(WHITE, if hot { 0.14 } else if d.on { 0.09 } else { 0.0 }));
     if d.on {
         p.icon(icons::CHECK, r.left + 18.0, r.top + 16.0, 16.0, 2.2, WHITE);
     }
     let line = rect(r.left + 38.0, r.top, r.right - r.left - 46.0, ROW - 4.0);
     p.text(&d.name, line, Font::Regular, 13.0, Align::Left, fade(WHITE, if d.on { 1.0 } else { 0.75 }));
-    focus_ring(p, ui, r, 10.0, a);
+    focus_ring(p, ui, r, ROUND_M, a);
 }
 
-fn level_row(p: &Painter, ui: &mut Ui, r: Rect, name: &str, v: f32, muted: bool, a: Action) {
+pub fn level_row(p: &Painter, ui: &mut Ui, r: Rect, name: &str, v: f32, muted: bool, a: Action) {
     let ink = fade(WHITE, if muted { 0.4 } else { 0.9 });
     p.text(name, rect(r.left + 38.0, r.top, 150.0, ROW - 4.0), Font::Regular, 13.0, Align::Left, ink);
     // Klikateľná plocha je vyššia než čiara; jej ľavý a pravý okraj sú 0 a 100 %.
@@ -289,7 +293,7 @@ fn level_row(p: &Painter, ui: &mut Ui, r: Rect, name: &str, v: f32, muted: bool,
     p.fill(rect(hit.left, y, w, 6.0), 3.0, fade(WHITE, 0.16));
     p.fill(rect(hit.left, y, w * v, 6.0), 3.0, ink);
     p.circle(hit.left + w * v, y + 3.0, 6.5, ink);
-    focus_ring(p, ui, hit, 8.0, a);
+    focus_ring(p, ui, hit, ROUND_S, a);
     let t = rect(r.right - 50.0, r.top, 44.0, ROW - 4.0);
     p.text(&format!("{:.0} %", v * 100.0), t, Font::Semibold, 12.5, Align::Right, ink);
 }

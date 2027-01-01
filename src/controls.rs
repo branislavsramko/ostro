@@ -1,5 +1,6 @@
 //! Rýchle ovládanie. Monitor aj rádiá odpovedajú pomaly, preto beží na vlastnom vlákne,
 //! ktoré existuje iba kým je otvorená stránka Ovládanie.
+use std::mem::discriminant;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -20,6 +21,12 @@ pub struct State {
     pub wifi: Option<bool>,
     pub bluetooth: Option<bool>,
     pub night: Option<bool>,
+    /// Sila nočného svetla, 1 je najteplejšia.
+    pub warm: Option<f32>,
+    pub airplane: Option<bool>,
+    /// Šetrič energie.
+    pub saver: Option<bool>,
+    pub hotspot: Option<bool>,
     /// Režim Nerušiť.
     pub quiet: Option<bool>,
     /// 0 úspora, 1 vyvážený, 2 výkon.
@@ -33,6 +40,10 @@ pub enum Cmd {
     Wifi(bool),
     Bluetooth(bool),
     Night(bool),
+    Warm(f32),
+    Airplane(bool),
+    Saver(bool),
+    Hotspot(bool),
     Quiet(bool),
     Power(usize),
     Bright(f32),
@@ -46,6 +57,10 @@ impl State {
             Cmd::Wifi(on) => self.wifi = Some(on),
             Cmd::Bluetooth(on) => self.bluetooth = Some(on),
             Cmd::Night(on) => self.night = Some(on),
+            Cmd::Warm(x) => self.warm = Some(x),
+            Cmd::Airplane(on) => self.airplane = Some(on),
+            Cmd::Saver(on) => self.saver = Some(on),
+            Cmd::Hotspot(on) => self.hotspot = Some(on),
             Cmd::Quiet(on) => self.quiet = Some(on),
             Cmd::Power(i) => self.power = Some(i),
             Cmd::Bright(x) => self.bright = Some(x),
@@ -83,13 +98,17 @@ impl Controls {
     }
 }
 
+fn is_slider(c: &Cmd) -> bool {
+    matches!(c, Cmd::Bright(_) | Cmd::Warm(_))
+}
+
 /// Pri ťahaní posuvníka príde viac hodnôt, než monitor stihne. Platí posledná.
 fn squash(mut list: Vec<Cmd>) -> Vec<Cmd> {
-    let last = list.iter().rposition(|c| matches!(c, Cmd::Bright(_)));
+    let last = [Cmd::Bright(0.0), Cmd::Warm(0.0)].map(|s| list.iter().rposition(|c| discriminant(c) == discriminant(&s)));
     let mut i = 0;
     list.retain(|c| {
         i += 1;
-        !matches!(c, Cmd::Bright(_)) || Some(i - 1) == last
+        !is_slider(c) || last.contains(&Some(i - 1))
     });
     list
 }
@@ -103,6 +122,10 @@ fn work(rx: Receiver<Cmd>, mon: HMONITOR, tell: impl Fn(State)) {
                 Cmd::Wifi(on) => radio_set(RadioKind::WiFi, on),
                 Cmd::Bluetooth(on) => radio_set(RadioKind::Bluetooth, on),
                 Cmd::Night(on) => night::set(on),
+                Cmd::Warm(x) => night::set_warm(x),
+                Cmd::Airplane(on) => airplane::set(on),
+                Cmd::Saver(on) => saver::set(on),
+                Cmd::Hotspot(on) => crate::quick::hotspot::set(on),
                 Cmd::Quiet(on) => quiet::set(on),
                 Cmd::Power(i) => power::set(i),
                 Cmd::Bright(x) => bright::set(mon, x),
@@ -111,8 +134,8 @@ fn work(rx: Receiver<Cmd>, mon: HMONITOR, tell: impl Fn(State)) {
                 eprintln!("ovládanie {c:?}: {e:?}");
             }
         }
-        // Počas ťahania jasu netreba zakaždým zisťovať všetko ostatné.
-        if list.iter().any(|c| !matches!(c, Cmd::Bright(_))) {
+        // Počas ťahania posuvníka netreba zakaždým zisťovať všetko ostatné.
+        if !list.iter().all(is_slider) {
             tell(read(mon));
         }
     }
@@ -123,6 +146,10 @@ fn read(mon: HMONITOR) -> State {
         wifi: radio(RadioKind::WiFi).ok().and_then(|r| is_on(&r)),
         bluetooth: radio(RadioKind::Bluetooth).ok().and_then(|r| is_on(&r)),
         night: night::get(),
+        warm: night::warm(),
+        airplane: airplane::get(),
+        saver: saver::get(),
+        hotspot: crate::quick::hotspot::get(),
         quiet: quiet::get().ok(),
         power: power::get(),
         bright: bright::get(mon),
@@ -150,6 +177,67 @@ fn is_on(r: &Radio) -> Option<bool> {
 fn radio_set(kind: RadioKind, on: bool) -> Result<()> {
     radio(kind)?.SetStateAsync(if on { RadioState::On } else { RadioState::Off })?.join()?;
     Ok(())
+}
+
+/// Režim v lietadle nemá verejné rozhranie, toto používa samotný panel Windows.
+mod airplane {
+    use super::*;
+
+    #[interface("db3afbfb-08e6-46c6-aa70-bf9a34c30ab7")]
+    unsafe trait IRadioManager: IUnknown {
+        fn is_supported(&self, out: *mut u32) -> HRESULT;
+        fn instances(&self, out: *mut *mut std::ffi::c_void) -> HRESULT;
+        fn state(&self, radios: *mut i32, other: *mut i32, reason: *mut i32) -> HRESULT;
+        fn set_state(&self, radios: i32) -> HRESULT;
+    }
+
+    const CLASS: GUID = GUID::from_u128(0x581333f6_28db_41be_bc7a_ff201f12f3f6);
+
+    fn manager() -> Result<IRadioManager> {
+        unsafe { CoCreateInstance(&CLASS, None, CLSCTX_ALL) }
+    }
+
+    pub fn get() -> Option<bool> {
+        let (mut radios, mut other, mut reason) = (0, 0, 0);
+        unsafe { manager().ok()?.state(&mut radios, &mut other, &mut reason).ok().ok()? };
+        Some(radios == 0)
+    }
+
+    pub fn set(on: bool) -> Result<()> {
+        unsafe { manager()?.set_state(!on as i32).ok()? };
+        // Rádiá sa prepínajú postupne, stav sa číta až potom.
+        std::thread::sleep(Duration::from_millis(700));
+        Ok(())
+    }
+}
+
+/// Šetrič energie. Zapínajú ho tak aj Nastavenia Windows, verejné rozhranie naň nie je.
+mod saver {
+    use super::*;
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+
+    #[link(name = "ntdll", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn NtQueryWnfStateData(name: *const u64, kind: usize, scope: usize, stamp: *mut u32, data: *mut u32, size: *mut u32) -> i32;
+        fn NtUpdateWnfStateData(name: *const u64, data: *const u32, size: u32, kind: usize, scope: usize, stamp: u32, check: u32) -> i32;
+    }
+
+    /// 1 zapnuté, 2 vypnuté.
+    const CHOICE: u64 = 0x41c6013da3bc3075;
+
+    pub fn get() -> Option<bool> {
+        let (mut stamp, mut v, mut size) = (0, 0, 4);
+        let r = unsafe { NtQueryWnfStateData(&CHOICE, 0, 0, &mut stamp, &mut v, &mut size) };
+        let mut s = SYSTEM_POWER_STATUS::default();
+        // Pri slabej batérii sa zapne aj sám.
+        let auto = unsafe { GetSystemPowerStatus(&mut s) }.is_ok() && s.SystemStatusFlag == 1;
+        (r == 0 && size == 4).then_some(v == 1 || auto)
+    }
+
+    pub fn set(on: bool) -> Result<()> {
+        let v = if on { 1 } else { 2 };
+        NTSTATUS(unsafe { NtUpdateWnfStateData(&CHOICE, &v, 4, 0, 0, 0, 0) }).ok()
+    }
 }
 
 mod power {
@@ -298,14 +386,17 @@ mod night {
 
     const STORE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current";
     const NAME: &str = "windows.data.bluelightreduction.bluelightreductionstate";
+    const SETTINGS: &str = "windows.data.bluelightreduction.settings";
+    /// Teplota farieb na koncoch posuvníka v Nastaveniach Windows.
+    const KELVIN: (f32, f32) = (6500.0, 1200.0);
 
     /// Spoločný záznam a pri novšom Windows aj záznamy pre jednotlivé zariadenia. Ktorý z nich Windows číta,
     /// závisí od zostavy, preto sa zapisuje do všetkých a platí naposledy zmenený.
-    fn keys() -> Vec<HSTRING> {
-        let mut found = vec![HSTRING::from(format!("{STORE}\\default${NAME}\\{NAME}"))];
+    fn keys(name: &str) -> Vec<HSTRING> {
+        let mut found = vec![HSTRING::from(format!("{STORE}\\default${name}\\{name}"))];
         super::subkeys(HKEY_CURRENT_USER, &HSTRING::from(STORE), |k| {
-            if k.ends_with(&format!("${NAME}perdevice")) {
-                found.push(HSTRING::from(format!("{STORE}\\{k}\\{NAME}perdevice")));
+            if k.ends_with(&format!("${name}perdevice")) {
+                found.push(HSTRING::from(format!("{STORE}\\{k}\\{name}perdevice")));
             }
         });
         found
@@ -368,23 +459,65 @@ mod night {
             out.drain(23..25);
             out[18] -= 2;
         }
-        // Windows prijme iba zápis s novšou značkou.
-        let t = now.max(time(b) + 1);
-        for (i, x) in out[TIME].iter_mut().enumerate() {
-            *x = (t >> (7 * i)) as u8 & 0x7f | if i < 4 { 0x80 } else { 0 };
-        }
+        stamp(&mut out, now);
         Some(out)
     }
 
+    /// Windows prijme iba zápis s novšou značkou.
+    fn stamp(b: &mut [u8], now: u64) {
+        let t = now.max(time(b) + 1);
+        for (i, x) in b[TIME].iter_mut().enumerate() {
+            *x = (t >> (7 * i)) as u8 & 0x7f | if i < 4 { 0x80 } else { 0 };
+        }
+    }
+
+    /// Kde je v nastaveniach teplota: dva bajty medzi značkami susedných položiek. Inak `None`.
+    fn heat(b: &[u8]) -> Option<usize> {
+        let known = b.starts_with(&HEAD) && b.get(15..18)? == MID && b.get(19..)?.starts_with(&BODY);
+        let mut at = b.windows(6).enumerate().filter(|(_, w)| {
+            w[..2] == [0xcf, 0x28] && w[2] & 0x80 != 0 && w[3] & 0x80 == 0 && w[4..] == [0xca, 0x32]
+        });
+        let first = at.next()?.0;
+        (known && b.len() == 19 + b[18] as usize + 3 && at.next().is_none()).then_some(first + 2)
+    }
+
+    pub(super) fn read_warm(b: &[u8]) -> Option<f32> {
+        let i = heat(b)?;
+        // Číslo so znamienkom v tvare zigzag, kladné je dvojnásobok.
+        let k = ((b[i] & 0x7f) as u32 | (b[i + 1] as u32) << 7) / 2;
+        Some(((KELVIN.0 - k as f32) / (KELVIN.0 - KELVIN.1)).clamp(0.0, 1.0))
+    }
+
+    pub(super) fn change_warm(b: &[u8], x: f32, now: u64) -> Option<Vec<u8>> {
+        let (i, mut out) = (heat(b)?, b.to_vec());
+        let k = 2 * (KELVIN.0 + (KELVIN.1 - KELVIN.0) * x.clamp(0.0, 1.0)).round() as u32;
+        (out[i], out[i + 1]) = (k as u8 & 0x7f | 0x80, (k >> 7) as u8);
+        stamp(&mut out, now);
+        Some(out)
+    }
+
+    pub fn warm() -> Option<f32> {
+        let all: Vec<_> = keys(SETTINGS).iter().filter_map(load).collect();
+        all.iter().filter_map(|b| read_warm(b).map(|x| (time(b), x))).max_by_key(|x| x.0).map(|x| x.1)
+    }
+
+    pub fn set_warm(x: f32) -> Result<()> {
+        save(SETTINGS, |b, now| change_warm(b, x, now))
+    }
+
     pub fn get() -> Option<bool> {
-        newest(&keys().iter().filter_map(load).collect::<Vec<_>>())
+        newest(&keys(NAME).iter().filter_map(load).collect::<Vec<_>>())
     }
 
     pub fn set(on: bool) -> Result<()> {
+        save(NAME, |b, now| change(b, on, now))
+    }
+
+    fn save(name: &str, change: impl Fn(&[u8], u64) -> Option<Vec<u8>>) -> Result<()> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let mut done = Err(E_NOTIMPL.into());
-        for key in keys() {
-            let Some(new) = load(&key).and_then(|b| change(&b, on, now)) else { continue };
+        for key in keys(name) {
+            let Some(new) = load(&key).and_then(|b| change(&b, now)) else { continue };
             let data = Some(new.as_ptr().cast());
             unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, w!("Data"), REG_BINARY.0, data, new.len() as u32).ok()? };
             done = Ok(());
@@ -447,9 +580,26 @@ mod tests {
     }
 
     #[test]
+    fn night_light_strength() {
+        let b = hex("43 42 01 00 0A 02 01 00 2A 06 F0 BC DB D9 06 2A 2B 0E 21 43 42 01 00 CA 14 0E 15 00 CA 1E 0E 07 00 CF 28 C4 35 CA 32 0E 13 2E 11 00 CA 3C 0E 06 2E 26 00 00 00 00 00");
+        assert!((night::read_warm(&b).unwrap() - 0.58).abs() < 0.001, "3426 K");
+        for x in [0.0, 0.25, 1.0] {
+            let n = night::change_warm(&b, x, 0).unwrap();
+            assert!((night::read_warm(&n).unwrap() - x).abs() < 0.001);
+            assert_eq!((n.len(), &n[15..35], &n[37..]), (b.len(), &b[15..35], &b[37..]), "mení sa iba značka a teplota");
+        }
+        for i in [0, 15, 18, 33, 37] {
+            let mut bad = b.clone();
+            bad[i] ^= 0x55;
+            assert_eq!(night::change_warm(&bad, 0.5, 0), None, "bajt {i}");
+        }
+    }
+
+    #[test]
     fn only_the_last_brightness_counts() {
         use Cmd::*;
         assert_eq!(squash(vec![Bright(0.1), Wifi(true), Bright(0.2), Bright(0.3)]), [Wifi(true), Bright(0.3)]);
+        assert_eq!(squash(vec![Warm(0.1), Bright(0.2), Warm(0.3)]), [Bright(0.2), Warm(0.3)]);
     }
 
     /// Mení skutočné nastavenia PC a vracia ich späť. Rádiám iba potvrdí súčasný stav.
@@ -493,6 +643,18 @@ mod tests {
             wait();
             println!("  číta {:?}, späť {:?}", night::get(), night::set(n));
             wait();
+        }
+        if let Some(x) = old.warm {
+            println!("sila {x} -> 0.9: {:?}", night::set_warm(0.9));
+            println!("  číta {:?}, späť {:?}", night::warm(), night::set_warm(x));
+        }
+        if let Some(on) = old.airplane {
+            println!("lietadlo rovnaký stav: {:?}", airplane::set(on));
+        }
+        if let Some(on) = old.saver {
+            println!("šetrič {on} -> {}: {:?}", !on, saver::set(!on));
+            wait();
+            println!("  číta {:?}, späť {:?}", saver::get(), saver::set(on));
         }
         let new = read(mon);
         println!("po:   {new:?}");

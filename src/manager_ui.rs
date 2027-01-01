@@ -6,7 +6,7 @@ use crate::find::{self, Seek};
 use crate::gfx::*;
 use crate::lang::{tf, tr};
 use crate::manager::view::Preview;
-use crate::manager::work::{self, Do};
+use crate::manager::work::{self, Do, USES};
 use crate::manager::{Act, COMMANDS, Edit, Goal, Manager, commands, same};
 use crate::theme::*;
 use crate::{archive, icons, picture, remote};
@@ -137,8 +137,25 @@ pub fn hot(ui: &mut Ui, r: Rect, a: Act) -> bool {
 pub fn button(p: &Painter, ui: &mut Ui, icon: &'static str, (x, y): (f32, f32), on: bool, a: Act) {
     let r = rect(x - 15.0, y - 15.0, 30.0, 30.0);
     let over = on && hot(ui, r, a);
-    p.fill(r, 9.0, fade(WHITE, if over { 0.13 } else { 0.0 }));
+    p.fill(r, ROUND_S, fade(WHITE, if over { 0.13 } else { 0.0 }));
     p.icon(icon, x, y, 17.0, 1.9, fade(WHITE, if on { 0.85 } else { 0.25 }));
+}
+
+/// Minimalizovať, maximalizovať a zavrieť v hornom pruhu.
+pub fn window_buttons(p: &Painter, ui: &mut Ui, w: f32, max: bool) {
+    let (x, y) = (w - 3.0 * 46.0, TOP / 2.0);
+    let square = if max { icons::SQUARES } else { icons::SQUARE };
+    for (i, (icon, a)) in
+        [(icons::MINUS, Act::Min), (square, Act::Max), (icons::CLOSE, Act::Close)].into_iter().enumerate()
+    {
+        let r = rect(x + 46.0 * i as f32, 0.0, 46.0, TOP);
+        let over = hot(ui, r, a);
+        let red = a == Act::Close;
+        p.fill(r, 0.0, if over && red { rgb(0xc42b1c) } else { fade(WHITE, if over { 0.13 } else { 0.0 }) });
+        // Biela, ktorú vlastný vzhľad neprefarbí, na červenej musí byť čitateľná.
+        let c = if over && red { rgb(0xfefefe) } else { fade(WHITE, 0.85) };
+        p.icon(icon, r.left + 23.0, y, 14.0, 1.9, c);
+    }
 }
 
 /// Tlačidlo v riadku akcií. Prázdny názov = iba ikona.
@@ -314,13 +331,13 @@ impl Manager {
         button(p, ui, icons::UP, (130.0, y), t.path.parent().is_some(), Act::Up);
         let r = search(w);
         let over = hot(ui, r, Act::Find);
-        p.fill(r, 9.0 * self.th.round, fade(WHITE, if over { 0.12 } else { 0.07 }));
+        p.fill(r, ROUND_S * self.th.round, fade(WHITE, if over { 0.12 } else { 0.07 }));
         p.icon(icons::SEARCH, r.left + 18.0, y, 15.0, 1.9, fade(WHITE, 0.7));
         if r.right - r.left > 100.0 {
             let t = Rect { left: r.left + 34.0, ..r };
             p.text(tr("Hľadať"), t, Font::Regular, TEXT, Align::Left, fade(WHITE, 0.55));
         }
-        self.window_buttons(p, ui, w);
+        window_buttons(p, ui, w, self.max);
     }
 
     /// Tlačidlo s ikonou, názvom a klávesom. Vráti pravý okraj.
@@ -328,7 +345,7 @@ impl Manager {
         let r = rect(x, TOP + 3.0, c.width(p), 32.0);
         let over = !(on && c.on_click_when_on) && hot(ui, r, c.act);
         let back = if on { fade(self.th.accent, 0.24) } else { fade(WHITE, if over { 0.11 } else { 0.0 }) };
-        p.fill(r, 9.0 * self.th.round, back);
+        p.fill(r, ROUND_S * self.th.round, back);
         self.aimed(p, r, c.act);
         p.icon(c.icon, x + 17.0, TOP + 19.0, 16.0, 1.8, fade(WHITE, 0.85));
         let mut left = x + 31.0;
@@ -398,22 +415,6 @@ impl Manager {
         }
     }
 
-    pub fn window_buttons(&self, p: &Painter, ui: &mut Ui, w: f32) {
-        let (x, y) = (w - 3.0 * 46.0, TOP / 2.0);
-        let square = if self.max { icons::SQUARES } else { icons::SQUARE };
-        for (i, (icon, a)) in
-            [(icons::MINUS, Act::Min), (square, Act::Max), (icons::CLOSE, Act::Close)].into_iter().enumerate()
-        {
-            let r = rect(x + 46.0 * i as f32, 0.0, 46.0, TOP);
-            let over = hot(ui, r, a);
-            let red = a == Act::Close;
-            p.fill(r, 0.0, if over && red { rgb(0xc42b1c) } else { fade(WHITE, if over { 0.13 } else { 0.0 }) });
-            // Biela, ktorú vlastný vzhľad neprefarbí, na červenej musí byť čitateľná.
-            let c = if over && red { rgb(0xfefefe) } else { fade(WHITE, 0.85) };
-            p.icon(icon, r.left + 23.0, y, 14.0, 1.9, c);
-        }
-    }
-
     /// Názov a ikona priečinka v obľúbených.
     fn star_name(&self, p: &Path) -> (String, &'static str) {
         match self.known.iter().find(|k| same(&k.0, p)) {
@@ -435,7 +436,7 @@ impl Manager {
             let r = rect(r.left, y, w - 4.0, h);
             let over = hot(ui, r, a);
             let c = if on { fade(self.th.accent, 0.22) } else { fade(WHITE, if over { 0.08 } else { 0.0 }) };
-            p.fill(r, 8.0 * self.th.round, c);
+            p.fill(r, ROUND_S * self.th.round, c);
             self.aimed(p, r, a);
             p.icon(icon, r.left + 20.0, y + 15.0, 17.0, 1.7, if on { self.th.accent } else { fade(WHITE, 0.7) });
             let t = rect(r.left + 38.0, y, w - 42.0 - if over { 26.0 } else { 6.0 }, 30.0);
@@ -491,7 +492,7 @@ impl Manager {
 
     fn pane(&self, p: &Painter, ui: &mut Ui, i: usize, at: &Place, strip: &Strip) {
         let on = i == self.active;
-        let radius = 13.0 * self.th.round;
+        let radius = ROUND_M * self.th.round;
         p.fill(at.all, radius, fade(WHITE, if on { 0.05 } else { 0.03 }));
         let edge = if on && self.dual { fade(self.th.accent, 0.6) } else { fade(WHITE, 0.08) };
         p.stroke(at.all, radius, 1.0, edge);
@@ -510,7 +511,7 @@ impl Manager {
             let c = rect(r.left + w * t as f32, r.top, w - 3.0, 30.0);
             let (front, over) = (t == pane.cur, hot(ui, c, Act::Tab(i, t)));
             let a = if front { 0.13 } else { 0.06 * f32::from(u8::from(over)) };
-            p.fill(c, 9.0 * self.th.round, fade(WHITE, a));
+            p.fill(c, ROUND_S * self.th.round, fade(WHITE, a));
             self.aimed(p, c, Act::Tab(i, t));
             let cross = n > 1 && (front || over) && w > 60.0;
             let text = rect(c.left + 12.0, c.top, w - if cross { 40.0 } else { 24.0 }, 30.0);
@@ -531,7 +532,7 @@ impl Manager {
         let here = &self.panes[i].tab().path;
         let over = hot(ui, r, Act::Path(i));
         let edit = self.edit.as_ref().filter(|e| e.pane == i && e.goal == Goal::Path);
-        let round = 9.0 * self.th.round;
+        let round = ROUND_S * self.th.round;
         p.fill(r, round, fade(WHITE, if over || edit.is_some() { 0.1 } else { 0.07 }));
         let y = r.top + 16.0;
         if let Some(e) = edit {
@@ -545,7 +546,7 @@ impl Manager {
         ] {
             let c = rect(x - 13.0, y - 13.0, 26.0, 26.0);
             let over = hot(ui, c, a);
-            p.fill(c, 8.0, fade(WHITE, if over { 0.14 } else { 0.0 }));
+            p.fill(c, ROUND_S, fade(WHITE, if over { 0.14 } else { 0.0 }));
             let color = if full { self.th.accent } else { fade(WHITE, if over { 0.95 } else { 0.6 }) };
             p.icon(icon, x, y, 16.0, if full { 0.0 } else { 1.8 }, color);
         }
@@ -570,7 +571,7 @@ impl Manager {
             let last = n + 1 == all.len();
             let c = rect(x, r.top + 3.0, sizes[n].min(r.right - 66.0 - x).max(20.0), 26.0);
             let over = hot(ui, c, Act::Crumb(i, n));
-            p.fill(c, 7.0, fade(WHITE, if over { 0.12 } else { 0.0 }));
+            p.fill(c, ROUND_S, fade(WHITE, if over { 0.12 } else { 0.0 }));
             self.aimed(p, c, Act::Crumb(i, n));
             let t = Rect { left: c.left + 6.0, right: c.right - 4.0, ..c };
             p.text(text, t, Font::Regular, TEXT, Align::Left, fade(WHITE, if last || over { 1.0 } else { 0.65 }));
@@ -736,6 +737,9 @@ impl Manager {
             State::Ready if !t.order.is_empty() => "",
             _ if t.hunting() => tr("Hľadám…"),
             State::Unread | State::Reading => tr("Načítavam…"),
+            State::Ready if self.pick.as_ref().is_some_and(|p| !p.mask().is_empty()) && !t.rows.is_empty() => {
+                tr("Súbor tohto typu tu nie je")
+            }
             State::Ready if !t.rows.is_empty() && !t.filter.is_empty() => tr("Filtru nič nevyhovuje"),
             State::Ready if t.find.is_some() => {
                 t.find.as_ref().and_then(|f| f.verdict()).unwrap_or(tr("Nič sa nenašlo"))
@@ -771,7 +775,7 @@ impl Manager {
                 if !self.grid && n > 0 && t.entry(n).map(|e| e.tag) != t.entry(n - 1).map(|e| e.tag) {
                     p.fill(rect(r.left, py - 0.5 * k, r.right - r.left, k), 0.0, fade(WHITE, 0.1));
                 }
-                let round = 7.0 * k * self.th.round;
+                let round = ROUND_S * k * self.th.round;
                 if t.is_marked(n) {
                     p.fill(r, round, fade(self.th.accent, 0.3));
                 }
@@ -803,13 +807,13 @@ impl Manager {
                 && pane == i
             {
                 let r = to.map_or(Rect { top: at.list.top + 1.0, ..at.list }, row_rect);
-                p.stroke(r, 7.0 * self.th.round, 2.0, self.th.accent);
+                p.stroke(r, ROUND_S * self.th.round, 2.0, self.th.accent);
             }
             if let Some(Edit { pane, goal: Goal::Name(name), line, .. }) = &self.edit
                 && *pane == i
                 && let Some(n) = (0..t.order.len()).find(|&n| t.entry(n).is_some_and(|e| e.name == *name))
             {
-                let (r, round) = (row_rect(n), 7.0 * self.th.round);
+                let (r, round) = (row_rect(n), ROUND_S * self.th.round);
                 // V mriežke sa píše na mieste názvu pod obrázkom.
                 let r = if self.grid { Rect { top: r.bottom - 30.0, ..r } } else { Rect { left: r.left + 26.0, ..r } };
                 p.fill(r, round, Color { a: 1.0, ..self.th.bg });
@@ -841,7 +845,7 @@ impl Manager {
             let f = Rect { left: r.left - 6.0, right: r.left + ((r.right - r.left) * 0.45).min(230.0), ..r };
             let f = Rect { top: f.top + 1.0, bottom: f.bottom - 3.0, ..f };
             hot(ui, f, Act::Filter(i));
-            let (round, y) = (7.0 * self.th.round, (f.top + f.bottom) / 2.0);
+            let (round, y) = (ROUND_S * self.th.round, (f.top + f.bottom) / 2.0);
             p.fill(f, round, fade(self.th.accent, 0.2));
             p.icon(icons::SEARCH, f.left + 13.0, y, 13.0, 2.0, fade(WHITE, 0.8));
             // Písaný text počíta s výškou poľa 32.
@@ -868,17 +872,29 @@ impl Manager {
             _ if bin::is(&t.path) && !t.order.is_empty() => {
                 vec![(tr("Vysypať Kôš"), Do::Empty), (tr("Vrátiť z Koša"), Do::Restore)]
             }
-            tool => tool.into_iter().collect(),
+            tool => {
+                let uses = USES.iter().enumerate().rev().map(|(n, name)| (tr(name), Do::Use(n)));
+                tool.into_iter().chain(uses.filter(|_| t.uses().is_some())).collect()
+            }
         };
         for (name, a) in tools {
             let n = p.width(name, Font::Semibold, 12.0) + 20.0;
             let b = Rect { left: r.right - n, top: r.top + 2.0, bottom: r.bottom - 4.0, ..r };
+            let view = matches!(a, Do::Use(_));
+            // V úzkom paneli má prednosť, koľko to zaberá.
+            if view && b.left < r.left + 120.0 {
+                break;
+            }
             // Tlačidlo sa týka karty, na ktorej je, nie druhého panela.
             let over =
                 if i == self.active { hot(ui, b, Act::Work(a)) } else { hot(ui, b, Act::Tab(i, self.panes[i].cur)) };
-            p.fill(b, 7.0 * self.th.round, fade(self.th.accent, if over { 0.4 } else { 0.24 }));
+            p.fill(b, ROUND_S * self.th.round, if view && t.uses().map(Do::Use) != Some(a) {
+                fade(WHITE, if over { 0.16 } else { 0.07 })
+            } else {
+                fade(self.th.accent, if over { 0.4 } else { 0.24 })
+            });
             p.text(name, b, Font::Semibold, 12.0, Align::Center, WHITE);
-            r.right = b.left - 10.0;
+            r.right = b.left - if view { 4.0 } else { 10.0 };
         }
         let text = match c.marked {
             _ if t.state != State::Ready => String::new(),
@@ -888,6 +904,9 @@ impl Manager {
                 let mut s = match (&*f.seek, f.on) {
                     (Seek::Space, true) => tf("Počítam, zatiaľ: {}", &[&bytes(&mut t.rows.iter())]),
                     (Seek::Space, false) => tf("Spolu: {}", &[&bytes(&mut t.rows.iter())]),
+                    (Seek::Big(_), false) => {
+                        tf("Súbory: {} · Zaberajú: {}", &[&n, &bytes(&mut t.rows.iter())])
+                    }
                     (Seek::Twins(_), true) => {
                         let part = f
                             .hunt
@@ -935,7 +954,7 @@ impl Manager {
     /// Orámuje miesto, kam by sa pustili ťahané súbory.
     fn aimed(&self, p: &Painter, r: Rect, a: Act) {
         if self.work.aim.is_some_and(|x| x.0 == a) {
-            p.stroke(r, 7.0 * self.th.round, 2.0, self.th.accent);
+            p.stroke(r, ROUND_S * self.th.round, 2.0, self.th.accent);
         }
     }
 
@@ -950,9 +969,9 @@ impl Manager {
         let card = Rect { left: from - 8.0, top: h - BAR - 10.0, right: w - GAP, bottom: h - 6.0 };
         // Klik na kartu nesmie prejsť na súbor pod ňou.
         hot(ui, card, Act::Work(Do::Shade));
-        p.fill(card, 11.0 * self.th.round, Color { a: 1.0, ..self.th.bg });
-        p.fill(card, 11.0 * self.th.round, fade(WHITE, 0.08));
-        p.stroke(card, 11.0 * self.th.round, 1.0, fade(WHITE, 0.16));
+        p.fill(card, ROUND_M * self.th.round, Color { a: 1.0, ..self.th.bg });
+        p.fill(card, ROUND_M * self.th.round, fade(WHITE, 0.08));
+        p.stroke(card, ROUND_M * self.th.round, 1.0, fade(WHITE, 0.16));
         let y = (card.top + card.bottom) / 2.0;
         let r = Rect { left: from, top: y - 16.0, right: w - GAP - 8.0, bottom: y + 16.0 };
         if let Some(now) = &v.now {
@@ -960,7 +979,7 @@ impl Manager {
             let icon = if v.paused { icons::PLAY } else { icons::PAUSE };
             let c = rect(r.right - 60.0, y - 15.0, 30.0, 30.0);
             let over = hot(ui, c, Act::Work(Do::Pause));
-            p.fill(c, 9.0, fade(WHITE, if over { 0.13 } else { 0.0 }));
+            p.fill(c, ROUND_S, fade(WHITE, if over { 0.13 } else { 0.0 }));
             p.icon(icon, r.right - 45.0, y, 15.0, 0.0, fade(WHITE, 0.85));
             let t = Rect { right: r.right - 70.0, bottom: y + 7.0, ..r };
             let text = work::numbers(v);
@@ -980,7 +999,7 @@ impl Manager {
                 let n = p.width(name, Font::Semibold, 12.5) + 24.0;
                 let c = Rect { left: r.right - n, top: r.top + 1.0, bottom: r.bottom - 1.0, ..r };
                 let over = hot(ui, c, Act::Work(Do::Undo));
-                p.fill(c, 8.0 * self.th.round, fade(self.th.accent, if over { 0.4 } else { 0.24 }));
+                p.fill(c, ROUND_S * self.th.round, fade(self.th.accent, if over { 0.4 } else { 0.24 }));
                 p.text(name, c, Font::Semibold, 12.5, Align::Center, WHITE);
                 t.right = c.left - 12.0;
             }
@@ -1025,7 +1044,7 @@ impl Manager {
         let shown = if matches!(d.rows.len(), 0) { 0 } else { fit };
         let tall = base + shown as f32 * NAME;
         let r = rect(((w - wide) / 2.0).round(), ((h - tall) / 2.0).round().max(4.0), wide, tall);
-        let round = 14.0 * self.th.round;
+        let round = ROUND_L * self.th.round;
         p.fill(r, round, Color { a: 1.0, ..self.th.bg });
         p.fill(r, round, fade(WHITE, 0.08));
         p.stroke(r, round, 1.0, fade(WHITE, 0.2));
@@ -1044,12 +1063,12 @@ impl Manager {
             let f = rect(left, y + all - 38.0, inner, 32.0);
             // S jediným poľom sa píše doň, aj keď je vybraté tlačidlo.
             let (on, over) = (i == d.at, hot(ui, f, Act::Work(Do::Field(i))));
-            p.fill(f, 9.0 * self.th.round, fade(WHITE, if over && !on { 0.12 } else { 0.08 }));
+            p.fill(f, ROUND_S * self.th.round, fade(WHITE, if over && !on { 0.12 } else { 0.08 }));
             let r = Rect { left: f.left + 10.0, right: f.right - 10.0, ..f };
             let dots = d.secret.then(|| Line { text: vec!['•'; l.text.len()], ..*l });
             let l = dots.as_ref().unwrap_or(l);
             if on {
-                p.stroke(f, 9.0 * self.th.round, 1.5, self.th.accent);
+                p.stroke(f, ROUND_S * self.th.round, 1.5, self.th.accent);
                 self.line(p, l, r);
             } else {
                 p.text(&l.string(), r, Font::Regular, TEXT, Align::Left, fade(WHITE, 0.9));
@@ -1096,7 +1115,7 @@ impl Manager {
         for (i, ((name, red), (x, row))) in d.buttons.iter().zip(at).enumerate() {
             let c = rect(left + x, y + 40.0 * row, sizes[i], 32.0);
             let over = hot(ui, c, Act::Work(Do::Button(i)));
-            let (on, round) = (i == d.sel() && !(i == 0 && d.bad), 9.0 * self.th.round);
+            let (on, round) = (i == d.sel() && !(i == 0 && d.bad), ROUND_S * self.th.round);
             let color = if *red { rgb(0xe5484d) } else { self.th.accent };
             p.fill(c, round, if on { fade(color, 0.45) } else { fade(WHITE, if over { 0.16 } else { 0.08 }) });
             if on {
@@ -1127,14 +1146,14 @@ impl Manager {
         let shown = all.len().clamp(1, ((h - TOP - 80.0) / 30.0).clamp(1.0, 12.0) as usize);
         let wide = (w - 32.0).min(560.0);
         let r = rect(((w - wide) / 2.0).round(), TOP + 8.0, wide, 60.0 + 30.0 * shown as f32);
-        let round = 14.0 * self.th.round;
+        let round = ROUND_L * self.th.round;
         hot(ui, r, Act::Palette);
         p.fill(r, round, Color { a: 1.0, ..self.th.bg });
         p.fill(r, round, fade(WHITE, 0.08));
         p.stroke(r, round, 1.0, fade(WHITE, 0.2));
         let f = rect(r.left + 10.0, r.top + 10.0, wide - 20.0, 34.0);
-        p.fill(f, 9.0 * self.th.round, fade(WHITE, 0.08));
-        p.stroke(f, 9.0 * self.th.round, 1.5, self.th.accent);
+        p.fill(f, ROUND_S * self.th.round, fade(WHITE, 0.08));
+        p.stroke(f, ROUND_S * self.th.round, 1.5, self.th.accent);
         p.icon(icons::SEARCH, f.left + 17.0, f.top + 17.0, 15.0, 2.0, fade(WHITE, 0.7));
         let t = Rect { left: f.left + 34.0, right: f.right - 10.0, ..f };
         if m.line.text.is_empty() {
@@ -1151,7 +1170,7 @@ impl Manager {
             let c = rect(f.left, f.bottom + 6.0 + 30.0 * (n - from) as f32, wide - 20.0, 30.0);
             let over = hot(ui, c, Act::Command(n));
             if over || n == m.sel {
-                p.fill(c, 7.0, if n == m.sel { fade(self.th.accent, 0.3) } else { fade(WHITE, 0.09) });
+                p.fill(c, ROUND_S, if n == m.sel { fade(self.th.accent, 0.3) } else { fade(WHITE, 0.09) });
             }
             let (name, key) = COMMANDS[i];
             let t = Rect { left: c.left + 12.0, right: c.right - 12.0, ..c };
@@ -1217,7 +1236,7 @@ impl Manager {
     ) {
         let h = 30.0 * rows.len() as f32 + 12.0;
         let r = rect(at.left, at.bottom + 4.0, at.right - at.left, h);
-        let round = 11.0 * self.th.round;
+        let round = ROUND_M * self.th.round;
         // Pod ponukou nesmie presvitať zoznam ani pri priehľadnej téme.
         p.fill(r, round, self.th.bg);
         p.fill(r, round, fade(WHITE, 0.1));
@@ -1227,7 +1246,7 @@ impl Manager {
             let over = hot(ui, c, act(n));
             let chosen = sel == Some(n);
             if over || chosen {
-                p.fill(c, 7.0, if chosen { fade(self.th.accent, 0.3) } else { fade(WHITE, 0.09) });
+                p.fill(c, ROUND_S, if chosen { fade(self.th.accent, 0.3) } else { fade(WHITE, 0.09) });
             }
             p.icon(icon, c.left + 18.0, c.top + 15.0, 16.0, 1.7, fade(WHITE, 0.7));
             let t = Rect { left: c.left + 36.0, right: c.right - 8.0, ..c };
@@ -1279,8 +1298,13 @@ impl Icons {
         self.seen.borrow_mut().clear();
     }
 
-    fn begin(&self) {
+    pub fn begin(&self) {
         self.missing.borrow_mut().clear();
+    }
+
+    /// Vlastná ikona programu.
+    pub fn program(&self, exe: &Path) -> Option<ID2D1Bitmap1> {
+        self.known(exe.to_string_lossy().into_owned(), || exe.into())
     }
 
     fn get(&self, ext: &str, dir: &Path, e: &Entry) -> Option<ID2D1Bitmap1> {
@@ -1288,12 +1312,17 @@ impl Icons {
         let own = OWN.contains(&ext) && archive::split(dir).is_none() && !remote::is(dir);
         let path = || dir.join(&e.name);
         let key = if own { path().to_string_lossy().into_owned() } else { format!(".{ext}") };
+        self.known(key, || if own { path() } else { format!("x.{ext}").into() })
+    }
+
+    /// Prečítaná ikona, inak sa zapíše medzi chýbajúce.
+    fn known(&self, key: String, path: impl Fn() -> PathBuf) -> Option<ID2D1Bitmap1> {
         if let Some(b) = self.seen.borrow().get(&key) {
             return b.clone();
         }
         let mut m = self.missing.borrow_mut();
         if !m.iter().any(|x| x.0 == key) {
-            m.push((key, if own { path() } else { format!("x.{ext}").into() }));
+            m.push((key, path()));
         }
         None
     }
@@ -1317,7 +1346,7 @@ impl Icons {
         None
     }
 
-    fn end(&self) {
+    pub fn end(&self) {
         let m = std::mem::take(&mut *self.missing.borrow_mut());
         if m.is_empty() {
             return;

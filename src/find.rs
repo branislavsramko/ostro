@@ -1,5 +1,5 @@
 //! Hľadanie bez okna: maska názvov, ktorú má aj rýchly filter, a prehľadávanie priečinkov na vláknach.
-//! Rovnako sa hľadajú duplicity, miesto na disku a rozdiely medzi priečinkami.
+//! Rovnako sa hľadajú duplicity, miesto na disku, najväčšie a staré súbory a rozdiely medzi priečinkami.
 use crate::browse::{Entry, Sort, label};
 use crate::jobs::long;
 use crate::lang::{tf, tr};
@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read};
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex};
@@ -19,6 +20,15 @@ use windows::Win32::Storage::FileSystem::*;
 
 /// Viac výsledkov nikto neprejde a zoznam by zbytočne držal pamäť.
 pub const MAX: usize = 100_000;
+/// Koľko najväčších súborov sa ukáže.
+pub const TOP: usize = 500;
+
+/// Pred rokom, v čase súborov Windows.
+pub fn year_ago() -> u64 {
+    let now = unsafe { windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime() };
+    let now = (now.dwHighDateTime as u64) << 32 | now.dwLowDateTime as u64;
+    now.saturating_sub(365 * 86_400 * 10_000_000)
+}
 
 /// Čo má byť v názve: `;` oddeľuje možnosti, medzera slová, ktoré tam musia byť všetky. S `*` a `?` musí sedieť celý názov.
 pub struct Mask(Vec<Vec<Regex>>);
@@ -143,6 +153,8 @@ pub enum Seek {
     Twins(Test),
     /// Koľko miesta zaberajú položky priečinka aj so všetkým, čo je v nich.
     Space,
+    /// Najväčšie súbory. S časom iba tie, ktoré odvtedy nikto nezmenil.
+    Big(Option<u64>),
     /// Čím sa priečinok líši od druhého. `content` = pri rovnakej veľkosti rozhodne obsah, nie čas.
     Versus {
         other: PathBuf,
@@ -173,6 +185,15 @@ fn state(a: &Entry, b: &Entry) -> u32 {
 /// Súbor je iba v cloude, čítanie by ho stiahlo a na disku nezaberá nič.
 fn cloud(e: &Entry) -> bool {
     e.attr & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.0 | FILE_ATTRIBUTE_OFFLINE.0) != 0
+}
+
+/// Priečinky Windows a appiek. Mazaním v nich by sa dal pokaziť počítač, preto sa z nich veľké súbory neponúkajú.
+fn system() -> Vec<PathBuf> {
+    let var = |n: &str| std::env::var_os(n).map(PathBuf::from);
+    let mut all: Vec<_> =
+        ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"].into_iter().filter_map(var).collect();
+    all.extend(var("LOCALAPPDATA").and_then(|p| p.parent().map(Into::into)));
+    all.iter().map(|p| low(&long(p)).into()).collect()
 }
 
 /// Obsah priečinka podľa názvu malými písmenami a či je to odkaz. Chyba pri jedinej položke platí pre celý,
@@ -227,6 +248,8 @@ pub struct Hunt {
     pub any: AtomicBool,
     /// Súbory, medzi ktorými môžu byť duplicity.
     pool: Mutex<Vec<Entry>>,
+    /// Kam sa pri najväčších súboroch nechodí.
+    avoid: Vec<PathBuf>,
     /// Koľko bajtov z koľkých sa už porovnalo.
     pub done: AtomicU64,
     pub all: AtomicU64,
@@ -236,13 +259,17 @@ impl Hunt {
     fn new(dir: &Path, seek: Arc<Seek>, hidden: bool) -> Self {
         let tasks = Mutex::new((vec![Task::Dir(PathBuf::new(), 0)], 0));
         let (more, rows, missed, stop, full, any, pool, done, all) = Default::default();
-        Self { dir: long(dir), seek, hidden, tasks, more, rows, missed, stop, full, any, pool, done, all }
+        let avoid = if matches!(*seek, Seek::Big(_)) { system() } else { Vec::new() };
+        Self { dir: long(dir), seek, hidden, tasks, more, rows, missed, stop, full, any, pool, avoid, done, all }
     }
 
     /// Celé hľadanie na `n` vláknach.
     pub fn run(&self, n: usize) {
         let each = |f: &(dyn Fn() + Sync)| std::thread::scope(|s| (0..n).for_each(|_| _ = s.spawn(f)));
         each(&|| self.work());
+        if let Seek::Big(_) = *self.seek {
+            largest(&mut self.rows.lock().unwrap());
+        }
         if let Seek::Twins(_) = *self.seek {
             let groups = self.same_size();
             let (next, tag) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -349,6 +376,22 @@ impl Hunt {
                 Seek::Files(t) | Seek::Twins(t) => Some(t),
                 _ => None,
             };
+            if let Seek::Big(before) = *self.seek {
+                // Súbory Windows, napríklad stránkovací, a Kôš na každom disku.
+                let own = FILE_ATTRIBUTE_SYSTEM.0 | FILE_ATTRIBUTE_HIDDEN.0;
+                // Stiahnutý alebo rozbalený súbor má starý dátum zmeny, no v počítači je nový.
+                let old = |t: u64| row.time < t && m.creation_time() < t;
+                if row.attr & own == own {
+                } else if m.is_dir() {
+                    let full = PathBuf::from(low(&self.dir.join(&path)));
+                    if !self.avoid.contains(&full) {
+                        tasks.push(Task::Dir(path, 0));
+                    }
+                } else if m.is_file() && row.size > 0 && !cloud(&row) && before.is_none_or(old) {
+                    hits.push(row);
+                }
+                continue;
+            }
             // Odkaz na priečinok sem nepatrí, dal by sa ním obísť celý disk aj dookola.
             if m.is_dir() {
                 tasks.push(Task::Dir(path, if d.as_os_str().is_empty() { hits.len() } else { top }));
@@ -502,7 +545,11 @@ impl Hunt {
         self.any.fetch_or(!new.is_empty(), SeqCst);
         let mut rows = self.rows.lock().unwrap();
         rows.extend(new);
-        if rows.len() > MAX {
+        if let Seek::Big(_) = *self.seek {
+            if rows.len() > 4 * TOP {
+                largest(&mut rows);
+            }
+        } else if rows.len() > MAX {
             rows.truncate(MAX);
             drop(rows);
             self.full.store(true, SeqCst);
@@ -511,12 +558,19 @@ impl Hunt {
     }
 }
 
+fn largest(rows: &mut Vec<Entry>) {
+    rows.sort_by_key(|e| std::cmp::Reverse(e.size));
+    rows.truncate(TOP);
+}
+
 /// Ako sa majú zoradiť výsledky, ktoré ešte len pribúdajú.
 #[derive(Clone, PartialEq, Debug)]
 pub struct View {
     pub sort: Sort,
     pub hidden: bool,
     pub filter: String,
+    /// Typ súborov pre dialóg Windows.
+    pub mask: String,
 }
 
 /// Hľadanie, ktorého výsledky ukazuje karta. So zavretou kartou skončí.
@@ -547,6 +601,8 @@ impl Find {
             Seek::Files(_) => self.query.label(),
             Seek::Twins(_) => tf("Duplicity: {}", &[&label(dir)]),
             Seek::Space => tf("Miesto: {}", &[&label(dir)]),
+            Seek::Big(None) => tf("Najväčšie: {}", &[&label(dir)]),
+            Seek::Big(_) => tf("Staré: {}", &[&label(dir)]),
             Seek::Versus { .. } => tf("Porovnanie: {}", &[&label(dir)]),
         }
     }
@@ -602,7 +658,12 @@ pub fn recheck(seek: &Seek, dir: &Path, rows: &[Entry]) -> Vec<Entry> {
             // Zmenený súbor už nemusí byť kópia, veľkosť priečinka je známa iba z hľadania.
             let same = (new.size, new.time) == (e.size, e.time);
             let size = if m.is_dir() || e.tag == SPACE && cloud(&new) { e.size } else { new.size };
-            (!twins || same).then_some(Entry { size, ..new })
+            let fits = match *seek {
+                Seek::Twins(_) => same,
+                Seek::Big(before) => !cloud(&new) && before.is_none_or(|t| new.time < t),
+                _ => true,
+            };
+            fits.then_some(Entry { size, ..new })
         }
         Err(x) if twins || x.kind() == io::ErrorKind::NotFound => None,
         // Čo sa nedá overiť, zo zoznamu nezmizne.
@@ -756,7 +817,7 @@ mod tests {
     fn stopped_search_ends() {
         let d = folder("stop");
         let mut f = Find::new(Query { name: "*".into(), ..Default::default() }).unwrap();
-        let view = View { sort: crate::browse::SORT, hidden: false, filter: String::new() };
+        let view = View { sort: crate::browse::SORT, hidden: false, filter: String::new(), mask: String::new() };
         let h = f.start(&d, view);
         // Vlákno čaká na prácu, ktorú by mu dalo iné.
         h.tasks.lock().unwrap().0.clear();
@@ -846,6 +907,46 @@ mod tests {
     }
 
     #[test]
+    fn biggest_files_come_from_all_folders() {
+        let d = folder("najväčšie");
+        (0..TOP * 5).for_each(|i| put(&d, &format!("malé\\{}\\{i}", i % 7), b"12"));
+        for (n, size) in [("a\\b\\veľký", 900), ("stredný", 50), ("starý", 70), ("prázdny", 0), ("cloud", 999), ("windows", 998)] {
+            put(&d, n, &vec![0; size]);
+        }
+        let set = |n: &str, a: FILE_FLAGS_AND_ATTRIBUTES| unsafe {
+            SetFileAttributesW(&windows::core::HSTRING::from(d.join(n).as_os_str()), a).unwrap()
+        };
+        set("cloud", FILE_ATTRIBUTE_OFFLINE);
+        set("windows", FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_HIDDEN);
+        let (mut v, _) = seek(&d, Seek::Big(None));
+        assert_eq!(v.len(), TOP);
+        v.sort_by_key(|r| std::cmp::Reverse(r.2));
+        let top: Vec<_> = v[..4].iter().map(|r| (r.0.as_str(), r.2)).collect();
+        assert_eq!(top, [("a\\b\\veľký", 900), ("starý", 70), ("stredný", 50), (v[3].0.as_str(), 2)]);
+        // Starý dátum zmeny nestačí, súbor vznikol práve teraz.
+        aged(&d, "starý", 0);
+        assert!(seek(&d, Seek::Big(Some(year_ago()))).0.is_empty());
+        let now = year_ago() + 366 * 86_400 * 10_000_000;
+        assert_eq!(seek(&d, Seek::Big(Some(now))).0.len(), TOP);
+        set("windows", FILE_ATTRIBUTE_NORMAL);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn folders_of_windows_are_left_out() {
+        let d = folder("systém");
+        put(&d, "Windows\\a", b"1");
+        put(&d, "Moje\\b", b"1");
+        let mut h = Hunt::new(&d, Arc::new(Seek::Big(None)), true);
+        assert!(h.avoid.len() >= 4, "{:?}", h.avoid);
+        h.avoid = vec![low(&long(&d.join("windows"))).into()];
+        h.run(2);
+        let names: Vec<_> = h.rows.lock().unwrap().iter().map(|e| e.name.clone()).collect();
+        assert_eq!(names, ["Moje\\b"]);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
     fn folders_are_compared_both_ways() {
         let d = folder("porovnanie");
         let (l, r) = (d.join("l"), d.join("r"));
@@ -891,7 +992,7 @@ mod tests {
         // Čo sa po porovnaní vyriešilo, ešte neznamená zhodu.
         let verdict = |other: &Path| {
             let mut f = Find::with(Seek::Versus { other: other.into(), content: false });
-            f.start(&l, View { sort: crate::browse::SORT, hidden: true, filter: String::new() }).run(2);
+            f.start(&l, View { sort: crate::browse::SORT, hidden: true, filter: String::new(), mask: String::new() }).run(2);
             f.verdict()
         };
         let all = [&l, &r, &d.join("nie je")].map(|p| verdict(p));

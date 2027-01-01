@@ -488,6 +488,10 @@ pub fn copy_text(hwnd: HWND, s: &str) -> Result<()> {
     write(hwnd, &Data::Text(s.into()))
 }
 
+pub fn copy_image(hwnd: HWND, png: &[u8], dib: &[u8]) -> Result<()> {
+    store(hwnd, &[(format(w!("PNG")), png.into()), (CF_DIB, dib.into())])
+}
+
 /// Podľa tohto Prieskumník aj ostatní vedia, či sa súbory po vložení majú presunúť.
 fn effect() -> u32 {
     format(w!("Preferred DropEffect"))

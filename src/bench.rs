@@ -305,7 +305,7 @@ fn flat() -> PathBuf {
 fn search(dir: &Path, name: &str, text: &str) -> (f64, usize) {
     let mut f = Find::new(Query { name: name.into(), text: text.into(), ..Default::default() }).unwrap();
     let t = Instant::now();
-    let h = f.start(dir, View { sort: crate::browse::SORT, hidden: true, filter: String::new() });
+    let h = f.start(dir, View { sort: crate::browse::SORT, hidden: true, filter: String::new(), mask: String::new() });
     h.run(std::thread::available_parallelism().map_or(4, |n| n.get()).min(8));
     let s = t.elapsed().as_secs_f64();
     (s, h.rows.lock().unwrap().len())
@@ -351,7 +351,7 @@ fn bench_open() {
         let t = Instant::now();
         let rows = crate::browse::read(&d).unwrap();
         let read = t.elapsed().as_secs_f64();
-        let order = crate::browse::order(&rows, crate::browse::SORT, false, "");
+        let order = crate::browse::order(&rows, crate::browse::SORT, false, "", "");
         println!(
             "BENCH {:32} {:8.3} s  ({} riadkov, z toho citanie {read:.3})",
             "otvorenie 100k Ostro",

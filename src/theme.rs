@@ -16,6 +16,12 @@ pub const fn fade(c: Color, a: f32) -> Color {
 
 pub const WHITE: Color = rgb(0xffffff);
 
+/// Jediné zaoblenia v celej appke: tlačidlo a riadok, dlaždica a ponuka, okno a veľká plocha.
+/// Výnimky: kapsuly majú polovicu výšky, vnorené tvary sú sústredné a obrys notchu a docku má vlastné.
+pub const ROUND_S: f32 = 8.0;
+pub const ROUND_M: f32 = 12.0;
+pub const ROUND_L: f32 = 16.0;
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Progress {
     Wave,
@@ -44,6 +50,18 @@ pub struct Theme {
     pub round: f32,
     /// Nepriehľadnosť pozadia.
     pub alpha: f32,
+}
+
+impl Theme {
+    /// Svetlá podoba témy: takmer biela s nádychom jej farby. Čím je téma farebnejšia, tým silnejším.
+    pub fn light(self) -> Theme {
+        let ink = rgb(0x17151f);
+        // Akcent tem je pastelový, na svetlom treba tmavší. Farby z obalu by na svetlom neboli čitateľné.
+        let accent = mix(self.accent, ink, 0.35);
+        let bg = mix(rgb(0xf6f5f9), self.accent, 0.35 * to_hsv(self.bg)[1]);
+        let edge = Some((fade(ink, 0.14), 1.0));
+        Theme { bg, accent, text: ink, edge, cover: false, art: false, ..self }
+    }
 }
 
 const fn t(id: &'static str, name: &'static str, bg: u32, accent: u32, progress: Progress) -> Theme {

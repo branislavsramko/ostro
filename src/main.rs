@@ -1,12 +1,15 @@
 #![windows_subsystem = "windows"]
 
+mod accent;
 mod agents;
 mod anim;
 mod apps;
 mod archive;
 #[cfg(test)]
 mod bench;
+mod banners;
 mod bin;
+mod bluetooth;
 mod browse;
 mod card;
 mod clips;
@@ -20,8 +23,10 @@ mod ftp;
 mod game;
 mod gfx;
 mod glass;
+
 mod hook;
 mod icons;
+mod keys;
 mod install;
 mod jobs;
 mod json;
@@ -37,22 +42,27 @@ mod mic;
 mod net;
 mod notes;
 mod obs;
+mod pair;
 mod pages;
 mod panels;
 mod pick;
 mod picture;
 mod plan;
 mod preview;
+mod quick;
 mod remote;
 mod rename;
 mod settings;
 mod settings_ui;
 mod sftp;
 mod shell;
+mod shot;
 mod sources;
 mod sums;
 mod takeover;
 mod taskbar;
+mod tasks;
+mod tasks_ui;
 mod theme;
 mod tls;
 mod tray;
@@ -62,11 +72,12 @@ mod wallpaper;
 mod weather;
 mod web;
 mod widgets;
+mod wifi;
 
 use agents::{Jobs, Tell};
 use anim::{Spring, Swipe, smooth};
 use apps::Apps;
-use card::{AGENTS, APPS, Action, BELL, CALL, CLIPS, CONTROLS, Lyric, Page, SHELF, Track, Ui, View, WEB, WIDGETS};
+use card::{AGENTS, APPS, Action, BELL, CALL, CLIPS, CONTROLS, Flash, Lyric, Page, SHELF, Track, Ui, View, WEB, WIDGETS};
 use clips::{Clipboard, Clips};
 use controls::Controls;
 use day::{Alert, Day};
@@ -101,7 +112,9 @@ use windows::Win32::System::LibraryLoader::{
     GetModuleHandleW,
 };
 use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, OleInitialize};
+use windows::Win32::System::Power::*;
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::System::SystemServices::GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS as BRIGHTNESS;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -134,6 +147,11 @@ const MSG_PANEL: u32 = WM_APP + 20;
 /// Ikona Štart na docku a načítané ikony otvorenej ponuky.
 pub const MSG_MENU: u32 = WM_APP + 21;
 const MSG_ICONS: u32 = WM_APP + 22;
+const MSG_LEVEL: u32 = WM_APP + 23;
+const MSG_STRAIN: u32 = WM_APP + 24;
+const MSG_FOLDER: u32 = WM_APP + 25;
+const MSG_BLUETOOTH: u32 = WM_APP + 26;
+const MSG_QUICK: u32 = WM_APP + 27;
 
 const T_CLOCK: usize = 1;
 const T_OPEN: usize = 2;
@@ -157,7 +175,7 @@ const T_SOUND: usize = 24;
 // 18 a 19 má panel úloh.
 const T_WORK: usize = 20;
 /// Nový dialóg ešte nemá svoje prvky, skúsi sa o chvíľu.
-const T_DIALOG: usize = 22;
+const T_FLASH: usize = 25;
 // 18 a 19 sú `taskbar::T_PEEK` a `T_BIG`.
 
 /// Kto práve klikal inam, nesmie omylom potvrdiť otázku, ktorá sa mu pod myšou objavila.
@@ -168,7 +186,7 @@ const OPEN_RADIUS: f32 = 50.0;
 const SIDE: f32 = 24.0;
 const FLOAT_GAP: f32 = 8.0;
 /// Najvyššia karta plus rezerva na prekmit pružiny.
-const MAX_H: f32 = panels::CONTROL_MAX_H + 20.0;
+const MAX_H: f32 = sound::MAX_H + 20.0;
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
 
@@ -181,8 +199,12 @@ struct SettingsWindow {
     section: usize,
     /// Farba, ktorá sa práve upravuje.
     part: usize,
+    /// Časť Ostra, ktorej farby sa upravujú, poradie v `settings::AREAS`.
+    area: usize,
     k: f32,
     drag: Option<Action>,
+    /// Skratka, ktorá čaká na stlačenie, a či bol posledný pokus nevhodný.
+    catch: Option<(usize, bool)>,
     dirty: bool,
 }
 
@@ -241,6 +263,8 @@ struct App {
     volume_read: Instant,
     /// Otvorený zvuk na stránke Ovládanie.
     sound: Option<sound::Sound>,
+    /// Otvorená podstránka Ovládania, napríklad Wi‑Fi.
+    quick: Option<quick::Quick>,
 
     clips: Clips,
     clipboard: Option<Clipboard>,
@@ -261,12 +285,18 @@ struct App {
 
     /// Hlavná hlasitosť 0..1.
     level: f32,
+    levels: Option<volume::Levels>,
+    bluetooth: Option<bluetooth::Bluetooth>,
+    /// Naposledy pripojené Bluetooth zariadenie.
+    device: Option<bluetooth::Device>,
+    /// Prvú hodnotu Windows pošle hneď po prihlásení, tá sa neukazuje.
+    bright: Option<u8>,
+    bright_watch: Option<HPOWERNOTIFY>,
+    flash: Option<Flash>,
     controls: Option<Controls>,
     state: controls::State,
     mic: Option<Mic>,
     muted: Mute,
-    /// Podarilo sa zabrať skratku Ctrl+Alt+M.
-    hotkey: bool,
     /// Chvíľu po stlmení ostrov ukazuje mikrofón aj mimo hovoru.
     notice: bool,
     call_line: mic::Line,
@@ -303,16 +333,13 @@ struct App {
     desk: Vec<DeskTile>,
     /// Sleduje, kedy Windows ukáže plochu.
     desk_hook: Option<HWINEVENTHOOK>,
-    pick_hook: Option<HWINEVENTHOOK>,
-    /// Dialóg, ktorý sa práve skúma, a koľko pokusov ostáva.
-    dialog: Option<(HWND, u8)>,
-    /// Dialógy priehľadné od vytvorenia, kým sa po zobrazení neukáže, čo sú zač.
-    unsure: Vec<HWND>,
-    /// Dialógy, pre ktoré sa Ostro už otvorilo, po zrušení sa nevnucuje znova.
-    handled: Vec<HWND>,
+    /// Preberá okná Windows na výber súboru, kým je to zapnuté.
+    picker: Option<pick::Watch>,
     wallpaper: Option<Wallpaper>,
     /// Sem príde cesta z okna na výber videa.
     video: Arc<Mutex<Option<String>>>,
+    /// Práve vybraný priečinok na snímky.
+    folder: Arc<Mutex<Option<String>>>,
 
     sites: Vec<web::Site>,
     /// Rozpísaná adresa stránky.
@@ -320,8 +347,8 @@ struct App {
     web: Option<web::Drawer>,
     /// Kde bol panel naposledy, skratka ho tam znova otvorí.
     last_page: Option<String>,
-    /// Podarilo sa zabrať skratku Ctrl+Alt+T.
-    web_key: bool,
+    /// Skratky, ktoré už má iná appka.
+    taken: [bool; keys::N],
     obs: Obs,
 
     agents: Jobs,
@@ -335,6 +362,7 @@ struct App {
     /// Vlastný panel úloh.
     bar: Option<taskbar::Bar>,
     cpu_trail: Vec<f32>,
+    strain: std::sync::Arc<std::sync::Mutex<tasks::Strain>>,
     glass: Option<glass::Glass>,
     win: Option<SettingsWindow>,
     hidden: bool,
@@ -362,8 +390,9 @@ fn main() -> Result<()> {
         apps::serve();
         return Ok(());
     }
-    if arg("--video") {
-        wallpaper::pick(std::env::args().next_back().and_then(|a| a.parse().ok()).unwrap_or(0));
+    if arg("--video") || arg("--priecinok") {
+        let folder = arg("--priecinok");
+        wallpaper::pick(std::env::args().next_back().and_then(|a| a.parse().ok()).unwrap_or(0), folder);
         return Ok(());
     }
     if arg("--web") {
@@ -378,6 +407,14 @@ fn main() -> Result<()> {
     unsafe { _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     if arg("--predvolit") {
         install::make_default();
+        return Ok(());
+    }
+    if arg("--snimka") {
+        shot::serve(arg("cela"), arg("text"));
+        return Ok(());
+    }
+    if arg("--ulohy") {
+        tasks_ui::serve(arg("--pamat"));
         return Ok(());
     }
     if arg("--vyber") {
@@ -467,6 +504,7 @@ fn main() -> Result<()> {
         if let Some(mut a) = APP.take() {
             a.tray(NIM_DELETE);
             a.end_focus();
+            banners::give_back();
             // Nepripnuté obrázky ukončenie neprežijú.
             a.clips.clear();
             let mut d = a.appbar();
@@ -522,12 +560,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
 fn tray_menu(hwnd: HWND) {
     let items = [
         menu::Row::new(3, icons::FOLDER, tr("Súbory")),
+        menu::Row::new(4, icons::GAUGE, tr("Správca úloh")),
         menu::Row::new(1, icons::GEAR, tr("Nastavenia")),
         menu::Row::default(),
         menu::Row::new(2, icons::POWER, tr("Ukončiť Ostro")),
     ];
     match popup(hwnd, &items) {
         3 => _ = with(|a| a.act(Action::Manager)),
+        4 => _ = with(|a| a.act(Action::Tasks)),
         1 => unsafe { _ = PostMessageW(Some(hwnd), MSG_SETTINGS, WPARAM(0), LPARAM(0)) },
         2 => unsafe { PostQuitMessage(0) },
         _ => {}
@@ -541,7 +581,7 @@ fn wants_gpu(s: &Settings) -> bool {
 
 /// Jednotná ponuka vo vzhľade docku.
 fn popup(hwnd: HWND, rows: &[menu::Row]) -> usize {
-    menu::popup(hwnd, rows, &|f| _ = with(|a| f(&a.g, &a.settings.dock_theme())))
+    menu::popup(hwnd, rows, &|f| _ = with(|a| f(&a.g, &a.settings.theme_of(settings::DOCK))))
 }
 
 /// Riadky ponuky docku s ikonami.
@@ -572,33 +612,6 @@ fn dock_rows(m: &taskbar::Menu) -> Vec<menu::Row> {
 
 extern "system" fn foreground(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
     with(|a| a.desk_order(hwnd));
-}
-
-extern "system" fn dialog_front(_: HWINEVENTHOOK, event: u32, hwnd: HWND, object: i32, _: i32, _: u32, _: u32) {
-    // Udalosť chodí aj za časti okien, zaujíma nás iba okno.
-    if event == EVENT_OBJECT_CREATE && object == OBJID_WINDOW.0 && pick::newborn(hwnd) {
-        with(|a| {
-            a.unsure.retain(|&u| unsafe { IsWindow(Some(u)) }.as_bool());
-            a.unsure.push(hwnd);
-            pick::ghost(hwnd, true);
-        });
-    }
-    if event != EVENT_OBJECT_SHOW || object != OBJID_WINDOW.0 {
-        return;
-    }
-    let mut name = [0u16; 8];
-    let n = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
-    if String::from_utf16_lossy(&name[..n]) == "#32770" {
-        let seen = with(|a| {
-            a.dialog = Some((hwnd, 8));
-            // Hneď, nech dialóg nestihne bliknúť; ak ešte nemá prvky, pokračuje časovač.
-            a.check_dialog();
-        });
-        // Ostrov práve robí niečo iné: dialóg priehľadný od vytvorenia nesmie taký ostať.
-        if seen.is_none() && pick::is_ghost(hwnd) {
-            pick::ghost(hwnd, false);
-        }
-    }
 }
 
 /// Pracovná plocha monitora, na ktorom je `r`, bez panela úloh.
@@ -779,6 +792,7 @@ impl App {
                 drag: None,
                 volume_read: Instant::now(),
                 sound: None,
+                quick: None,
                 clips: Clips::load(settings::dir().join("schranka")),
                 clipboard: None,
                 filter: 0,
@@ -793,11 +807,16 @@ impl App {
                 held: false,
                 drag_out: Vec::new(),
                 level: 0.0,
+                levels: None,
+                bluetooth: None,
+                device: None,
+                bright: None,
+                bright_watch: None,
+                flash: None,
                 controls: None,
                 state: Default::default(),
                 mic: None,
                 muted: Mute::Off,
-                hotkey: false,
                 notice: false,
                 call_line: Default::default(),
                 call: None,
@@ -822,17 +841,15 @@ impl App {
                 city: None,
                 desk: Vec::new(),
                 desk_hook: None,
-                pick_hook: None,
-                dialog: None,
-                handled: Vec::new(),
-                unsure: Vec::new(),
+                picker: None,
                 wallpaper: None,
                 video: Default::default(),
+                folder: Default::default(),
                 sites: web::load(),
                 address: String::new(),
                 web: None,
                 last_page: None,
-                web_key: false,
+                taken: Default::default(),
                 obs: Obs::default(),
                 agents: Jobs::default(),
                 work: None,
@@ -841,6 +858,7 @@ impl App {
                 strip: None,
                 bar: None,
                 cpu_trail: Vec::new(),
+                strain: Default::default(),
                 glass: None,
                 win: None,
                 hidden: false,
@@ -863,13 +881,11 @@ impl App {
         }
         self.listen();
         self.start_mic();
-        // Nie W: Ctrl+Alt+W na slovenskej klávesnici píše znak |.
-        self.web_key = self.shortcut(2, b'T');
-        self.shortcut(3, b'O');
-        if unsafe { RegisterHotKey(Some(self.view), 4, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32) }.is_err() {
-            eprintln!("Alt+medzerník už má iná appka");
-        }
+        self.hold_keys();
         self.watch_notes();
+        self.watch_levels();
+        self.watch_bluetooth();
+        self.sync_accent();
         self.watch_obs();
         self.read_links();
         if let Err(e) = files::accept(self.input) {
@@ -919,7 +935,7 @@ impl App {
 
     fn draw_launcher(&mut self) {
         if let Some(l) = &mut self.launcher {
-            let r = l.draw(&self.g, &self.settings.theme());
+            let r = l.draw(&self.g, &self.settings.theme_of(settings::LAUNCHER));
             self.check(r);
         }
     }
@@ -946,7 +962,7 @@ impl App {
             self.watch_stats();
         } else if self.bar.is_none() {
             // Bez vlastného panela ostane ten od Windows.
-            match taskbar::Bar::new(&self.g, self.view, MSG_PANEL, &self.mon.1, self.dpi, self.settings.dock) {
+            match taskbar::Bar::new(&self.g, self.view, MSG_PANEL, &self.mon.1, self.dpi, self.settings.dock_look()) {
                 Ok(mut b) => {
                     b.show(!self.hidden);
                     self.bar = Some(b);
@@ -964,7 +980,7 @@ impl App {
 
     fn place_bar(&mut self) {
         if let Some(b) = &mut self.bar {
-            b.place(&self.mon.1, self.dpi, self.settings.dock);
+            b.place(&self.mon.1, self.dpi, self.settings.dock_look());
         }
     }
 
@@ -974,6 +990,11 @@ impl App {
             if self.apps.outdated() {
                 self.apps.load(self.view, MSG_APPS);
             }
+        }
+        // Karta služieb je taká vysoká, koľko je ikon.
+        if self.quick.is_some() {
+            self.scroll_by(0.0);
+            self.retarget();
         }
     }
 
@@ -1008,8 +1029,7 @@ impl App {
                 // Kým sa píše, karta sa nezavrie, hoci je myš ešte dole.
                 self.start_typing();
             }
-            // Celá cesta: podľa mena by Windows hľadal aj v aktuálnom priečinku, napríklad v Stiahnutých.
-            Pick::Tasks => apps::launch(apps::system_dir().join("taskmgr.exe")),
+            Pick::Tasks => self.act(Action::Tasks),
             Pick::Settings => self.act(Action::OpenSettings),
             Pick::Off => self.act(Action::Taskbar),
         }
@@ -1070,45 +1090,10 @@ impl App {
     // --- Dialógy Windows ---
 
     fn sync_pick(&mut self) {
-        unsafe {
-            match (self.settings.pick, self.pick_hook) {
-                (true, None) => {
-                    let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
-                    let (from, to) = (EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW);
-                    self.pick_hook = Some(SetWinEventHook(from, to, None, Some(dialog_front), 0, 0, flags));
-                }
-                (false, Some(h)) => {
-                    let _ = UnhookWinEvent(h);
-                    self.pick_hook = None;
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn check_dialog(&mut self) {
-        let Some((h, tries)) = self.dialog.take() else { return };
-        unsafe { _ = KillTimer(Some(self.view), T_DIALOG) };
-        self.handled.retain(|&p| unsafe { IsWindow(Some(p)) }.as_bool());
-        if self.handled.contains(&h) {
-            return;
-        }
-        let file = pick::find(h).is_some();
-        // Nie je to výber súboru (hláška, výber priečinka), hneď ho ukázať.
-        if let Some(i) = self.unsure.iter().position(|&u| u == h) {
-            self.unsure.swap_remove(i);
-            if !file {
-                pick::ghost(h, false);
-            }
-        }
-        if file {
-            self.handled.push(h);
-            if let Err(e) = pick::start(h) {
-                eprintln!("výber: {e}");
-            }
-        } else if tries > 0 {
-            self.dialog = Some((h, tries - 1));
-            self.timer(T_DIALOG, 150);
+        if !self.settings.pick {
+            self.picker = None;
+        } else if self.picker.is_none() {
+            self.picker = Some(pick::Watch::start());
         }
     }
 
@@ -1297,7 +1282,7 @@ impl App {
             weather: &self.weather,
             track: self.track.as_ref(),
             reminders: &self.reminders,
-            theme: &self.settings.theme(),
+            theme: &self.settings.theme_of(settings::WIDGETS),
         };
         for t in self.desk.iter_mut().filter(|t| t.dirty) {
             t.dirty = false;
@@ -1316,6 +1301,73 @@ impl App {
     fn watch_notes(&mut self) {
         self.notes = self.settings.notes.then(|| Notes::start(self.view, MSG_NOTES));
         self.inbox = Inbox::default();
+        self.sync_banners();
+    }
+
+    /// Bannery Windows sa vypnú, až keď sa notifikácie naozaj dajú čítať, inak by ich neukázal nikto.
+    fn sync_banners(&self) {
+        if !self.settings.banners || !self.settings.notes || self.inbox.denied {
+            banners::give_back();
+        } else if self.inbox.ready {
+            banners::hide();
+        }
+    }
+
+    fn sync_accent(&self) {
+        let s = &self.settings;
+        if s.accent {
+            // Podľa tmavej podoby témy, aby prepnutie režimu Ostra nezmenilo vo Windowse nič.
+            let th = Settings { skin: settings::Skin { light: false, ..s.skin }, ..Settings::default() }.theme();
+            accent::apply(taskbar::accent(&th, false));
+        } else {
+            accent::give_back();
+        }
+    }
+
+    /// Hlasitosť aj jas hlási Windows, v pokoji to nestojí nič.
+    fn watch_levels(&mut self) {
+        (self.levels, self.bright) = (None, None);
+        if let Some(h) = self.bright_watch.take() {
+            unsafe { _ = UnregisterPowerSettingNotification(h) };
+        }
+        if self.settings.levels {
+            self.levels = volume::Levels::start(self.view, MSG_LEVEL).inspect_err(|e| eprintln!("hlasitosť: {e:?}")).ok();
+            let to = HANDLE(self.view.0);
+            self.bright_watch =
+                unsafe { RegisterPowerSettingNotification(to, &BRIGHTNESS, DEVICE_NOTIFY_WINDOW_HANDLE) }.ok();
+        }
+    }
+
+    fn watch_bluetooth(&mut self) {
+        self.bluetooth = self.settings.bluetooth.then(|| bluetooth::Bluetooth::start(self.view, MSG_BLUETOOTH));
+    }
+
+    /// Zavretý ostrov na chvíľu ukáže úroveň, skladbu alebo pripojené zariadenie. Nad appkou na celej obrazovke vidno iba úrovne.
+    fn show_flash(&mut self, f: Flash) {
+        let song = f == Flash::Song;
+        let long = song || f == Flash::Device;
+        if self.open || (long && self.hidden) || (song && self.flash.is_some_and(|f| f != Flash::Song)) {
+            return self.wake();
+        }
+        if self.hidden && self.flash.is_none() {
+            unsafe { _ = ShowWindow(self.view, SW_SHOWNOACTIVATE) };
+        }
+        self.flash = Some(f);
+        self.timer(T_FLASH, if long { 3500 } else { 1500 });
+        self.retarget();
+    }
+
+    fn end_flash(&mut self) {
+        self.stop(T_FLASH);
+        if self.flash.take().is_some() && self.hidden {
+            unsafe { _ = ShowWindow(self.view, SW_HIDE) };
+        }
+        self.retarget();
+    }
+
+    /// Nie je čo kresliť: beží niečo na celej obrazovke.
+    fn asleep(&self) -> bool {
+        self.hidden && self.flash.is_none()
     }
 
     /// Volá sa každú minútu. Čo zmeškal vypnutý alebo uspatý počítač, zaznie hneď po zapnutí.
@@ -1497,18 +1549,47 @@ impl App {
         }
         self.find_lyrics();
         self.retarget();
+        if !same_song && self.settings.levels && self.playing() {
+            self.show_flash(Flash::Song);
+        }
     }
 
     fn start_mic(&mut self) {
         self.mic = Mic::start(self.view, MSG_MIC).inspect_err(|e| eprintln!("mikrofón: {e:?}")).ok();
         self.muted = self.mic.as_ref().map_or(Mute::Off, |m| m.muted());
         self.call_line = mic::watch_calls(self.view, MSG_CALL);
-        self.hotkey = self.shortcut(1, b'M');
     }
 
-    /// Ctrl+Alt+písmeno, ak ho nemá iná appka.
-    fn shortcut(&self, id: i32, key: u8) -> bool {
-        unsafe { RegisterHotKey(Some(self.view), id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, key as u32) }.is_ok()
+    /// Zaberie skratky podľa nastavení a ukončí prípadné čakanie na novú.
+    fn hold_keys(&mut self) {
+        self.taken = keys::hold(self.view, &self.settings.keys);
+        if let Some(w) = &mut self.win {
+            (w.catch, w.dirty) = (None, true);
+        }
+        self.wake();
+    }
+
+    /// Stlačená skratka na stránke Skratky.
+    fn caught(&mut self, vk: u32, scan: u32) {
+        let Some((i, _)) = self.win.as_ref().and_then(|w| w.catch) else { return };
+        let key = match keys::held() {
+            mods if scan == keys::CORNER_SCAN => (mods, keys::CORNER),
+            mods => (mods, vk),
+        };
+        if vk == VK_ESCAPE.0 as u32 && key.0 == 0 {
+            return self.hold_keys();
+        }
+        // Samotné Ctrl je iba začiatok skratky.
+        if matches!(VIRTUAL_KEY(vk as u16), VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN | VK_RWIN) {
+            return;
+        }
+        if keys::usable(key) {
+            self.settings.keys[i] = key;
+            self.hold_keys();
+            self.save();
+        } else if let Some(w) = &mut self.win {
+            (w.catch, w.dirty) = (Some((i, true)), true);
+        }
     }
 
     fn watch_obs(&mut self) {
@@ -1578,6 +1659,7 @@ impl App {
     }
 
     fn file_work(&mut self, w: Option<manager::Doing>) {
+        let w = w.filter(|_| self.settings.progress);
         match w {
             Some(_) => self.timer(T_WORK, 5000),
             None => self.stop(T_WORK),
@@ -1719,6 +1801,7 @@ impl App {
         if !on(CONTROLS) {
             self.controls = None;
             self.close_sound();
+            self.quick = None;
         } else if self.controls.is_none() {
             self.controls = Some(Controls::start(self.mon.0, self.view, MSG_CONTROLS));
             if let Some(b) = &self.bar {
@@ -1788,7 +1871,10 @@ impl App {
 
     fn typed(&mut self, key: u32) {
         let apps = self.page == Page::Tab(APPS);
+        let password = self.quick.as_mut().and_then(|q| q.password());
+        let secret = password.is_some();
         let (q, max) = match &mut self.city {
+            _ if let Some(p) = password => (p, 64),
             Some(c) => (c, 60),
             None if apps => (&mut self.apps.query, 60),
             None if self.page == Page::Tab(CLIPS) => (&mut self.clip_query, 60),
@@ -1796,6 +1882,16 @@ impl App {
             None => (&mut self.draft, 120),
         };
         match key {
+            0x0d | 0x1b if secret => {
+                if let Some(q) = &mut self.quick {
+                    if key == 0x1b {
+                        q.cancel();
+                    } else if !q.submit() {
+                        return;
+                    }
+                }
+                return self.stop_typing(true);
+            }
             0x0d if self.page == Page::Tab(WIDGETS) => return self.find_city(),
             0x0d if self.page == Page::Tab(WEB) => return self.open_address(),
             0x0d if self.page == Page::Tab(CLIPS) => {
@@ -1942,6 +2038,11 @@ impl App {
         }
     }
 
+    /// Počet ikon pri hodinách, bez docku žiadna.
+    fn services(&self) -> usize {
+        self.bar.as_ref().map_or(0, |b| b.tray_count())
+    }
+
     fn card_height(&self) -> f32 {
         match self.page {
             Page::Alert => return self.agent_alert().map_or(day::ALERT, agents::alert_size).1,
@@ -1951,7 +2052,8 @@ impl App {
             Page::Tab(CLIPS) if !self.clips.items.is_empty() => return pages::CLIPS_H,
             Page::Tab(WIDGETS) => return widgets::PAGE_H,
             Page::Tab(CONTROLS) if let Some(s) = &self.sound => return s.height(),
-            Page::Tab(CONTROLS) => return panels::control_h(self.bar.as_ref().map_or(0, |b| b.tray_count())),
+            Page::Tab(CONTROLS) if let Some(q) = &self.quick => return q.height(self.services()),
+            Page::Tab(CONTROLS) => return panels::CONTROL_H,
             Page::Tab(APPS) => return panels::APPS_H,
             Page::Tab(WEB) => return web::height(self.sites.len()),
             _ => {}
@@ -1968,6 +2070,7 @@ impl App {
         } else {
             let k = self.rest_k();
             let (w, h, r) = if self.on_side() { card::REST_SIDE } else { card::REST };
+            let w = if self.flash.is_some() && !self.on_side() { card::FLASH_W } else { w };
             (w * k, h * k, r * k * round)
         }
     }
@@ -2160,7 +2263,7 @@ impl App {
     fn busy(&mut self) -> bool {
         let win = self.win.as_ref().is_some_and(|w| w.dirty) || self.desk.iter().any(|t| t.dirty);
         let win = win || self.bar.as_ref().is_some_and(|b| b.busy());
-        win || (!self.hidden && (self.dirty || self.springs().iter().any(|s| s.moving())))
+        win || (!self.asleep() && (self.dirty || self.springs().iter().any(|s| s.moving())))
     }
 
     fn wake(&mut self) {
@@ -2188,7 +2291,7 @@ impl App {
             self.scroll.snap(0.0);
             self.end_alert();
         }
-        if island && !self.hidden {
+        if island && !self.asleep() {
             let r = self.render();
             self.check(r);
         }
@@ -2199,7 +2302,7 @@ impl App {
         }
         let info = self.bar.as_ref().filter(|b| b.dirty).map(|_| self.bar_info());
         if let Some((b, info)) = self.bar.as_mut().zip(info) {
-            let r = b.render(&self.g, &self.settings.dock_theme(), info);
+            let r = b.render(&self.g, &self.settings.theme_of(settings::DOCK), info);
             self.check(r);
         }
         let r = self.render_settings();
@@ -2246,7 +2349,7 @@ impl App {
             unsafe { DestroyWindow(w.hwnd)? };
             self.open_settings()?;
             if let Some(new) = &mut self.win {
-                (new.section, new.part) = (w.section, w.part);
+                (new.section, new.part, new.area) = (w.section, w.part, w.area);
             }
         }
         self.stop(T_RECOVER);
@@ -2327,9 +2430,13 @@ impl App {
                 let live = live.or_else(|| self.agents.live(agents::State::Works).filter(|_| !playing));
                 p.alpha.set(rest);
                 let (rw, rh, _) = if side { card::REST_SIDE } else { card::REST };
+                let rw = if self.flash.is_some() && !side { card::FLASH_W } else { rw };
                 let y = if side { t + (h - rh * rk) / 2.0 } else { t };
                 p.place(l + (w - rw * rk) / 2.0, y, rk);
-                card::rest(&p, side, self.track.as_ref(), live, dot, self.sys.battery, th, time);
+                match self.flash {
+                    Some(f) => card::flash(&p, side, f, self.track.as_ref(), self.device.as_ref(), th, time),
+                    None => card::rest(&p, side, self.track.as_ref(), live, dot, self.sys.battery, th, time),
+                }
             }
             self.ui.hits.clear();
             let full = smooth(0.45, 0.95, o);
@@ -2377,10 +2484,12 @@ impl App {
                         panel: panels::Panel {
                             level: self.level,
                             sound: self.sound.as_ref(),
+                            quick: self.quick.as_ref(),
                             state: &self.state,
                             mic: self.mic.as_ref().is_some_and(|m| m.available()),
                             muted: self.muted,
-                            hotkey: self.hotkey,
+                            hotkey: keys::label(self.settings.keys[keys::MIC]),
+                            taken: self.taken[keys::MIC],
                             call: self.call.as_ref(),
                             apps: &self.apps,
                             typing: self.typing.is_some(),
@@ -2416,7 +2525,8 @@ impl App {
                             sites: &self.sites,
                             address: &self.address,
                             open: self.web.is_some(),
-                            hotkey: self.web_key,
+                            hotkey: Some(keys::label(self.settings.keys[keys::WEB]))
+                                .filter(|k| !k.is_empty() && !self.taken[keys::WEB]),
                         },
                         agents: agents::Page {
                             jobs: &self.agents,
@@ -2467,12 +2577,15 @@ impl App {
             settings: &self.settings,
             section: win.section,
             part: win.part,
+            area: win.area,
             autostart: settings::autostart(),
             takes: [takeover::Take::Folders, takeover::Take::WinE].map(takeover::on),
             sample: win.sample.as_ref(),
             previews: &win.previews,
             k: win.k,
             links: &self.links,
+            taken: self.taken,
+            catch: win.catch,
         };
         settings_ui::draw(&p, &mut win.ui, &st);
         win.surf.end(1)
@@ -2482,6 +2595,7 @@ impl App {
 
     fn act(&mut self, a: Action) {
         let old = self.settings.clone();
+        let area = self.win.as_ref().map_or(0, |w| w.area);
         match a {
             Action::Quick => taskbar::press(&[VK_LWIN, VK_A]),
             Action::Calendar => taskbar::press(taskbar::calendar_keys(taskbar::windows_build())),
@@ -2500,6 +2614,33 @@ impl App {
                 self.scroll.snap(0.0);
                 self.fade_in();
                 self.retarget();
+                self.wake();
+            }
+            Action::Page(kind) => {
+                self.stop_typing(true);
+                self.quick = match self.quick.take() {
+                    Some(_) => None,
+                    None => Some(quick::Quick::start(kind, self.view, MSG_QUICK)),
+                };
+                self.scroll.snap(0.0);
+                self.fade_in();
+                self.retarget();
+            }
+            Action::Item(_) | Action::ItemNo(_) | Action::ItemForget(_) => {
+                let Some(q) = &mut self.quick else { return };
+                let write = match a {
+                    Action::Item(i) => q.press(i) || q.password().is_some(),
+                    Action::ItemNo(i) => {
+                        q.no(i);
+                        false
+                    }
+                    Action::ItemForget(i) => {
+                        q.forget(i);
+                        false
+                    }
+                    _ => false,
+                };
+                if write { self.start_typing() } else { self.stop_typing(true) }
                 self.wake();
             }
             Action::Output(i) | Action::Input(i) => {
@@ -2534,9 +2675,32 @@ impl App {
                     eprintln!("správca súborov: {e}");
                 }
             }
-            Action::SetTheme(i) => {
-                self.settings.theme = i;
-                self.settings.look.on = false;
+            Action::Tasks => {
+                let heavy = match &self.alert {
+                    Some(Alert::Heavy(h)) if self.page == Page::Alert => Some(h.cpu.is_none()),
+                    _ => None,
+                };
+                tasks_ui::open(heavy == Some(true));
+                if heavy.is_some() {
+                    self.set_open(false);
+                }
+            }
+            Action::Strain => {
+                self.settings.strain = !self.settings.strain;
+                self.strain = Default::default();
+            }
+            Action::SetTheme(area, i) => {
+                let s = self.settings.skin_mut(area);
+                s.theme = i;
+                s.looks.iter_mut().for_each(|l| l.on = false);
+            }
+            Action::Light(area, on) => self.settings.set_light(area, on),
+            Action::LightAll(on) => (0..settings::AREAS.len()).for_each(|a| self.settings.set_light(a, on)),
+            Action::Follow(area) => self.settings.skins[area - 1].0 = false,
+            Action::LookArea(area) => {
+                if let Some(w) = &mut self.win {
+                    (w.area, w.section) = (area, settings_ui::COLORS_AT);
+                }
             }
             Action::Language(i) => {
                 self.settings.language = i;
@@ -2547,15 +2711,22 @@ impl App {
                 }
             }
             Action::Look => {
-                let s = &mut self.settings;
-                if s.look == Settings::default().look {
-                    s.look = Look::of(&THEMES[s.theme]);
+                let on = !self.settings.custom(area);
+                let s = self.settings.skin_mut(area);
+                if *s.look() == settings::Skin::default().looks[usize::from(s.light)] {
+                    *s.look_mut() = Look::of(&s.base());
                 }
-                s.look.on = !s.look.on;
+                s.look_mut().on = on;
             }
-            Action::LookReset => self.settings.look = Look { on: true, ..Look::of(&THEMES[self.settings.theme]) },
-            Action::LookCover => self.settings.look.cover = !self.settings.look.cover,
-            Action::LookProgress(i) => self.settings.look.progress = i,
+            Action::LookReset => {
+                let s = self.settings.skin_mut(area);
+                *s.look_mut() = Look { on: true, ..Look::of(&s.base()) };
+            }
+            Action::LookCover => {
+                let l = self.settings.skin_mut(area).look_mut();
+                l.cover = !l.cover;
+            }
+            Action::LookProgress(i) => self.settings.skin_mut(area).look_mut().progress = i,
             Action::LookPart(i) => {
                 if let Some(w) = &mut self.win {
                     w.part = i;
@@ -2570,6 +2741,30 @@ impl App {
                 self.settings.pick = !self.settings.pick;
                 self.sync_pick();
             }
+            Action::FileProgress => {
+                self.settings.progress = !self.settings.progress;
+                self.file_work(None);
+            }
+            Action::Levels => {
+                self.settings.levels = !self.settings.levels;
+                self.watch_levels();
+            }
+            Action::Bluetooth => {
+                self.settings.bluetooth = !self.settings.bluetooth;
+                self.watch_bluetooth();
+            }
+            Action::Banners => {
+                let on = !(self.settings.banners && self.settings.notes);
+                self.settings.banners = on;
+                // Bez nich by notifikácie nemal kto ukázať.
+                if on && !self.settings.notes {
+                    self.settings.notes = true;
+                    self.watch_notes();
+                }
+                self.sync_banners();
+            }
+            // Farbu zmení uloženie.
+            Action::Accent => self.settings.accent = !self.settings.accent,
             Action::Edge(e) => self.settings.edge = e,
             Action::Lyrics => {
                 self.settings.lyrics = !self.settings.lyrics;
@@ -2634,7 +2829,7 @@ impl App {
                 }
             }
             Action::Mic => self.toggle_mic(),
-            Action::Search | Action::ClipSearch | Action::Address => self.start_typing(),
+            Action::Search | Action::ClipSearch | Action::Address | Action::Password => self.start_typing(),
             Action::App(i) => {
                 if let Some(a) = self.apps.all.get(i) {
                     apps::launch(a.path.clone());
@@ -2755,14 +2950,33 @@ impl App {
             }
             Action::PickVideo => {
                 let owner = self.win.as_ref().map_or(HWND::default(), |w| w.hwnd);
-                wallpaper::ask_video(owner, self.video.clone(), self.view, MSG_VIDEO);
+                wallpaper::ask("--video", owner, self.video.clone(), self.view, MSG_VIDEO);
+            }
+            Action::Shot(_) => {}
+            Action::ShotDir => {
+                let owner = self.win.as_ref().map_or(HWND::default(), |w| w.hwnd);
+                wallpaper::ask("--priecinok", owner, self.folder.clone(), self.view, MSG_FOLDER);
+            }
+            Action::ShotJpg(on) => self.settings.shot.jpg = on,
+            Action::ShotCopy(on) => self.settings.shot.copy = on,
+            Action::ShotCursor => self.settings.shot.cursor = !self.settings.shot.cursor,
+            Action::KeyCatch(i) => {
+                // Zabratú skratku by Windows do okna neposlal, preto sa na chvíľu pustia všetky.
+                keys::release(self.view);
+                if let Some(w) = &mut self.win {
+                    w.catch = Some((i, false));
+                }
+            }
+            Action::KeyOff(i) | Action::KeyReset(i) => {
+                self.settings.keys[i] = if matches!(a, Action::KeyOff(_)) { (0, 0) } else { keys::KEYS[i].1 };
+                self.hold_keys();
             }
             Action::OnBattery => {
                 self.settings.on_battery = !self.settings.on_battery;
                 self.start_wallpaper();
             }
             Action::Size | Action::OpenSize | Action::Seek | Action::Volume | Action::Bright => {}
-            Action::MicLevel | Action::AppLevel(_) => {}
+            Action::MicLevel | Action::AppLevel(_) | Action::Warm => {}
             Action::ShelfItem(_) | Action::ShelfAll => {}
             Action::Site(i) => {
                 if let Some(s) = self.sites.get(i) {
@@ -2853,12 +3067,11 @@ impl App {
                 self.settings.dock.join = !self.settings.dock.join;
                 self.place_bar();
             }
-            Action::DockLight(on) => {
-                self.settings.dock.light = on;
-                self.place_bar();
-            }
-            Action::DockSize | Action::DockZoom | Action::Bar(_) | Action::Files(_) => {}
+            Action::DockSize | Action::DockZoom | Action::Bar(_) | Action::Files(_) | Action::Task(_) => {}
             Action::WebBack | Action::WebReload | Action::WebPin | Action::WebBrowser => {}
+        }
+        if self.settings.dock_look().light != old.dock_look().light {
+            self.place_bar();
         }
         if self.settings != old {
             self.changed(self.settings.notch == old.notch && self.settings.edge == old.edge);
@@ -2888,6 +3101,7 @@ impl App {
 
     fn scroll_max(&self) -> f32 {
         match self.page {
+            Page::Tab(CONTROLS) if let Some(q) = &self.quick => q.scroll_max(self.services()),
             Page::Tab(CONTROLS) => self.sound.as_ref().map_or(0.0, |s| s.scroll_max()),
             Page::Tab(SHELF) => pages::shelf_scroll(self.shelf.items.len()),
             Page::Tab(CLIPS) => pages::clips_scroll(&self.clips.items, self.filter, &self.clip_query),
@@ -2989,6 +3203,12 @@ impl App {
             t.send(controls::Cmd::Bright(v));
             self.state.bright = Some(v);
         }
+        if a == Action::Warm
+            && let Some(t) = &self.controls
+        {
+            t.send(controls::Cmd::Warm(v));
+            self.state.warm = Some(v);
+        }
         self.wake();
     }
 
@@ -3025,6 +3245,7 @@ impl App {
 
     fn save(&self) {
         manager::dress(&self.settings);
+        self.sync_accent();
         if let Err(e) = self.settings.save() {
             let text = windows::core::HSTRING::from(lang::tf("Nastavenia sa nepodarilo uložiť: {}", &[&e]));
             unsafe { MessageBoxW(None, &text, w!("Ostro"), MB_ICONWARNING) };
@@ -3075,8 +3296,10 @@ impl App {
                 previews,
                 section: 1,
                 part: 0,
+                area: 0,
                 k,
                 drag: None,
+                catch: None,
                 dirty: true,
             });
             let r = self.render_settings();
@@ -3156,12 +3379,19 @@ impl App {
                 self.thumbs.collect(&self.surf.painter(&self.g));
                 self.wake();
             }
+            MSG_QUICK => {
+                if let Some(q) = &mut self.quick {
+                    q.collect();
+                    self.scroll_by(0.0);
+                    self.retarget();
+                }
+            }
             MSG_CONTROLS => {
                 if let Some(s) = self.controls.as_ref().and_then(|c| c.take()) {
-                    let bright = self.state.bright;
+                    let (bright, warm) = (self.state.bright, self.state.warm);
                     self.state = s;
                     if self.drag.is_some() {
-                        self.state.bright = bright;
+                        (self.state.bright, self.state.warm) = (bright, warm);
                     }
                     self.wake();
                 }
@@ -3176,6 +3406,22 @@ impl App {
                     }
                     self.muted = m.muted();
                     self.wake();
+                }
+            }
+            MSG_LEVEL => {
+                if wp.0 == 1 {
+                    if let Some(l) = &mut self.levels {
+                        l.follow();
+                    }
+                } else {
+                    self.read_volume();
+                    self.show_flash(Flash::Volume(self.level));
+                }
+            }
+            MSG_BLUETOOTH => {
+                if let Some(d) = self.bluetooth.as_ref().and_then(|b| b.take()) {
+                    self.device = Some(d);
+                    self.show_flash(Flash::Device);
                 }
             }
             MSG_CALL => {
@@ -3207,6 +3453,7 @@ impl App {
                 if let Some(mut b) = self.notes.as_ref().and_then(|n| n.take()) {
                     let fresh = b.fresh.take();
                     self.inbox = b;
+                    self.sync_banners();
                     if self.open {
                         self.stored(Ok(()));
                     }
@@ -3234,6 +3481,16 @@ impl App {
                 }
             }
             WM_COPYDATA => return self.agent_news(wp, lp).or_else(|| self.manager_news(lp)),
+            WM_POWERBROADCAST if wp.0 as u32 == PBT_POWERSETTINGCHANGE => {
+                let s = unsafe { &*(lp.0 as *const POWERBROADCAST_SETTING) };
+                if s.PowerSetting == BRIGHTNESS {
+                    let new = s.Data[0].min(100);
+                    if self.bright.replace(new).is_some_and(|old| old != new) {
+                        self.show_flash(Flash::Bright(new as f32 / 100.0));
+                    }
+                }
+                return Some(1);
+            }
             WM_POWERBROADCAST => {
                 self.sys.read_battery();
                 self.redraw_desk();
@@ -3241,10 +3498,35 @@ impl App {
                 self.wake();
                 return Some(1);
             }
-            WM_HOTKEY if wp.0 == 2 => self.toggle_web(),
-            WM_HOTKEY if wp.0 == 3 => self.act(Action::Manager),
-            WM_HOTKEY if wp.0 == 4 => self.toggle_launcher(false),
-            WM_HOTKEY => self.toggle_mic(),
+            WM_HOTKEY => match wp.0.wrapping_sub(1) {
+                keys::SHOT => shot::open(None),
+                keys::WHOLE => shot::open(Some("cela")),
+                keys::READ => shot::open(Some("text")),
+                keys::TASKS => self.act(Action::Tasks),
+                keys::FILES => self.act(Action::Manager),
+                keys::APPS => self.toggle_launcher(false),
+                keys::WEB => self.toggle_web(),
+                _ => self.toggle_mic(),
+            },
+            MSG_FOLDER => {
+                if let Some(dir) = self.folder.lock().unwrap().take() {
+                    self.settings.shot.dir = dir;
+                    self.save();
+                }
+                if let Some(w) = &mut self.win {
+                    w.dirty = true;
+                }
+            }
+            MSG_STRAIN => {
+                let h = unsafe { Box::from_raw(lp.0 as *mut tasks::Heavy) };
+                // Kto má kartu otvorenú alebo zapnuté Nerušiť, dozvie sa to o minútu.
+                if self.settings.strain && !self.hidden && !self.open && !controls::do_not_disturb() {
+                    if let Ok(mut s) = self.strain.lock() {
+                        s.told(&h.file);
+                    }
+                    self.raise(Alert::Heavy(*h), 12_000);
+                }
+            }
             MSG_LAYOUT => self.layout(),
             WM_DISPLAYCHANGE | WM_DPICHANGED => unsafe {
                 _ = PostMessageW(Some(self.view), MSG_LAYOUT, WPARAM(0), LPARAM(0));
@@ -3264,7 +3546,7 @@ impl App {
                 self.wake();
             }
             WM_TIMER => match wp.0 {
-                T_DIALOG => self.check_dialog(),
+                T_FLASH => self.end_flash(),
                 T_SOUND => {
                     self.read_sound();
                     self.wake();
@@ -3272,6 +3554,10 @@ impl App {
                 T_CLOCK => {
                     self.clock_timer();
                     self.ring();
+                    // Pod hrou alebo filmom ostrov nevidno, nemeria sa ani záťaž.
+                    if self.settings.strain && !self.hidden {
+                        tasks::watch(&self.strain, self.view, MSG_STRAIN);
+                    }
                     self.refresh_weather();
                     self.sys.read_battery();
                     self.redraw_desk();
@@ -3385,6 +3671,7 @@ impl App {
     }
 
     fn set_hidden(&mut self, hidden: bool) {
+        self.end_flash();
         self.hidden = hidden;
         if hidden {
             self.agents.release();
@@ -3426,7 +3713,7 @@ impl App {
                 }
             }
         } else if let Some(s) = &mut self.strip {
-            let r = s.tick(&self.g, &self.settings.theme());
+            let r = s.tick(&self.g, &self.settings.theme_of(settings::GAME));
             self.check(r);
         }
         // Nad videom stačí pozerať sa zriedkavejšie, či ho nevystriedala hra.
@@ -3508,7 +3795,12 @@ impl App {
                 let (x, y) = mouse(lp);
                 let m = (x + self.input_at.0 as f32, y + self.input_at.1 as f32);
                 if let Some(
-                    a @ (Action::Seek | Action::Volume | Action::Bright | Action::MicLevel | Action::AppLevel(_)),
+                    a @ (Action::Seek
+                    | Action::Volume
+                    | Action::Bright
+                    | Action::Warm
+                    | Action::MicLevel
+                    | Action::AppLevel(_)),
                 ) = self.ui.under(m).map(|h| h.a)
                 {
                     unsafe { SetCapture(self.input) };
@@ -3577,6 +3869,9 @@ impl App {
         match msg {
             WM_CLOSE => {
                 let w = self.win.take()?;
+                if w.catch.is_some() {
+                    self.hold_keys();
+                }
                 unsafe { _ = DestroyWindow(w.hwnd) };
                 self.timer(T_TRIM, 2000);
             }
@@ -3608,7 +3903,17 @@ impl App {
                     self.slide(a, Some(m.0), 0.0);
                 }
             }
+            WM_KEYDOWN | WM_SYSKEYDOWN if win.catch.is_some() => self.caught(wp.0 as u32, (lp.0 >> 16 & 0x1ff) as u32),
+            // PrtSc hlási Windows iba pri pustení.
+            WM_KEYUP | WM_SYSKEYUP if win.catch.is_some() && wp.0 == VK_SNAPSHOT.0 as usize => self.caught(wp.0 as u32, 0),
+            // Alt s klávesom by inak zapípal alebo otvoril ponuku okna.
+            WM_SYSCHAR => {}
+            WM_KILLFOCUS if win.catch.is_some() => self.hold_keys(),
             WM_LBUTTONDOWN => {
+                if win.catch.is_some() {
+                    self.hold_keys();
+                }
+                let win = self.win.as_mut()?;
                 let m = mouse(lp);
                 win.ui.focus = None;
                 win.dirty = true;
@@ -3665,10 +3970,10 @@ impl App {
         let now = match a {
             Action::DockSize => &mut s.dock.size,
             Action::DockZoom => &mut s.dock.zoom,
-            Action::LookTone(i) => &mut s.look.colors[win.part][i],
-            Action::LookEdge => &mut s.look.edge,
-            Action::LookRound => &mut s.look.round,
-            Action::LookAlpha => &mut s.look.alpha,
+            Action::LookTone(i) => &mut s.skin_mut(win.area).look_mut().colors[win.part][i],
+            Action::LookEdge => &mut s.skin_mut(win.area).look_mut().edge,
+            Action::LookRound => &mut s.skin_mut(win.area).look_mut().round,
+            Action::LookAlpha => &mut s.skin_mut(win.area).look_mut().alpha,
             Action::Size => &mut s.size,
             _ => &mut s.open_size,
         };

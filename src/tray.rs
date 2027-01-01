@@ -30,7 +30,7 @@ pub struct Icon {
     call: u32,
     version: u32,
     hidden: bool,
-    pub tip: String,
+    tip: String,
     pub px: Option<Arc<Pixels>>,
 }
 
@@ -39,6 +39,12 @@ impl Icon {
     fn system(&self) -> bool {
         let rest = [0xae, 0x20, 0x78, 0xe3, 0x23, 0x29, 0x42, 0x82, 0xc1, 0xe4, 0x1c, 0xb6, 0x7d, 0x5b, 0x9c];
         self.guid.is_some_and(|g| matches!(g[0], 0x73..=0x75) && g[1..] == rest)
+    }
+
+    /// Popis od appky, bez neho názov jej súboru.
+    pub fn name(&self) -> &str {
+        let file = || std::path::Path::new(&self.app).file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+        if self.tip.trim().is_empty() { file() } else { &self.tip }
     }
 
     /// Pošle appke kliknutie tak, ako by ho poslal panel úloh.

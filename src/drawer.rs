@@ -629,7 +629,7 @@ fn run(url: &str, island: HWND, r: RECT) -> Result<()> {
             island,
             k,
             size: (w as f32 / k, h as f32 / k),
-            theme: Settings::load().theme(),
+            theme: Settings::load().theme_of(crate::settings::WEB),
             ctl: None,
             web: None,
             shown: false,

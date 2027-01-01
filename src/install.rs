@@ -184,6 +184,8 @@ pub fn uninstall() {
     let wipe = say(ask, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
     stop_running();
     crate::taskbar::give_back_space();
+    crate::banners::give_back();
+    crate::accent::give_back();
     // Hook, ktorý vedie na zmazaný súbor, by agentovi pri každom kroku hlásil chybu.
     for i in (0..links::AGENTS.len()).filter(|i| links::status(*i) == links::Status::On) {
         links::set(i, false);

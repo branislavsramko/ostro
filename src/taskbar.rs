@@ -54,7 +54,7 @@ const LABEL: f32 = 45.0;
 /// Výška ostrovčeka.
 const ISLE: f32 = 56.0;
 
-pub use islands::{Info, Isle, TRAIL, code_in};
+pub use islands::{Info, Isle, TRAIL, code_in, memory};
 
 const BIN: &str = "shell:RecycleBinFolder";
 
@@ -117,6 +117,7 @@ pub fn guard() {
     enlarge(None, HWND::default());
     show_windows_bar(true);
     give_back_space();
+    crate::banners::give_back();
 }
 
 /// Súbor existuje, kým má panel Windows automatické skrývanie zapnuté od Ostra. Prežije aj vypnutie počítača.
@@ -863,7 +864,7 @@ impl Bar {
             let px = i.px.as_ref()?;
             self.icon_pics.iter().find(|x| Arc::ptr_eq(&x.0, px)).map(|x| x.1.clone())
         };
-        self.icons.iter().map(|i| (pic(i), i.tip.as_str())).collect()
+        self.icons.iter().map(|i| (pic(i), i.name())).collect()
     }
 
     pub fn tray_count(&self) -> usize {
@@ -1231,10 +1232,14 @@ impl Bar {
                 let x = ((r.left + r.right - width) / 2.0).min(main as f32 / k - width - 2.0).max(2.0);
                 let tag = rect(x, (r.top - 43.0).max(1.0), width, 27.0);
                 p.wear(None);
-                let solid = if self.look.light { rgb(0xf7f6fa) } else { rgb(0x201e29) };
-                p.fill(tag, 8.0 * th.round, fade(solid, 0.92));
+                let solid = match self.look.light {
+                    light if !default_look(th, light) => th.bg,
+                    true => rgb(0xf7f6fa),
+                    false => rgb(0x201e29),
+                };
+                p.fill(tag, ROUND_S * th.round, fade(solid, 0.92));
                 p.wear(Some(th));
-                p.stroke(tag, 8.0 * th.round, 1.0, fade(WHITE, 0.14));
+                p.stroke(tag, ROUND_S * th.round, 1.0, fade(WHITE, 0.14));
                 p.text(name, tag, Font::Regular, 12.5, Align::Center, WHITE);
             }
         }
@@ -1276,12 +1281,12 @@ impl Bar {
         peek.shots.retain(|s| item.wins.contains(&s.0));
         let p = peek.pane.surf.begin(g);
         p.place(0.0, 0.0, k);
-        glass(&p, rect(0.0, 0.0, w, h), 14.0, th, 0.98);
+        glass(&p, rect(0.0, 0.0, w, h), ROUND_L, th, 0.98);
         for (i, &win) in item.wins.iter().take(cols * rows).enumerate() {
             let (left, top) = (PAD / 2.0 + (i % cols) as f32 * TILE.0, PAD / 2.0 + (i / cols) as f32 * TILE.1);
             let tile = rect(left + 2.0, top + 2.0, TILE.0 - 4.0, TILE.1 - 4.0);
             let hot = ui.hot(rect(left, top, TILE.0, TILE.1), Action::Bar(Slot::Win(i)));
-            let round = 10.0 * th.round;
+            let round = ROUND_M * th.round;
             p.fill(tile, round, fade(WHITE, if hot { 0.11 } else { 0.05 }));
             if hot {
                 p.stroke(tile, round, 1.5, th.accent);
@@ -1294,7 +1299,7 @@ impl Bar {
             let shut = rect(left + TILE.0 - 32.0, top + 5.0, 24.0, 24.0);
             let over = ui.hot(shut, Action::Bar(Slot::Shut(i)));
             if over {
-                p.fill(shut, 7.0, fade(crate::panels::RED, 0.9));
+                p.fill(shut, ROUND_S, fade(crate::panels::RED, 0.9));
             }
             let ink = fade(WHITE, if hot { 0.95 } else { 0.4 });
             p.icon(icons::CLOSE, shut.left + 12.0, shut.top + 12.0, 13.0, 2.2, ink);
@@ -1399,7 +1404,7 @@ fn default_look(th: &Theme, light: bool) -> bool {
     th.id == "black" && (light || th.edge.is_none())
 }
 
-fn accent(th: &Theme, light: bool) -> crate::gfx::Color {
+pub(crate) fn accent(th: &Theme, light: bool) -> crate::gfx::Color {
     if default_look(th, light) { rgb(0x8b7cf6) } else { th.accent }
 }
 
@@ -1432,7 +1437,7 @@ fn frosted(
         p.place(0.0, 0.0, k);
     }
     let tint = match () {
-        _ if light => rgb(if solid { 0xf7f6fa } else { 0xf4f2f8 }),
+        _ if light && default_look(th, light) => rgb(if solid { 0xf7f6fa } else { 0xf4f2f8 }),
         _ if default_look(th, light) => rgb(if solid { 0x201e29 } else { 0x1d1b26 }),
         _ => th.bg,
     };
@@ -1766,8 +1771,8 @@ mod tests {
             let plain = Dock::default();
             let large = Dock { size: 1.3, zoom: 1.0, hide: true, dots: false, ..plain };
             let mut own = settings::Settings::default();
-            (own.look.on, own.look.colors[0], own.look.colors[2]) = (true, [0.1, 0.05, 0.95], [0.6, 0.5, 0.15]);
-            (own.look.edge, own.look.round) = (3.0, 0.5);
+            (own.skin.looks[0].on, own.skin.looks[0].colors[0], own.skin.looks[0].colors[2]) = (true, [0.1, 0.05, 0.95], [0.6, 0.5, 0.15]);
+            (own.skin.looks[0].edge, own.skin.looks[0].round) = (3.0, 0.5);
             for (name, mag, look, th) in [
                 ("pokoj", 0.0, plain, THEMES[0]),
                 ("mys", 1.0, plain, THEMES[0]),
@@ -1808,18 +1813,18 @@ mod tests {
             let apple = Dock { style: Style::Apple, ..plain };
             let islands = Dock { style: Style::Islands, ..plain };
             let mut light = settings::Settings::default();
-            light.dock.light = true;
+            light.skin.light = true;
             b.mag_x = PAD + APP * 1.5;
             for (name, mag, look, th) in [
                 ("apple", 0.0, apple, THEMES[0]),
                 ("apple-kos", 0.0, apple, THEMES[0]),
                 ("apple-mys", 1.0, apple, THEMES[0]),
-                ("apple-svetly", 0.0, Dock { light: true, ..apple }, light.dock_theme()),
+                ("apple-svetly", 0.0, Dock { light: true, ..apple }, light.theme()),
                 ("apple-vlavo", 1.0, Dock { side: Side::Left, ..apple }, THEMES[0]),
                 ("apple-vpravo", 0.0, Dock { side: Side::Right, ..apple }, THEMES[0]),
                 ("ostrovy", 0.0, islands, THEMES[0]),
                 ("ostrovy-spojene", 0.0, Dock { join: true, ..islands }, THEMES[0]),
-                ("ostrovy-svetle", 0.0, Dock { light: true, ..islands }, light.dock_theme()),
+                ("ostrovy-svetle", 0.0, Dock { light: true, ..islands }, light.theme()),
             ] {
                 b.look = look;
                 b.full = name == "apple-kos";

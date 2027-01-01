@@ -99,7 +99,7 @@ fn top<T: PartialOrd + Copy>(
 }
 
 /// Obsadená a celá pamäť v bajtoch.
-fn memory() -> (u64, u64) {
+pub fn memory() -> (u64, u64) {
     let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     _ = unsafe { GlobalMemoryStatusEx(&mut m) };
     (m.ullTotalPhys - m.ullAvailPhys, m.ullTotalPhys)
@@ -461,13 +461,13 @@ impl Bar {
         let all = rect(0.0, 0.0, w, h);
         p.wear(None);
         let tint = match () {
-            _ if light => rgb(0xf4f2f8),
+            _ if light && default_look(th, light) => rgb(0xf4f2f8),
             _ if default_look(th, light) => rgb(0x1d1b26),
             _ => th.bg,
         };
-        p.fill(all, 16.0 * th.round, fade(tint, 0.97));
+        p.fill(all, ROUND_L * th.round, fade(tint, 0.97));
         p.wear(Some(th));
-        p.stroke(rect(0.5, 0.5, w - 1.0, h - 1.0), 16.0 * th.round, 1.0, fade(WHITE, 0.14));
+        p.stroke(rect(0.5, 0.5, w - 1.0, h - 1.0), ROUND_L * th.round, 1.0, fade(WHITE, 0.14));
         let color = accent(th, light);
         let dim = fade(WHITE, 0.6);
         let title = |name: &str, side: &str| {
@@ -491,7 +491,7 @@ impl Bar {
                 }
                 let b = rect(14.0, h - 49.0, w - 28.0, 35.0);
                 let hot = ui.hot(b, Action::Bar(Slot::Isle(Isle::Clean)));
-                p.fill(b, 10.0 * th.round, fade(WHITE, if hot { 0.16 } else { 0.09 }));
+                p.fill(b, ROUND_M * th.round, fade(WHITE, if hot { 0.16 } else { 0.09 }));
                 p.text(tr("Uvoľniť miesto"), b, Font::Regular, 13.0, Align::Center, WHITE);
             }
             _ => {

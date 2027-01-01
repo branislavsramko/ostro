@@ -369,7 +369,7 @@ pub fn page(p: &Painter, ui: &mut Ui, d: &Page, scroll: f32) {
         let j = &all[i];
         let ask = j.asks.first();
         let (icon, color) = look(j.state);
-        p.fill(r, 14.0, if j.state == State::Waits { fade(ORANGE, 0.2) } else { fade(WHITE, 0.07) });
+        p.fill(r, ROUND_M, if j.state == State::Waits { fade(ORANGE, 0.2) } else { fade(WHITE, 0.07) });
         bubble(p, icon, rect(r.left + 11.0, r.top + 11.0, 32.0, 32.0), color);
         let line = |y: f32, w: f32| rect(r.left + 55.0, r.top + y, w, 20.0);
         p.text(j.title(), line(7.0, 330.0), Font::Semibold, 14.5, Align::Left, WHITE);
@@ -464,7 +464,7 @@ pub fn alert(p: &Painter, ui: &mut Ui, j: &Job) {
 
     let all = lines(&a.text);
     let box_ = rect(28.0, 80.0, w - 56.0, LINE * all.len().max(1) as f32 + 12.0);
-    p.fill(box_, 11.0, fade(WHITE, 0.08));
+    p.fill(box_, ROUND_M, fade(WHITE, 0.08));
     let room = w - 56.0 - 24.0;
     let mut fits = a.whole && p.width(&a.tool, Font::Regular, 13.5) <= w - 122.0;
     for (i, l) in all.iter().enumerate() {

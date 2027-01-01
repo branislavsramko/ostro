@@ -2,6 +2,23 @@
 //! `M x y` začiatok, `L x y` čiara, `C` bezier, `Z` uzavrieť,
 //! `O cx cy r` kruh, `R x y w h r` zaoblený obdĺžnik, `A cx cy r od do` oblúk v stupňoch.
 
+pub const PEN: &str = "M 4 20 L 5.2 15.4 L 16.4 4.2 L 19.8 7.6 L 8.6 18.8 Z M 14 6.6 L 17.4 10";
+pub const LINE: &str = "M 5 19 L 19 5";
+pub const ARROW: &str = "M 5 19 L 19 5 M 10 5 L 19 5 L 19 14";
+pub const FRAME: &str = "R 3.6 5.6 16.8 12.8 1.4";
+pub const MARKER: &str = "M 7 14 L 15.4 4.4 L 19.8 8.2 L 11.4 17.8 L 7.4 18 Z M 4 21 L 14 21";
+pub const LETTER: &str = "M 5 8 L 5 5 L 19 5 L 19 8 M 12 5 L 12 19 M 9 19 L 15 19";
+pub const BLUR: &str = "M 12 3.4 C 8 8.6 5.6 11.4 5.6 14.4 C 5.6 22.6 18.4 22.6 18.4 14.4 C 18.4 11.4 16 8.6 12 3.4 Z";
+pub const COVER: &str = "R 3.6 5.6 16.8 12.8 1.4 M 4.4 13.6 L 11.8 6 M 6 18 L 17.6 6 M 12.2 18 L 19.8 10.2";
+pub const NUMBER: &str = "O 12 12 8.6 M 9.8 9.6 L 12.4 7.8 L 12.4 16.4";
+pub const PRINT: &str = "M 7 9 L 7 3.6 L 17 3.6 L 17 9 M 7 17 L 4 17 L 4 9 L 20 9 L 20 17 L 17 17 M 7 14 L 17 14 L 17 20.6 L 7 20.6 Z";
+pub const SCAN: &str = "M 3.6 8 L 3.6 3.6 L 8 3.6 M 16 3.6 L 20.4 3.6 L 20.4 8 M 20.4 16 L 20.4 20.4 L 16 20.4 M 8 20.4 L 3.6 20.4 L 3.6 16 M 8 9 L 16 9 M 12 9 L 12 16";
+pub const UNDO: &str = "M 8.4 5 L 4 9.4 L 8.4 13.8 M 4 9.4 L 14 9.4 C 21.6 9.4 21.6 19 14 19 L 9 19";
+pub const CAMERA: &str = "M 3 8.4 C 3 7.4 3.7 6.8 4.7 6.8 L 7.6 6.8 L 9.4 4 L 14.6 4 L 16.4 6.8 L 19.3 6.8 C 20.3 6.8 21 7.4 21 8.4 L 21 18 C 21 19 20.3 19.7 19.3 19.7 L 4.7 19.7 C 3.7 19.7 3 19 3 18 Z O 12 13 3.8";
+pub const MOUSE: &str = "R 6 3 12 18 6 M 12 7 L 12 10.4";
+pub const PHONE: &str = "R 6.4 2.6 11.2 18.8 2.6 M 10.6 18.2 L 13.4 18.2";
+pub const GAMEPAD: &str = "R 2.6 6.4 18.8 11.2 5.6 M 6 12 L 10 12 M 8 10 L 8 14 O 16.6 10.6 0.6 O 14.6 13.4 0.6";
+pub const KEYBOARD: &str = "R 2.6 5.6 18.8 12.8 2.4 M 6.4 9.6 L 6.5 9.6 M 10 9.6 L 10.1 9.6 M 13.8 9.6 L 13.9 9.6 M 17.5 9.6 L 17.6 9.6 M 7.6 14.4 L 16.4 14.4";
 pub const MUSIC: &str = "O 6.8 17.6 2.8 O 17 15.6 2.8 M 9.6 17.6 L 9.6 6.2 L 19.8 4 L 19.8 15.6";
 pub const GLOBE: &str = "O 12 12 9 M 3 12 L 21 12 M 12 3 C 7.4 7.5 7.4 16.5 12 21 M 12 3 C 16.6 7.5 16.6 16.5 12 21";
 pub const BELL: &str = "M 4.5 17 C 6.4 15 6 13 6 10.5 C 6 2.2 18 2.2 18 10.5 C 18 13 17.6 15 19.5 17 Z M 10 20.4 C 10.8 21.4 13.2 21.4 14 20.4";
@@ -15,6 +32,7 @@ pub const GEAR: &str = "O 12 12 2.8 O 12 12 6.6 M 12 5.4 L 12 3 M 12 18.6 L 12 2
 pub const PALETTE: &str = "M 12 3 C 6.6 3 3 7 3 12 C 3 17 7 21 11.8 21 C 14.2 21 14.4 19.4 13.7 18.2 C 12.9 16.7 13.9 15 15.7 15 L 17.4 15 C 19.8 15 21 13.6 21 11.4 C 21 6.6 17 3 12 3 Z O 7.6 11.6 0.7 O 10.4 7.4 0.7 O 15.4 7.8 0.7";
 pub const SPEAKER: &str =
     "M 4 9.6 L 7.4 9.6 L 12 5.6 L 12 18.4 L 7.4 14.4 L 4 14.4 Z A 12 12 4 -40 40 A 12 12 8 -42 42";
+pub const SPEAKER_OFF: &str = "M 4 9.6 L 7.4 9.6 L 12 5.6 L 12 18.4 L 7.4 14.4 L 4 14.4 Z M 15.6 9.4 L 20.8 14.6 M 20.8 9.4 L 15.6 14.6";
 pub const INFO: &str = "O 12 12 9 M 12 11 L 12 16.4 M 12 7.6 L 12 7.7";
 pub const PIN: &str =
     "M 9 3 L 15 3 L 14.4 10 L 17.6 13.6 L 6.4 13.6 L 9.6 10 Z M 11.8 13.6 L 12.2 13.6 L 12.2 21 L 11.8 21 Z";
@@ -37,6 +55,9 @@ pub const IMAGE: &str = "R 3 4 18 16 3 O 8.5 9.5 1.6 M 4 17.5 L 9.5 13 L 13 16 L
 pub const PAGE: &str = "M 5 3 L 14 3 L 19 8 L 19 21 L 5 21 Z M 14 3 L 14 8 L 19 8";
 pub const WIFI: &str = "A 12 19 4.6 -135 -45 A 12 19 9.4 -135 -45 A 12 19 14.2 -135 -45 O 12 18.6 0.7";
 pub const BLUETOOTH: &str = "M 6.6 7.6 L 17 16.4 L 12 21 L 12 3 L 17 7.6 L 6.6 16.4";
+pub const AIRPLANE: &str = "M 12 2.8 C 13.2 2.8 13.8 4 13.8 5.4 L 13.8 9.2 L 21 13.6 L 21 15.6 L 13.8 13.4 L 13.8 17.8 L 16.2 19.6 L 16.2 21 L 12 20 L 7.8 21 L 7.8 19.6 L 10.2 17.8 L 10.2 13.4 L 3 15.6 L 3 13.6 L 10.2 9.2 L 10.2 5.4 C 10.2 4 10.8 2.8 12 2.8 Z";
+pub const HOTSPOT: &str = "O 12 12 1.4 A 12 12 5 -50 50 A 12 12 5 130 230 A 12 12 9 -50 50 A 12 12 9 130 230";
+pub const ACCESS: &str = "O 12 4.6 1.8 M 4.4 8.8 L 10 10.2 L 14 10.2 L 19.6 8.8 M 10 10.2 L 10 14.6 L 8 21 M 14 10.2 L 14 14.6 L 16 21 M 10 14.6 L 14 14.6";
 pub const SUN: &str = "O 12 12 4 M 12 2.6 L 12 4.6 M 12 19.4 L 12 21.4 M 2.6 12 L 4.6 12 M 19.4 12 L 21.4 12 M 5.4 5.4 L 6.8 6.8 M 17.2 17.2 L 18.6 18.6 M 5.4 18.6 L 6.8 17.2 M 17.2 6.8 L 18.6 5.4";
 pub const NIGHT: &str = "A 12 12 4 90 270 Z M 12 3 L 12 5 M 12 19 L 12 21 M 3 12 L 5 12 M 5.6 5.6 L 7 7 M 5.6 18.4 L 7 17 M 16 8 L 20 8 M 16 12 L 21 12 M 16 16 L 20 16";
 pub const MOON: &str = "M 10 3.6 C 8.4 9.6 13.6 15.6 20.2 14.2 C 18.8 18.2 15.4 20.6 11.6 20.6 C 6.6 20.6 3 16.8 3 12 C 3 8 5.8 4.6 10 3.6 Z";
@@ -155,9 +176,9 @@ mod tests {
         for p in [
             MUSIC, GLOBE, BELL, RELOAD, OPEN, RECORD, FOLDER, CLIPBOARD, GRID, SLIDERS, DOTS, HEADSET, GEAR, PALETTE,
             SPEAKER, INFO, PREV, NEXT, PLAY, PAUSE, HEART, PIN, TRASH, CLOSE, CHECK, LEFT, RIGHT, TEXT, LINK, IMAGE,
-            PAGE, SHEET, FOLD, WIFI, BLUETOOTH, SUN, NIGHT, MOON, LEAF, GAUGE, BOLT, MIC, MIC_OFF, SEARCH, POWER, LOCK, TARGET, CUP,
+            PAGE, SHEET, FOLD, WIFI, BLUETOOTH, AIRPLANE, HOTSPOT, ACCESS, SUN, NIGHT, MOON, LEAF, GAUGE, BOLT, MIC, MIC_OFF, SEARCH, POWER, LOCK, TARGET, CUP,
             CLOUD, RAIN, SNOW, STORM, FOG, DESKTOP, BOT, UP, DOWN, HOME, DOWNLOAD, VIDEO, DRIVE, STAR, HISTORY,
-            SIDEBAR, PANES, EYE, PLUS, MINUS, SQUARE, SQUARES,
+            SIDEBAR, PANES, EYE, PLUS, MINUS, SQUARE, SQUARES, MOUSE, PHONE, GAMEPAD,
         ] {
             let segs = parse(p);
             assert!(matches!(segs[0], Seg::Move(..)));

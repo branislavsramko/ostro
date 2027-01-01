@@ -70,6 +70,7 @@ pub enum Act {
     /// Potvrdiť výber pre dialóg Windows a písať v ňom názov.
     PickOk,
     PickName,
+    PickKind,
     Tab(usize, usize),
     TabClose(usize, usize),
     TabNew(usize),
@@ -142,6 +143,12 @@ fn island() -> Option<HWND> {
     unsafe { FindWindowW(w!("OstroView"), None) }.ok()
 }
 
+/// Pošle súbory na policu, bez bežiaceho ostrova ich tam zapíše rovno.
+pub fn shelve(files: &[PathBuf]) -> std::io::Result<()> {
+    let text = files.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n");
+    if island().is_some_and(|h| send(h, SHELF, &text)) { Ok(()) } else { crate::files::Shelf::load().add(files.to_vec()) }
+}
+
 pub fn island_runs() -> bool {
     island().is_some()
 }
@@ -184,7 +191,7 @@ fn send(h: HWND, what: usize, text: &str) -> bool {
 
 /// Iba čo správca potrebuje, v nastaveniach je aj poloha a kľúč pre mobil.
 fn looks(s: &Settings) -> Settings {
-    Settings { language: s.language, theme: s.theme, look: s.look, ..Default::default() }
+    Settings { language: s.language, skin: s.skin, skins: s.skins, ..Default::default() }
 }
 
 /// Ostrov zmenil nastavenia, otvorený správca sa hneď prispôsobí.
@@ -626,7 +633,7 @@ fn run(path: &str, pick: Option<picking::Pick>) -> Result<()> {
         // Priečinky sa čítajú, kým sa pripravuje okno a grafika.
         for p in panes.iter_mut().take(1 + usize::from(saved.dual)) {
             next += 1;
-            start_reading(p.tab_mut(), next, saved.hidden, true, &tx);
+            start_reading(p.tab_mut(), next, saved.hidden, true, pick.as_ref().map_or("", |p| p.mask()), &tx);
         }
         let t = tx.clone();
         std::thread::spawn(move || {
@@ -648,7 +655,7 @@ fn run(path: &str, pick: Option<picking::Pick>) -> Result<()> {
             lpszClassName: class,
             ..Default::default()
         });
-        let r = first_place(saved.window);
+        let r = first_place(saved.window, (1240.0, 780.0));
         let hwnd = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP,
             class,
@@ -677,7 +684,7 @@ fn run(path: &str, pick: Option<picking::Pick>) -> Result<()> {
             g,
             ui: Ui::default(),
             icons: Icons::new(hwnd, MSG_NEWS),
-            th: set.theme(),
+            th: set.theme_of(settings::FILES),
             k: GetDpiForWindow(hwnd) as f32 / 96.0,
             size,
             max: false,
@@ -722,13 +729,40 @@ fn run(path: &str, pick: Option<picking::Pick>) -> Result<()> {
         if with(|m| m.pick.is_some()) == Some(true) {
             // shortcut: počas výberu je navrchu, inak by ho dialóg prekryl, ak Windows nedá popredie.
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-            SetTimer(Some(hwnd), picking::T_PICK, 500, None);
+            SetTimer(Some(hwnd), picking::T_PICK, 150, None);
         }
         pump();
         MANAGER.take();
         archive::clean_temp(true);
     }
     Ok(())
+}
+
+/// Priehľadnosť okna na pozadí, ktoré rozmaže Windows.
+pub fn alpha(th: &Theme) -> f32 {
+    if th.glass { th.alpha.min(0.62) } else { th.alpha }
+}
+
+/// Okno podľa témy: rám, svetlý alebo tmavý režim a rozmazané pozadie.
+pub fn dress_window(h: HWND, th: &Theme) {
+    let bg = th.bg;
+    let dark = BOOL::from(0.3 * bg.r + 0.59 * bg.g + 0.11 * bg.b < 0.5);
+    let color = |c: Color| {
+        let b = |x: f32| (x * 255.0).round() as u32;
+        COLORREF(b(c.r) | b(c.g) << 8 | b(c.b) << 16)
+    };
+    const DWMWA_COLOR_DEFAULT: COLORREF = COLORREF(0xffff_ffff);
+    let edge = th.edge.filter(|e| e.1 > 0.0).map_or(DWMWA_COLOR_DEFAULT, |e| color(e.0));
+    let through = alpha(th) < 1.0;
+    let back = if through { DWMSBT_TRANSIENTWINDOW } else { DWMSBT_NONE };
+    let m = if through { -1 } else { 0 };
+    let margins = MARGINS { cxLeftWidth: m, cxRightWidth: m, cyTopHeight: m, cyBottomHeight: m };
+    unsafe {
+        let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
+        let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, (&raw const edge).cast(), 4);
+        let _ = DwmSetWindowAttribute(h, DWMWA_SYSTEMBACKDROP_TYPE, (&raw const back).cast(), 4);
+        let _ = DwmExtendFrameIntoClientArea(h, &margins);
+    }
 }
 
 /// Celé okno plynulo prekreslí iba grafická karta.
@@ -806,7 +840,7 @@ fn target(path: &str, from: &Path) -> Option<(PathBuf, Option<OsString>)> {
 }
 
 /// Uložené miesto okna, ak je stále na niektorom monitore, inak stred hlavného.
-fn first_place(saved: Option<[i32; 4]>) -> RECT {
+pub fn first_place(saved: Option<[i32; 4]>, size: (f32, f32)) -> RECT {
     let r = saved.map(|[l, t, r, b]| RECT { left: l, top: t, right: r, bottom: b });
     let a = work_area(&r.unwrap_or_default());
     if let Some(r) = r
@@ -818,17 +852,17 @@ fn first_place(saved: Option<[i32; 4]>) -> RECT {
         return r;
     }
     let k = unsafe { GetDpiForSystem() } as f32 / 96.0;
-    let (w, h) = (((1240.0 * k) as i32).min(a.right - a.left), ((780.0 * k) as i32).min(a.bottom - a.top));
+    let (w, h) = (((size.0 * k) as i32).min(a.right - a.left), ((size.1 * k) as i32).min(a.bottom - a.top));
     let (x, y) = ((a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2);
     RECT { left: x, top: y, right: x + w, bottom: y + h }
 }
 
 /// Prečíta priečinok na vlákne. Ak sú riadky známe, iba ich nanovo zoradí.
 /// `watch` = zmeny v ňom sa majú aj sledovať.
-fn start_reading(t: &mut Tab, job: u64, hidden: bool, watch: bool, tx: &Sender<News>) {
+fn start_reading(t: &mut Tab, job: u64, hidden: bool, watch: bool, mask: &str, tx: &Sender<News>) {
     let hidden = hidden || t.find.as_ref().is_some_and(|f| f.shows_hidden());
     if let Some(f) = &mut t.find {
-        let view = View { sort: t.sort, hidden, filter: t.filter.clone() };
+        let view = View { sort: t.sort, hidden, filter: t.filter.clone(), mask: mask.into() };
         if t.state != State::Unread && f.on {
             // Vlákno zoradí výsledky po novom samo. Keď skončí, prečítajú sa ešte raz.
             *f.view.lock().unwrap() = Some(view);
@@ -859,7 +893,7 @@ fn start_reading(t: &mut Tab, job: u64, hidden: bool, watch: bool, tx: &Sender<N
         _ => {}
     }
     let (id, path, sort, tx) = (t.id, t.path.clone(), t.sort, tx.clone());
-    let filter = t.filter.clone();
+    let (filter, mask) = (t.filter.clone(), mask.to_string());
     let results = t.find.as_ref().map(|f| (f.seek.clone(), t.rows.clone()));
     let watch = watch && (bin || !far) && t.watch.is_none() && results.is_none();
     std::thread::spawn(move || {
@@ -872,7 +906,7 @@ fn start_reading(t: &mut Tab, job: u64, hidden: bool, watch: bool, tx: &Sender<N
             None => read(&path),
         };
         let list = rows.map_or_else(|| again().map(Arc::new), Ok).map(|rows| Listing {
-            order: order(&rows, sort, hidden, &filter),
+            order: order(&rows, sort, hidden, &filter, &mask),
             rows,
             free: if fresh && !far { space(&path).map(|s| s.0) } else { None },
             watch,
@@ -900,7 +934,7 @@ fn hunting(hunt: &Arc<Hunt>, view: &Mutex<Option<View>>, id: u64, job: u64, tx: 
             let mut rows = hunt.rows.lock().unwrap();
             let rows = Arc::new(if done { std::mem::take(&mut *rows) } else { rows.clone() });
             (told, set) = (rows.len(), now);
-            let order = order(&rows, set.sort, set.hidden, &set.filter);
+            let order = order(&rows, set.sort, set.hidden, &set.filter, &set.mask);
             let list = Listing { order, rows, free: None, watch: None, more: !done };
             (took, last) = (from.elapsed(), Instant::now());
             tell(tx, News::List(id, job, Ok(list), took));
@@ -962,7 +996,7 @@ impl Manager {
         p.strip.stale();
         // Sledovaný priečinok by sa nedal presunúť ani zmazať.
         let watch = !self.work.queue.holds(&p.tab().path);
-        start_reading(p.tab_mut(), job, hidden, watch, &self.tx);
+        start_reading(p.tab_mut(), job, hidden, watch, self.pick.as_ref().map_or("", |p| p.mask()), &self.tx);
         if !self.panes.iter().flat_map(|p| &p.tabs).any(|t| archive::split(&t.path).is_some()) {
             archive::forget();
         }
@@ -1193,6 +1227,11 @@ impl Manager {
 
     /// Koľko zaberá obsah priečinka. Po priečinkoch sa potom chodí na tej istej karte.
     fn show_space(&mut self, dir: PathBuf) {
+        self.show_use(dir, Seek::Space);
+    }
+
+    /// Miesto po priečinkoch alebo najväčšie a staré súbory.
+    fn show_use(&mut self, dir: PathBuf, seek: Seek) {
         let pane = self.active;
         if self.on_server(pane) {
             return;
@@ -1200,7 +1239,7 @@ impl Manager {
         if archive::split(&dir).is_some() {
             return self.toast(tr("Priečinok v archíve sa takto prejsť nedá").into(), false);
         }
-        if self.panes[pane].tab().space() {
+        if self.panes[pane].tab().space() && matches!(seek, Seek::Space) {
             self.panes[pane].tab_mut().go(dir, None);
         } else {
             if self.panes[pane].tab().find.is_none() {
@@ -1208,7 +1247,7 @@ impl Manager {
             }
             self.panes[pane].tab_mut().sort = Sort { by: By::Size, down: true };
         }
-        self.panes[pane].tab_mut().search(Find::with(Seek::Space));
+        self.panes[pane].tab_mut().search(Find::with(seek));
         self.load(pane);
     }
 
@@ -1436,30 +1475,11 @@ impl Manager {
 
     /// Pozadie cez ktoré vidno, vtedy ho rozmaže Windows.
     pub fn alpha(&self) -> f32 {
-        if self.th.glass { self.th.alpha.min(0.62) } else { self.th.alpha }
+        alpha(&self.th)
     }
 
-    /// Okno podľa témy: rám, svetlý alebo tmavý režim a rozmazané pozadie.
     fn wear(&mut self) {
-        let bg = self.th.bg;
-        let dark = BOOL::from(0.3 * bg.r + 0.59 * bg.g + 0.11 * bg.b < 0.5);
-        let color = |c: Color| {
-            let b = |x: f32| (x * 255.0).round() as u32;
-            COLORREF(b(c.r) | b(c.g) << 8 | b(c.b) << 16)
-        };
-        const DWMWA_COLOR_DEFAULT: COLORREF = COLORREF(0xffff_ffff);
-        let edge = self.th.edge.filter(|e| e.1 > 0.0).map_or(DWMWA_COLOR_DEFAULT, |e| color(e.0));
-        let through = self.alpha() < 1.0;
-        let back = if through { DWMSBT_TRANSIENTWINDOW } else { DWMSBT_NONE };
-        let m = if through { -1 } else { 0 };
-        let margins = MARGINS { cxLeftWidth: m, cxRightWidth: m, cyTopHeight: m, cyBottomHeight: m };
-        unsafe {
-            let h = self.hwnd;
-            let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
-            let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, (&raw const edge).cast(), 4);
-            let _ = DwmSetWindowAttribute(h, DWMWA_SYSTEMBACKDROP_TYPE, (&raw const back).cast(), 4);
-            let _ = DwmExtendFrameIntoClientArea(h, &margins);
-        }
+        dress_window(self.hwnd, &self.th);
         self.panes.iter_mut().for_each(|p| p.strip.stale());
         self.look.iter_mut().for_each(|l| l.stale());
         self.dirty = true;
@@ -1468,7 +1488,11 @@ impl Manager {
     /// Názov okna na paneli úloh je otvorený priečinok.
     fn title(&self) {
         let here = self.panes[self.active].tab().label();
-        let what = self.pick.as_ref().map(|p| if p.target.save { tr("Uložiť ako") } else { tr("Otvoriť") });
+        let what = self.pick.as_ref().map(|p| match p.target {
+            crate::pick::Target { save: true, .. } => tr("Uložiť ako"),
+            crate::pick::Target { folder: true, .. } => tr("Vybrať priečinok"),
+            _ => tr("Otvoriť"),
+        });
         let t = HSTRING::from(match what {
             Some(w) => format!("{w}: {here} – Ostro"),
             None => format!("{here} – Ostro"),
@@ -1668,6 +1692,7 @@ impl Manager {
             Act::Close => self.command(SC_CLOSE),
             Act::PickOk => self.pick_confirm(),
             Act::PickName => {}
+            Act::PickKind => self.work.later = Some(work::Later::Kinds),
             Act::Tab(p, i) => {
                 if self.panes[p].cur != i {
                     self.show_tab(p, i);
@@ -2202,7 +2227,7 @@ impl Manager {
                     LOOK => {
                         let s = Settings::parse(&text);
                         lang::set(s.language);
-                        self.th = s.theme();
+                        self.th = s.theme_of(settings::FILES);
                         self.wear();
                     }
                     OPEN => {
@@ -2240,8 +2265,13 @@ impl Manager {
             }
             WM_TIMER if wp.0 == T_ISLAND => self.tell_island(),
             WM_TIMER if wp.0 == picking::T_PICK => {
-                if self.pick.as_ref().is_some_and(|p| !p.target.alive()) {
-                    self.command(SC_CLOSE);
+                if let Some(p) = &self.pick {
+                    if !p.target.alive() {
+                        self.command(SC_CLOSE);
+                    } else if !p.sent && unsafe { GetForegroundWindow() } == p.target.dialog {
+                        // Dialóg nevidno, klávesy by sa v ňom stratili.
+                        unsafe { _ = SetForegroundWindow(self.hwnd) };
+                    }
                 }
             }
             WM_TIMER if wp.0 == T_LOOP => _ = self.step(),
@@ -2434,20 +2464,23 @@ impl Manager {
     }
 }
 
+/// Odpoveď na `WM_NCCALCSIZE`: titulok je vlastný, okraje na bokoch a dole ostávajú od Windows.
+pub fn no_title(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        let top = (*(lp.0 as *const RECT)).top;
+        let r = DefWindowProcW(hwnd, WM_NCCALCSIZE, wp, lp);
+        let dpi = GetDpiForWindow(hwnd);
+        let edge = || GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        // Maximalizované okno presahuje obrazovku o svoj okraj.
+        (*(lp.0 as *mut RECT)).top = top + if IsZoomed(hwnd).as_bool() { edge() } else { 0 };
+        r
+    }
+}
+
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
-            // Titulok je vlastný, okraje na bokoch a dole ostávajú od Windows.
-            WM_NCCALCSIZE if wp.0 != 0 => {
-                let top = (*(lp.0 as *const RECT)).top;
-                let r = DefWindowProcW(hwnd, msg, wp, lp);
-                let dpi = GetDpiForWindow(hwnd);
-                let edge =
-                    || GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-                // Maximalizované okno presahuje obrazovku o svoj okraj.
-                (*(lp.0 as *mut RECT)).top = top + if IsZoomed(hwnd).as_bool() { edge() } else { 0 };
-                return r;
-            }
+            WM_NCCALCSIZE if wp.0 != 0 => return no_title(hwnd, wp, lp),
             WM_DESTROY => {
                 let _ = RevokeDragDrop(hwnd);
                 PostQuitMessage(0);
@@ -2495,10 +2528,10 @@ mod tests {
         let (tx, rx) = channel();
         let mut t = Tab::new(1, d.clone(), SORT);
         t.search(Find::new(find::Query { name: "*.txt".into(), ..Default::default() }).unwrap());
-        start_reading(&mut t, 5, false, true, &tx);
+        start_reading(&mut t, 5, false, true, "", &tx);
         assert!(t.hunting() && t.state == State::Reading);
         t.sort = Sort { down: true, ..SORT };
-        start_reading(&mut t, 6, false, true, &tx);
+        start_reading(&mut t, 6, false, true, "", &tx);
         // Číslo čítania sa nezmení, inak by sa posledné výsledky zahodili.
         assert!(t.job == 5 && t.stale);
         loop {
@@ -2513,7 +2546,7 @@ mod tests {
         assert_eq!((t.count.files, t.watch.is_none()), (300, true));
         // Po skončení sa iba overí, čo ešte existuje.
         std::fs::remove_file(d.join("x\\0.txt")).unwrap();
-        start_reading(&mut t, 7, false, true, &tx);
+        start_reading(&mut t, 7, false, true, "", &tx);
         let News::List(1, 7, Ok(l), _) = rx.recv_timeout(Duration::from_secs(10)).unwrap() else { panic!() };
         t.set(l);
         assert_eq!((t.count.files, t.entry(0).unwrap().name.to_str()), (299, Some("x\\299.txt")));
@@ -2522,10 +2555,11 @@ mod tests {
 
     #[test]
     fn manager_gets_only_the_looks() {
-        let mut s = Settings { language: 2, theme: 3, video: "C:\\moje.mp4".into(), ..Default::default() };
-        s.look.on = true;
+        let mut s = Settings { language: 2, video: "C:\\moje.mp4".into(), ..Default::default() };
+        s.skin.theme = 3;
+        s.skin_mut(settings::FILES).look_mut().on = true;
         let got = Settings::parse(&looks(&s).to_text());
-        assert_eq!((got.language, got.theme, got.look), (2, 3, s.look));
+        assert_eq!((got.language, got.skin, got.skins), (2, s.skin, s.skins));
         assert!(got.video.is_empty() && got.place.is_none());
     }
 }

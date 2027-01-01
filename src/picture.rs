@@ -5,7 +5,7 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::*;
 use windows::Win32::UI::WindowsAndMessaging::HICON;
-use windows::core::{GUID, HSTRING, Result, w};
+use windows::core::{GUID, HSTRING, Interface, Result, w};
 
 pub fn factory() -> Result<IWICImagingFactory> {
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
@@ -144,10 +144,20 @@ pub fn upright(wic: &IWICImagingFactory, src: &IWICBitmapFrameDecode) -> Result<
 }
 
 pub fn save_png(wic: &IWICImagingFactory, src: &IWICBitmapFrameDecode, path: &Path) -> Result<()> {
+    save(wic, &src.cast()?, path, false)
+}
+
+/// Uloží pixely BGRA bez priehľadnosti.
+pub fn save_pixels(wic: &IWICImagingFactory, (w, h, px): &Pixels, path: &Path, jpg: bool) -> Result<()> {
+    let src = unsafe { wic.CreateBitmapFromMemory(*w, *h, &GUID_WICPixelFormat32bppBGR, w * 4, px)? };
+    save(wic, &src.cast()?, path, jpg)
+}
+
+fn save(wic: &IWICImagingFactory, src: &IWICBitmapSource, path: &Path, jpg: bool) -> Result<()> {
     unsafe {
         let out = wic.CreateStream()?;
         out.InitializeFromFilename(&HSTRING::from(path), GENERIC_WRITE.0)?;
-        let enc = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+        let enc = wic.CreateEncoder(if jpg { &GUID_ContainerFormatJpeg } else { &GUID_ContainerFormatPng }, std::ptr::null())?;
         enc.Initialize(&out, WICBitmapEncoderNoCache)?;
         let mut frame = None;
         enc.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
@@ -191,13 +201,29 @@ pub fn to_dib(wic: &IWICImagingFactory, src: &IWICBitmapFrameDecode) -> Result<V
     let (w, h) = size(src, MAX_SIDE)?;
     let stride = (w as usize * 3).next_multiple_of(4);
     let px = pixels(wic, &src.clone().into(), &GUID_WICPixelFormat24bppBGR, stride, h as usize)?;
+    Ok(dib(w, h, &px))
+}
+
+/// To isté z pixelov BGRA.
+pub fn dib_of((w, h, px): &Pixels) -> Vec<u8> {
+    let stride = (*w as usize * 3).next_multiple_of(4);
+    let mut out = Vec::with_capacity(stride * *h as usize);
+    for row in px.chunks(*w as usize * 4) {
+        out.extend(row.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]));
+        out.resize(out.len().next_multiple_of(stride), 0);
+    }
+    dib(*w, *h, &out)
+}
+
+fn dib(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
+    let stride = (w as usize * 3).next_multiple_of(4);
     let mut out = Vec::with_capacity(40 + px.len());
     for v in [40, w, h, 1 | 24 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
         out.extend(v.to_le_bytes());
     }
     // DIB má riadky zdola nahor.
     px.chunks(stride).rev().for_each(|row| out.extend(row));
-    Ok(out)
+    out
 }
 
 pub const MAX_SIDE: u32 = 20_000;
@@ -223,6 +249,12 @@ mod tests {
         let back = to_dib(&wic, &from_file(&wic, &file).unwrap()).unwrap();
         std::fs::remove_file(file).unwrap();
         assert_eq!(back[40..], [0, 0, 255, 0, 255, 0, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0]);
+    }
+
+    #[test]
+    fn dib_of_pixels_is_padded_and_upside_down() {
+        let px = (1, 2, vec![1, 2, 3, 255, 4, 5, 6, 255]);
+        assert_eq!(dib_of(&px)[40..], [4, 5, 6, 0, 1, 2, 3, 0]);
     }
 
     /// Dva pixely vedľa seba, čierny a biely, uložené v TIFF s otočením `turn`.

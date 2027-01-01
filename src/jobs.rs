@@ -175,6 +175,8 @@ pub struct Progress {
     pub bytes_all: u64,
     /// Zisťuje sa, koľko toho je.
     pub counting: bool,
+    /// Archív nepovedal, aký veľký je obsah. Percentá by boli vymyslené.
+    pub no_size: bool,
     pace: (Pace, Pace),
 }
 
@@ -186,17 +188,17 @@ impl Progress {
         let pace = (Pace::new(0), Pace::new(0));
         let (files, files_all, bytes, bytes_all) = Default::default();
         let (since, name) = (Instant::now(), String::new());
-        Self { what, undo, since, name, files, files_all, bytes, bytes_all, counting: false, pace }
+        Self { what, undo, since, name, files, files_all, bytes, bytes_all, counting: false, no_size: false, pace }
     }
 
     fn work(&self) -> u64 {
         self.bytes + self.files * PER_FILE
     }
 
-    /// Hotová časť 0..1, `None`, kým sa počíta.
+    /// Hotová časť 0..1, `None`, kým sa počíta alebo sa zistiť nedá.
     pub fn part(&self) -> Option<f32> {
         let all = self.bytes_all + self.files_all * PER_FILE;
-        (!self.counting && all > 0).then(|| (self.work() as f64 / all as f64).min(1.0) as f32)
+        (!self.counting && !self.no_size && all > 0).then(|| (self.work() as f64 / all as f64).min(1.0) as f32)
     }
 
     /// Bajty za sekundu.
@@ -208,7 +210,7 @@ impl Progress {
     pub fn left(&self) -> Option<f32> {
         let all = self.bytes_all + self.files_all * PER_FILE;
         let rate = self.pace.1.rate;
-        (!self.counting && rate > 0.0).then(|| (all.saturating_sub(self.work()) as f64 / rate) as f32)
+        (!self.counting && !self.no_size && rate > 0.0).then(|| (all.saturating_sub(self.work()) as f64 / rate) as f32)
     }
 }
 
@@ -1318,9 +1320,15 @@ impl<'a> Run<'a> {
         for (file, parts) in &all {
             self.q.gate()?;
             // Prečo sa archív nedá prečítať, povie až samotné rozbaľovanie.
-            let Ok(items) = archive::index(file) else { continue };
+            let Ok(items) = archive::index(file) else {
+                self.q.step(|p| p.no_size = true);
+                continue;
+            };
             for i in items.iter().filter(|i| !i.dir && place(i, parts).is_some()) {
-                self.q.step(|p| (p.files_all, p.bytes_all) = (p.files_all + 1, p.bytes_all + i.size.unwrap_or(0)));
+                self.q.step(|p| {
+                    (p.files_all, p.bytes_all) = (p.files_all + 1, p.bytes_all + i.size.unwrap_or(0));
+                    p.no_size |= i.size.is_none();
+                });
             }
         }
         self.start_pace();
@@ -2905,6 +2913,15 @@ mod tests {
             assert!(t.at(&format!("časť-{ext}/x/y/1.txt")).is_file() && !t.at(&format!("časť-{ext}/a")).exists());
         }
         assert!(t.all().iter().all(|n| !n.contains("~ostro")));
+    }
+
+    #[test]
+    fn unknown_size_has_no_percent() {
+        let mut p = Progress::new(What::Unpack, false);
+        (p.files, p.files_all, p.bytes, p.bytes_all) = (1, 2, 50, 100);
+        assert_eq!(p.part(), Some(0.5));
+        p.no_size = true;
+        assert!(p.part().is_none() && p.left().is_none());
     }
 
     #[test]

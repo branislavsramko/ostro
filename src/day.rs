@@ -37,6 +37,8 @@ pub enum Alert {
     Note(Note),
     /// Úloha AI agenta, kreslí ju `agents::alert`.
     Agent(u64),
+    /// Appka dlho zaťažuje počítač.
+    Heavy(crate::tasks::Heavy),
 }
 
 pub struct Day<'a> {
@@ -195,7 +197,7 @@ fn notes(p: &Painter, ui: &mut Ui, d: &Day, thumbs: &Thumbs, scroll: f32) {
     list(p, ui, inbox.list.len(), NOTE_LIST, scroll, |ui, i, r| {
         let n = &inbox.list[i];
         let hot = ui.hot(r, Action::Note(n.id));
-        p.fill(r, 14.0, fade(WHITE, if hot { 0.13 } else { 0.07 }));
+        p.fill(r, ROUND_M, fade(WHITE, if hot { 0.13 } else { 0.07 }));
         app_icon(p, thumbs, n, rect(r.left + 11.0, r.top + 11.0, 32.0, 32.0));
         let line = |y: f32, w: f32, h: f32| rect(r.left + 55.0, r.top + y, w, h);
         p.text(&n.title, line(7.0, 340.0, 20.0), Font::Semibold, 14.5, Align::Left, WHITE);
@@ -248,7 +250,7 @@ fn reminders(p: &Painter, ui: &mut Ui, d: &Day, scroll: f32, typing: bool) {
         let w = p.width(c, Font::Regular, 12.5) + 20.0;
         let r = rect(x, 126.0, w, 26.0);
         let hot = ui.hot(r, Action::Chip(i));
-        p.fill(r, 13.0, fade(WHITE, if hot { 0.18 } else { 0.08 }));
+        p.fill(r, ROUND_M, fade(WHITE, if hot { 0.18 } else { 0.08 }));
         p.text(c, r, Font::Regular, 12.5, Align::Center, fade(WHITE, 0.8));
         x += w + 6.0;
     }
@@ -270,7 +272,7 @@ fn reminders(p: &Painter, ui: &mut Ui, d: &Day, scroll: f32, typing: bool) {
             let (mx, my) = ((mx - x) / k, (my - y) / k);
             mx >= r.left && mx < r.right && my >= r.top.max(REMIND_LIST.0) && my < r.bottom.min(REMIND_LIST.1)
         });
-        p.fill(r, 13.0, if rings { fade(ORANGE, 0.24) } else { fade(WHITE, if hot { 0.11 } else { 0.07 }) });
+        p.fill(r, ROUND_M, if rings { fade(ORANGE, 0.24) } else { fade(WHITE, if hot { 0.11 } else { 0.07 }) });
         bubble(
             p,
             icons::BELL,
@@ -322,7 +324,7 @@ fn calendar(p: &Painter, ui: &mut Ui, d: &Day) {
     for (i, icon) in [icons::LEFT, icons::RIGHT].into_iter().enumerate() {
         let r = rect(X + 7.0 * CELL.0 - 62.0 + 32.0 * i as f32, 79.0, 28.0, 28.0);
         let hot = ui.hot(r, Action::Month(i == 1));
-        p.fill(r, 9.0, fade(WHITE, if hot { 0.2 } else { 0.08 }));
+        p.fill(r, ROUND_S, fade(WHITE, if hot { 0.2 } else { 0.08 }));
         p.icon(icon, r.left + 14.0, r.top + 14.0, 14.0, 2.4, WHITE);
     }
     let start = days(y, m, 1);
@@ -338,9 +340,9 @@ fn calendar(p: &Painter, ui: &mut Ui, d: &Day) {
         let hot = ui.hot(r, Action::Pick(day));
         let (on, now) = (day == d.picked, day == today);
         if on {
-            p.fill(r, 9.0, LIGHT);
+            p.fill(r, ROUND_S, LIGHT);
         } else if hot || now {
-            p.fill(r, 9.0, fade(WHITE, if hot { 0.18 } else { 0.1 }));
+            p.fill(r, ROUND_S, fade(WHITE, if hot { 0.18 } else { 0.1 }));
         }
         let c = match () {
             _ if on => DARK,
@@ -566,6 +568,18 @@ pub fn alert(p: &Painter, ui: &mut Ui, d: &Day, thumbs: &Thumbs) {
             p.text(&n.app, app, Font::Regular, 12.5, Align::Right, fade(WHITE, 0.55));
             let c = fade(WHITE, if hot { 0.95 } else { 0.75 });
             p.text(&n.body, rect(92.0, 38.0, w - 124.0, 41.0), Font::Regular, 13.5, Align::Left, c);
+        }
+        Some(Alert::Heavy(t)) => {
+            ui.hot(all, Action::Tasks);
+            bubble(p, icons::GAUGE, icon, ORANGE);
+            title(&t.name, 270.0);
+            let part = |v: f32| format!("{:.0}", v * 100.0);
+            let text = match t.cpu {
+                Some(v) => tf("Už {} minút berie {} % procesora", &[&crate::tasks::LONG, &part(v)]),
+                None => tf("Pamäť je plná na {} %, berie {}", &[&part(t.mem.1), &crate::browse::size(t.mem.0)]),
+            };
+            sub(&text, 280.0);
+            button(p, ui, rect(w - 128.0, 31.0, 100.0, 30.0), tr("Zobraziť"), true, Action::Tasks);
         }
         Some(Alert::Agent(_)) | None => {}
     }

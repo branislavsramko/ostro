@@ -3,7 +3,7 @@ use crate::card::{Action, Ui, W, focus_ring};
 use crate::files::Thumbs;
 use crate::gfx::*;
 use crate::icons;
-use crate::lang::tr;
+use crate::lang::{tf, tr};
 use crate::pages::small;
 use crate::panels::{PER_PAGE, cell, field, spot};
 use crate::settings;
@@ -167,8 +167,8 @@ pub struct Page<'a> {
     pub sites: &'a [Site],
     pub address: &'a str,
     pub open: bool,
-    /// Skratku Ctrl+Alt+T sa podarilo zabrať.
-    pub hotkey: bool,
+    /// Skratka panela, ak funguje.
+    pub hotkey: Option<String>,
 }
 
 pub fn height(n: usize) -> f32 {
@@ -184,8 +184,8 @@ pub fn page(p: &Painter, ui: &mut Ui, d: &Page, thumbs: &Thumbs, scroll: f32, ty
         p.fill(r, 17.0, fade(WHITE, if hot { 0.22 } else { 0.13 }));
         p.text(tr("Zavrieť panel"), r, Font::Semibold, 13.5, Align::Center, WHITE);
         focus_ring(p, ui, r, 17.0, Action::WebClose);
-    } else if d.hotkey {
-        p.text(tr("Panel: Ctrl+Alt+T"), r, Font::Regular, 13.0, Align::Right, fade(WHITE, 0.5));
+    } else if let Some(k) = &d.hotkey {
+        p.text(&tf("Panel: {}", &[k]), r, Font::Regular, 13.0, Align::Right, fade(WHITE, 0.5));
     }
     if d.sites.is_empty() {
         let text = tr("Otvor stránku a pripni ju špendlíkom v paneli.\nPotom ju nájdeš tu.");

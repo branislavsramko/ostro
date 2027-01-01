@@ -166,10 +166,10 @@ fn clip(p: &Painter, ui: &mut Ui, d: &Desk, c: &Clip, r: Rect) {
         _ => (icons::PAGE, tr("Súbor"), rgb(0xf0ab52)),
     };
     let hot = ui.hot(r, Action::Clip(c.id));
-    p.fill(r, 16.0, if hot { rgb(0x2a2a2d) } else { rgb(0x1d1d1f) });
+    p.fill(r, ROUND_L, if hot { rgb(0x2a2a2d) } else { rgb(0x1d1d1f) });
     // Farebná hlavička: horné rohy má zaoblené, dolné rovné.
     let head = mix(p.tone(rgb(0x1d1d1f)), accent, if hot { 0.28 } else { 0.2 });
-    p.fill(rect(r.left, r.top, CLIP.0, 33.0), 16.0, head);
+    p.fill(rect(r.left, r.top, CLIP.0, 33.0), ROUND_L, head);
     p.fill(rect(r.left, r.top + 17.0, CLIP.0, 16.0), 0.0, head);
     p.icon(icon, r.left + 20.0, r.top + 16.5, 16.0, 2.0, accent);
     let line = |x: f32, w: f32| rect(r.left + x, r.top, w, 33.0);
@@ -237,8 +237,8 @@ fn tile(p: &Painter, d: &Desk, path: &Path, r: Rect) {
     let (x, y) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
     match d.thumbs.get(path) {
         Seen::Picture(b) => return p.rounded_image(&b, r, 11.0),
-        Seen::Folder => p.fill(r, 11.0, rgb(0xc9962e)),
-        _ => p.fill(r, 11.0, color(&ext(path))),
+        Seen::Folder => p.fill(r, ROUND_M, rgb(0xc9962e)),
+        _ => p.fill(r, ROUND_M, color(&ext(path))),
     }
     let icon = if matches!(d.thumbs.get(path), Seen::Folder) { icons::FOLDER } else { icons::PAGE };
     p.icon(icon, x, y, 24.0, 1.8, WHITE);
@@ -261,7 +261,7 @@ pub fn shelf(p: &Painter, ui: &mut Ui, d: &Desk) {
     p.text(&format!("· {}", count(d.shelf.len())), r, Font::Regular, 15.0, Align::Left, fade(WHITE, 0.62));
     let r = rect(W - 60.0, 40.0, 34.0, 34.0);
     let hot = ui.hot(r, Action::ShelfClear);
-    p.fill(r, 11.0, fade(WHITE, if hot { 0.18 } else { 0.0 }));
+    p.fill(r, ROUND_M, fade(WHITE, if hot { 0.18 } else { 0.0 }));
     p.icon(icons::TRASH, W - 43.0, 57.0, 21.0, 1.8, fade(WHITE, if hot { 1.0 } else { 0.7 }));
     let mut x = W - 68.0;
     if d.shelf.len() > 1 {
@@ -277,7 +277,7 @@ pub fn shelf(p: &Painter, ui: &mut Ui, d: &Desk) {
         }
         let hot = ui.hot(rect(x, 80.0, ITEM - 4.0, 142.0), Action::ShelfItem(i));
         if hot {
-            p.fill(rect(x, 80.0, ITEM - 4.0, 142.0), 16.0, fade(WHITE, 0.07));
+            p.fill(rect(x, 80.0, ITEM - 4.0, 142.0), ROUND_L, fade(WHITE, 0.07));
         }
         let (cx, cy) = (x + ITEM / 2.0 - 2.0, 138.0);
         let seen = d.thumbs.get(path);
@@ -309,7 +309,7 @@ fn art(p: &Painter, path: &Path, seen: &Seen, x: f32, y: f32) {
         (Seen::Missing, _) => p.icon(icons::PAGE, x, y, 80.0, 0.6, fade(WHITE, 0.45)),
         (Seen::Folder, _) => p.icon(icons::FOLDER, x, y, 86.0, 0.0, rgb(0xd9a441)),
         (_, "MP4" | "MKV" | "MOV" | "AVI" | "WEBM") => {
-            p.fill(rect(x - 45.0, y - 33.0, 90.0, 66.0), 9.0, rgb(0x34343a));
+            p.fill(rect(x - 45.0, y - 33.0, 90.0, 66.0), ROUND_S, rgb(0x34343a));
             for i in 0..7 {
                 let a = x - 39.0 + 12.0 * i as f32;
                 p.fill(rect(a, y - 29.0, 6.0, 5.0), 1.5, rgb(0x0f0f11));

@@ -83,11 +83,7 @@ impl Sys {
 
     pub fn read(&mut self) {
         unsafe {
-            let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
-            if GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)).is_ok() {
-                let n = |t: FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
-                // Čas jadra v sebe zahŕňa aj nečinnosť.
-                let now = (n(idle), n(kernel) + n(user));
+            if let Some(now) = cpu_times() {
                 self.cpu = self.last.and_then(|l| load(l, now)).or(self.cpu);
                 self.last = Some(now);
             }
@@ -112,7 +108,16 @@ impl Sys {
     }
 }
 
-fn load((i0, t0): (u64, u64), (i1, t1): (u64, u64)) -> Option<f32> {
+/// Nečinnosť a celý čas procesora od zapnutia.
+pub fn cpu_times() -> Option<(u64, u64)> {
+    let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+    unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.ok()?;
+    let n = |t: FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
+    // Čas jadra v sebe zahŕňa aj nečinnosť.
+    Some((n(idle), n(kernel) + n(user)))
+}
+
+pub fn load((i0, t0): (u64, u64), (i1, t1): (u64, u64)) -> Option<f32> {
     let (idle, all) = (i1.checked_sub(i0)?, t1.checked_sub(t0).filter(|t| *t > 0)?);
     Some((1.0 - idle as f32 / all as f32).clamp(0.0, 1.0))
 }
@@ -147,10 +152,11 @@ pub fn page(p: &Painter, ui: &mut Ui, d: &Page, typing: bool) {
         let open = match kind {
             Kind::Weather => Some(Action::City),
             Kind::Agenda => Some(Action::Day(crate::day::REMIND)),
+            Kind::System => Some(Action::Tasks),
             _ => None,
         };
         let hot = open.is_some_and(|a| ui.hot(r, a));
-        p.fill(r, 18.0, fade(WHITE, if hot { 0.14 } else { 0.08 }));
+        p.fill(r, ROUND_L, fade(WHITE, if hot { 0.14 } else { 0.08 }));
         tile(p, ui, kind, &d.data, (r.left, r.top));
         let on = d.pins.iter().any(|q| q.0 == kind);
         let b = rect(r.right - 27.0, r.top + 4.0, 23.0, 23.0);
@@ -277,9 +283,9 @@ pub fn tile(p: &Painter, ui: &mut Ui, kind: Kind, d: &Data, (x, y): (f32, f32)) 
             };
             let c = tint(d.theme, t);
             match &t.art {
-                Some((art, _)) => p.rounded_image(art, at(12.0, 12.0, 38.0, 38.0), 10.0),
+                Some((art, _)) => p.rounded_image(art, at(12.0, 12.0, 38.0, 38.0), ROUND_M),
                 None => {
-                    p.fill(at(12.0, 12.0, 38.0, 38.0), 10.0, fade(c, 0.2));
+                    p.fill(at(12.0, 12.0, 38.0, 38.0), ROUND_M, fade(c, 0.2));
                     p.icon(icons::MUSIC, x + 31.0, y + 31.0, 20.0, 1.7, c);
                 }
             }

@@ -42,7 +42,7 @@ impl Row {
 
 /// Plocha ponuky.
 pub fn frame(p: &Painter, r: Rect, th: &Theme) {
-    let round = 12.0 * th.round;
+    let round = ROUND_M * th.round;
     p.wear(Some(th));
     p.fill(r, round, Color { a: 1.0, ..th.bg });
     p.fill(r, round, fade(WHITE, 0.05));
@@ -59,7 +59,7 @@ pub fn item(p: &Painter, r: Rect, icon: Option<&'static str>, text: &str, key: &
     let c = rect(r.left + 5.0, r.top, r.right - r.left - 10.0, r.bottom - r.top);
     let red = crate::panels::RED;
     if on {
-        p.fill(c, 8.0 * th.round, fade(if danger { red } else { th.accent }, 0.32));
+        p.fill(c, ROUND_S * th.round, fade(if danger { red } else { th.accent }, 0.32));
     }
     let ink = if danger && !on { red } else { fade(WHITE, 0.95) };
     let cy = (c.top + c.bottom) / 2.0;
@@ -292,8 +292,8 @@ mod tests {
             ];
             let light = std::env::var("MENU_LIGHT").is_ok();
             let mut s = crate::settings::Settings::default();
-            s.dock.light = light;
-            let th = s.dock_theme();
+            s.skin.light = light;
+            let th = s.theme();
             let shot = std::thread::spawn(move || {
                 let found = (0..300).find_map(|_| {
                     std::thread::sleep(std::time::Duration::from_millis(10));

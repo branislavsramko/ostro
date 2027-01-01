@@ -109,8 +109,8 @@ impl Manager {
 
     pub fn draw_pc(&self, p: &Painter, ui: &mut Ui, area: Rect) {
         let Some(pc) = &self.pc else { return };
-        let round = 11.0 * self.th.round;
-        p.fill(area, 13.0 * self.th.round, fade(WHITE, 0.05));
+        let round = ROUND_M * self.th.round;
+        p.fill(area, ROUND_M * self.th.round, fade(WHITE, 0.05));
         let (left, w) = (area.left + 20.0, area.right - area.left - 40.0);
         let chosen = self.pc_tiles().get(pc.sel).copied();
         p.crop(area, || {

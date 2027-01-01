@@ -693,6 +693,34 @@ impl Painter<'_> {
         }
     }
 
+    /// Nakreslí `f` mimo obrazovky a vráti pixely BGRA. Volať mimo kreslenia.
+    pub fn pixels(&self, w: u32, h: u32, f: impl FnOnce()) -> Result<Vec<u8>> {
+        let props = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: PIXEL,
+            dpiX: 96.0,
+            dpiY: 96.0,
+            bitmapOptions: D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            colorContext: ManuallyDrop::new(None),
+        };
+        unsafe {
+            let (page, old) = (self.canvas(w, h)?, self.dc.GetTarget()?);
+            self.dc.SetTarget(&page);
+            self.dc.BeginDraw();
+            self.dc.Clear(None);
+            f();
+            let done = self.dc.EndDraw(None, None);
+            self.dc.SetTarget(&old);
+            done?;
+            let copy = self.dc.CreateBitmap(D2D_SIZE_U { width: w, height: h }, None, 0, &props)?;
+            copy.CopyFromBitmap(None, &page, None)?;
+            let m = copy.Map(D2D1_MAP_OPTIONS_READ)?;
+            let row = |y| std::slice::from_raw_parts(m.bits.add(y * m.pitch as usize), w as usize * 4);
+            let px = (0..h as usize).flat_map(row).copied().collect();
+            copy.Unmap()?;
+            Ok(px)
+        }
+    }
+
     fn scaled(&self, bmp: &ID2D1Bitmap1, r: Rect, opacity: f32, mode: D2D1_INTERPOLATION_MODE) {
         unsafe { self.dc.DrawBitmap(bmp, Some(&r), opacity * self.alpha.get(), mode, None, None) }
     }

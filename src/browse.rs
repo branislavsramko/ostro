@@ -117,9 +117,9 @@ fn sort_key(name: &OsStr) -> Vec<u8> {
     buf.iter().flat_map(|c| c.to_le_bytes()).take(n).collect()
 }
 
-/// Poradie na obrazovke ako čísla riadkov v `rows`. `filter` je maska názvov.
+/// Poradie na obrazovke ako čísla riadkov v `rows`. `filter` je maska názvov, `kind` iba názvov súborov.
 /// Priečinky sú vždy hore, vo výsledkoch so značkou idú namiesto toho spolu tie s rovnakou.
-pub fn order(rows: &[Entry], sort: Sort, hidden: bool, filter: &str) -> Vec<u32> {
+pub fn order(rows: &[Entry], sort: Sort, hidden: bool, filter: &str, kind: &str) -> Vec<u32> {
     struct Line {
         i: u32,
         dir: bool,
@@ -128,7 +128,9 @@ pub fn order(rows: &[Entry], sort: Sort, hidden: bool, filter: &str) -> Vec<u32>
     }
     // Text, z ktorého sa maska nedá spraviť, je priveľmi dlhý a žiadnemu názvu nevyhovie.
     let mask = Mask::new(filter, false).ok();
-    let shown = |e: &Entry| (hidden || !e.is_hidden()) && mask.as_ref().is_some_and(|m| m.fits(e.file()));
+    let kind = Mask::new(kind, false).ok();
+    let fits = |m: &Option<Mask>, e: &Entry| m.as_ref().is_some_and(|m| m.fits(e.file()));
+    let shown = |e: &Entry| (hidden || !e.is_hidden()) && fits(&mask, e) && (e.is_dir() || fits(&kind, e));
     let ids: Vec<u32> = (0..rows.len() as u32).filter(|&i| shown(&rows[i as usize])).collect();
     let line = |&i: &u32| {
         let e = &rows[i as usize];
@@ -510,6 +512,17 @@ impl Tab {
     /// Karta ukazuje miesto na disku.
     pub fn space(&self) -> bool {
         self.find.as_ref().is_some_and(|f| matches!(*f.seek, Seek::Space))
+    }
+
+    /// Ktorý zo štyroch pohľadov na miesto karta ukazuje, v poradí `manager_work::USES`.
+    pub fn uses(&self) -> Option<usize> {
+        match *self.find.as_ref()?.seek {
+            Seek::Space => Some(0),
+            Seek::Big(None) => Some(1),
+            Seek::Big(_) => Some(2),
+            Seek::Twins(_) => Some(3),
+            _ => None,
+        }
     }
 
     pub fn label(&self) -> String {
@@ -943,11 +956,11 @@ mod tests {
     }
 
     fn listing(rows: Vec<Entry>) -> Listing {
-        Listing { order: order(&rows, SORT, false, ""), rows: Arc::new(rows), free: None, watch: None, more: false }
+        Listing { order: order(&rows, SORT, false, "", ""), rows: Arc::new(rows), free: None, watch: None, more: false }
     }
 
     fn names(rows: &[Entry], sort: Sort, hidden: bool) -> Vec<&str> {
-        order(rows, sort, hidden, "").into_iter().map(|i| rows[i as usize].name.to_str().unwrap()).collect()
+        order(rows, sort, hidden, "", "").into_iter().map(|i| rows[i as usize].name.to_str().unwrap()).collect()
     }
 
     #[test]
@@ -1034,7 +1047,7 @@ mod tests {
         let mut t = tab(vec![dir("fotky"), file("a.txt", 1), file("b.jpg", 2), file("foto.jpg", 4)]);
         t.mark_all(true);
         let shown = |t: &mut Tab, f: &str| {
-            let o = order(&t.rows, SORT, false, f);
+            let o = order(&t.rows, SORT, false, f, "");
             t.set(Listing { rows: t.rows.clone(), order: o, free: None, watch: None, more: false });
             (0..t.order.len()).map(|r| t.entry(r).unwrap().name.to_str().unwrap().to_string()).collect::<Vec<_>>()
         };
@@ -1043,6 +1056,8 @@ mod tests {
         assert_eq!((t.count.marked, t.count.bytes), (2, 4));
         assert_eq!(shown(&mut t, "*.jpg;*.txt"), ["a.txt", "b.jpg", "foto.jpg"]);
         assert_eq!((shown(&mut t, "").len(), t.count.marked), (4, 1));
+        // Typ súboru z dialógu priečinky neskrýva a platí spolu s filtrom.
+        assert_eq!((order(&t.rows, SORT, false, "", "*.JPG").len(), order(&t.rows, SORT, false, "a", "*.jpg").len()), (3, 0));
     }
 
     #[test]
@@ -1188,7 +1203,7 @@ mod tests {
             let t = std::time::Instant::now();
             let rows = read(Path::new(&d)).unwrap();
             let a = t.elapsed();
-            let o = order(&rows, SORT, false, "");
+            let o = order(&rows, SORT, false, "", "");
             let b = t.elapsed();
             let mut tab = tab(Vec::new());
             tab.set(Listing { rows: Arc::new(rows), order: o, free: None, watch: None, more: false });

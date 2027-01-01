@@ -1,4 +1,5 @@
 //! Obsah ostrova. Karta má vždy šírku 600 jednotiek, zväčšuje ju až volajúci.
+use crate::bluetooth::Device;
 use crate::controls::Cmd;
 use crate::day;
 use crate::gfx::*;
@@ -22,7 +23,15 @@ pub const W: f32 = 600.0;
 pub enum Action {
     Tab(usize),
     OpenSettings,
-    SetTheme(usize),
+    /// Časť v poradí `settings::AREAS` a téma.
+    SetTheme(usize, usize),
+    /// Svetlý režim časti alebo všetkých naraz.
+    Light(usize, bool),
+    LightAll(bool),
+    /// Časť sa vráti k vzhľadu ostrova.
+    Follow(usize),
+    /// Otvorí vlastné farby časti.
+    LookArea(usize),
     /// Vlastný vzhľad: zapnúť, čo sa farbí, zložka farby v poradí `Hsv` a ostatné úpravy.
     Look,
     LookPart(usize),
@@ -43,6 +52,21 @@ pub enum Action {
     Autostart,
     Take(crate::takeover::Take),
     PickFiles,
+    FileProgress,
+    Shot(crate::shot::Act),
+    ShotDir,
+    ShotJpg(bool),
+    ShotCursor,
+    ShotCopy(bool),
+    /// Skratka: stlačením zmeniť, vypnúť, vrátiť predvolenú.
+    KeyCatch(usize),
+    KeyOff(usize),
+    KeyReset(usize),
+    /// Hlasitosť, jas a hudba v ostrove; Bluetooth zariadenia; bannery Windows; farba Windows.
+    Levels,
+    Bluetooth,
+    Banners,
+    Accent,
     Lyrics,
     Edge(Edge),
     Prev,
@@ -52,6 +76,14 @@ pub enum Action {
     Volume,
     /// Otvorí a zavrie zvuk na stránke Ovládanie.
     Sound,
+    /// Otvorí a zavrie podstránku; jej riadky: hlavné tlačidlo, krížik, kôš a heslo.
+    Page(crate::quick::Kind),
+    Item(usize),
+    ItemNo(usize),
+    ItemForget(usize),
+    Password,
+    /// Sila nočného svetla.
+    Warm,
     Output(usize),
     Input(usize),
     MicLevel,
@@ -137,7 +169,6 @@ pub enum Action {
     DockStyle(u8),
     DockSide(u8),
     DockJoin,
-    DockLight(bool),
     Bar(Slot),
     /// Služby Windows na stránke Ovládanie.
     Quick,
@@ -147,6 +178,10 @@ pub enum Action {
     Manager,
     /// Tlačidlá v okne správcu súborov.
     Files(Act),
+    /// Otvorí Správcu úloh; tlačidlá v jeho okne; upozornenie na dlhú záťaž.
+    Tasks,
+    Task(crate::tasks_ui::Act),
+    Strain,
 }
 
 pub struct Hit {
@@ -308,9 +343,9 @@ pub fn draw(p: &Painter, ui: &mut Ui, v: &mut View, fresh: f32) {
         let on = v.page == Page::Tab(i);
         let hot = ui.hot(rect(x - TAB_STEP / 2.0, 0.0, TAB_STEP, 42.0), Action::Tab(i));
         let r = rect(x - 14.0, TAB_Y - 14.0, 28.0, 28.0);
-        focus_ring(p, ui, r, 8.0, Action::Tab(i));
+        focus_ring(p, ui, r, ROUND_S, Action::Tab(i));
         if hot && !on {
-            p.fill(r, 9.0, fade(WHITE, 0.1));
+            p.fill(r, ROUND_S, fade(WHITE, 0.1));
         }
         // Ikona rastie a svetlie podľa toho, ako blízko je k nej bodka.
         let near = if matches!(v.page, Page::Tab(_)) { (1.0 - (v.dot - x).abs() / TAB_STEP).max(0.0) } else { 0.0 };
@@ -404,9 +439,10 @@ fn full_page(p: &Painter, ui: &mut Ui, page: usize, d: &Desk) -> bool {
         }
         BELL => day::draw(p, ui, &d.day, d.thumbs, d.scroll, d.panel.typing),
         WIDGETS => widgets::page(p, ui, &d.widgets, d.panel.typing),
-        CONTROLS => match d.panel.sound {
-            Some(s) => sound::page(p, ui, s, d.panel.level, d.thumbs, d.scroll),
-            None => panels::control(p, ui, &d.panel),
+        CONTROLS => match (d.panel.sound, d.panel.quick) {
+            (Some(s), _) => sound::page(p, ui, s, d.panel.level, d.thumbs, d.scroll),
+            (_, Some(q)) => crate::quick::page(p, ui, q, &d.panel, d.scroll),
+            _ => panels::control(p, ui, &d.panel),
         },
         CALL => panels::call(p, ui, &d.panel),
         AGENTS => agents::page(p, ui, &d.agents, d.scroll),
@@ -448,9 +484,10 @@ pub fn empty(p: &Painter, icon: &'static str, title: &str, text: &str, top: f32,
 }
 
 pub fn swatch(p: &Painter, ui: &mut Ui, r: Rect, i: usize, current: &Theme) {
-    let t = &THEMES[i];
-    let hot = ui.hot(Rect { bottom: r.bottom + 24.0, ..r }, Action::SetTheme(i));
-    p.fill(r, 14.0, t.bg);
+    // Svetlá téma má vlastný okraj, tmavá hotová nie.
+    let t = &if current.id.is_empty() || current.edge.is_none() { THEMES[i] } else { THEMES[i].light() };
+    let hot = ui.hot(Rect { bottom: r.bottom + 24.0, ..r }, Action::SetTheme(0, i));
+    p.fill(r, ROUND_L, t.bg);
     let (x0, x1, y) = (r.left + 11.0, r.right - 11.0, (r.top + r.bottom) / 2.0);
     progress(p, t.progress, t.accent, (x0, x1, y), 0.6, 0.0, 0.55);
     let on = t.id == current.id;
@@ -461,13 +498,13 @@ pub fn swatch(p: &Painter, ui: &mut Ui, r: Rect, i: usize, current: &Theme) {
     } else {
         0.18
     };
-    p.stroke(r, 14.0, if on { 2.0 } else { 1.0 }, fade(WHITE, edge));
+    p.stroke(r, ROUND_L, if on { 2.0 } else { 1.0 }, fade(WHITE, edge));
     focus_ring(
         p,
         ui,
         rect(r.left - 4.0, r.top - 4.0, r.right - r.left + 8.0, r.bottom - r.top + 8.0),
-        17.0,
-        Action::SetTheme(i),
+        ROUND_L + 4.0,
+        Action::SetTheme(0, i),
     );
     let name = rect(r.left - 6.0, r.bottom + 5.0, r.right - r.left + 12.0, 18.0);
     p.text(tr(t.name), name, Font::Regular, 12.0, Align::Center, fade(WHITE, if on { 1.0 } else { 0.62 }));
@@ -687,6 +724,78 @@ pub fn rest(
     }
 }
 
+/// Čo zavretý ostrov ukáže iba na chvíľu.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Flash {
+    /// 0 = stlmené.
+    Volume(f32),
+    Bright(f32),
+    Song,
+    Device,
+}
+
+/// Šírka ostrova, kým niečo takto ukazuje. Na boku sa nemení.
+pub const FLASH_W: f32 = 300.0;
+
+pub fn flash(
+    p: &Painter,
+    side: bool,
+    f: Flash,
+    track: Option<&Track>,
+    device: Option<&Device>,
+    th: &Theme,
+    t: f32,
+) {
+    let (icon, v) = match f {
+        Flash::Volume(v) => (if v > 0.0 { icons::SPEAKER } else { icons::SPEAKER_OFF }, v),
+        Flash::Bright(v) => (icons::SUN, v),
+        Flash::Device => {
+            let Some(h) = device else { return };
+            let icon = h.kind.icon();
+            let charge = h.battery.map(|b| (b, false));
+            if side {
+                p.icon(icon, 18.0, if charge.is_some() { 48.0 } else { 75.0 }, 20.0, 1.7, WHITE);
+                if let Some(c) = charge {
+                    battery_small(p, 18.0, 78.0, c);
+                    p.text(&c.0.to_string(), rect(0.0, 88.0, 36.0, 18.0), Font::Semibold, 13.0, Align::Center, WHITE);
+                }
+                return;
+            }
+            p.icon(icon, 22.0, 17.5, 20.0, 1.7, WHITE);
+            let end = if charge.is_some() { 90.0 } else { 16.0 };
+            p.text(&h.name, rect(42.0, 0.0, FLASH_W - 42.0 - end, 35.0), Font::Semibold, 13.5, Align::Left, WHITE);
+            if let Some(c) = charge {
+                battery(p, FLASH_W - 48.0, 17.5, c);
+            }
+            return;
+        }
+        Flash::Song => {
+            let Some(song) = track else { return };
+            let c = tint(th, song);
+            artwork(p, song, rect(if side { 6.0 } else { 7.0 }, if side { 9.0 } else { 6.0 }, 24.0, 24.0), 7.0, c);
+            if side {
+                return equalizer(p, 7.2, 137.0, c, t);
+            }
+            let text = if song.artist.is_empty() { &song.title } else { &format!("{} · {}", song.title, song.artist) };
+            p.text(text, rect(40.0, 0.0, FLASH_W - 84.0, 35.0), Font::Semibold, 13.5, Align::Left, WHITE);
+            return equalizer(p, FLASH_W - 35.0, 23.0, c, t);
+        }
+    };
+    let (v, back) = (v.clamp(0.0, 1.0), fade(WHITE, 0.2));
+    let n = format!("{:.0}", v * 100.0);
+    if side {
+        p.icon(icon, 18.0, 20.0, 20.0, 1.7, WHITE);
+        p.fill(rect(15.0, 38.0, 6.0, 78.0), 3.0, back);
+        p.fill(rect(15.0, 116.0 - 78.0 * v, 6.0, 78.0 * v), 3.0, WHITE);
+        return p.text(&n, rect(0.0, 121.0, 36.0, 18.0), Font::Semibold, 13.0, Align::Center, WHITE);
+    }
+    let w = FLASH_W - 98.0;
+    p.icon(icon, 22.0, 17.5, 20.0, 1.7, WHITE);
+    p.fill(rect(42.0, 14.5, w, 6.0), 3.0, back);
+    p.fill(rect(42.0, 14.5, w * v, 6.0), 3.0, WHITE);
+    p.text(&n, rect(FLASH_W - 56.0, 0.0, 40.0, 35.0), Font::Semibold, 14.0, Align::Right, WHITE);
+}
+
 pub fn mix(a: Color, b: Color, t: f32) -> Color {
     Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: 1.0 }
 }
@@ -823,10 +932,131 @@ fn cover(art: &[u8], n: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bluetooth::Kind;
     use crate::gfx::{Gfx, Surface};
     use windows::Win32::Graphics::Direct3D11::*;
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::w;
+
+    /// Odfotí ukazovatele v ostrove a stránku Windows v nastaveniach.
+    #[test]
+    #[ignore]
+    fn pc_flash_preview() {
+        use windows::Win32::Foundation::RECT;
+        const K: f32 = 1.3;
+        unsafe {
+            _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+            _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(
+                windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            );
+            let (w, h) = ((crate::settings_ui::W * K) as i32, 1080);
+            let ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+            let hwnd =
+                CreateWindowExW(ex, w!("STATIC"), None, WS_POPUP, 40, 40, w, h, None, None, None, None).unwrap();
+            let g = Gfx::new(false).unwrap();
+            let s = Surface::new(&g, hwnd, w as u32, h as u32).unwrap();
+            let song = sample(&s.painter(&g)).unwrap();
+            let set = crate::settings::Settings { levels: true, accent: true, ..Default::default() };
+            let p = s.begin(&g);
+            let mut ui = Ui::default();
+            let st = crate::settings_ui::State {
+                settings: &set,
+                section: 10,
+                part: 0,
+                area: 0,
+                autostart: true,
+                takes: [true; 2],
+                sample: None,
+                k: K,
+                previews: &[],
+                links: &[],
+                taken: Default::default(),
+                catch: None,
+            };
+            crate::settings_ui::draw(&p, &mut ui, &st);
+            let device = |kind, name: &str, battery| Device { kind, name: name.into(), battery };
+            let devices = [
+                device(Kind::Headphones, "AirPods Pro 2", None),
+                device(Kind::Mouse, "Mi Silent Mouse", Some(80)),
+                device(Kind::Headphones, "Sennheiser MOMENTUM 4 Wireless", Some(100)),
+                device(Kind::Keyboard, "MX Keys", Some(10)),
+                device(Kind::Phone, "iPhone 12", None),
+                device(Kind::Speaker, "JBL Flip 6", Some(55)),
+                device(Kind::Gamepad, "Xbox Wireless Controller", Some(70)),
+                device(Kind::Other, "Hodinky", None),
+            ];
+            let levels = [Flash::Volume(0.6), Flash::Volume(0.0), Flash::Bright(1.0), Flash::Song].map(|f| (f, None));
+            let all: Vec<_> = levels.into_iter().chain(devices.iter().map(|d| (Flash::Device, Some(d)))).collect();
+            for (i, (f, h)) in all.into_iter().enumerate() {
+                p.place((210.0 + 310.0 * (i % 2) as f32) * K, (420.0 + 42.0 * (i / 2) as f32) * K, K);
+                p.fill(rect(0.0, 0.0, FLASH_W, REST.1), REST.2, THEMES[0].bg);
+                p.stroke(rect(0.0, 0.0, FLASH_W, REST.1), REST.2, 1.0, fade(WHITE, 0.2));
+                flash(&p, false, f, Some(&song), h, &THEMES[0], 1.0);
+                p.place((240.0 + 45.0 * i as f32) * K, 670.0 * K, K * 0.8);
+                p.fill(rect(0.0, 0.0, REST_SIDE.0, REST_SIDE.1), REST_SIDE.2, THEMES[0].bg);
+                flash(&p, true, f, Some(&song), h, &THEMES[0], 1.0);
+            }
+            s.end(1).unwrap();
+            _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let wic = crate::picture::factory().unwrap();
+            crate::taskbar::shoot(&wic, "flash", RECT { left: 40, top: 40, right: 40 + w, bottom: 40 + h });
+            _ = DestroyWindow(hwnd);
+        }
+    }
+
+    /// Odfotí zavretý ostrov pri práci správcu a stránku Súbory v nastaveniach.
+    #[test]
+    #[ignore]
+    fn pc_work_preview() {
+        use windows::Win32::Foundation::RECT;
+        const K: f32 = 1.5;
+        unsafe {
+            _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+            _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(
+                windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            );
+            let (w, h) = ((crate::settings_ui::W * K) as i32, (crate::settings_ui::H * K) as i32);
+            let ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+            let hwnd =
+                CreateWindowExW(ex, w!("STATIC"), None, WS_POPUP, 40, 40, w, h, None, None, None, None).unwrap();
+            let g = Gfx::new(false).unwrap();
+            let s = Surface::new(&g, hwnd, w as u32, h as u32).unwrap();
+            let set = crate::settings::Settings::default();
+            let p = s.begin(&g);
+            let st = crate::settings_ui::State {
+                settings: &set,
+                section: 7,
+                part: 0,
+                area: 0,
+                autostart: true,
+                takes: [true; 2],
+                sample: None,
+                k: K,
+                previews: &[],
+                links: &[],
+                taken: Default::default(),
+                catch: None,
+            };
+            crate::settings_ui::draw(&p, &mut Ui::default(), &st);
+            let all = ["run\n45\nKopírujem", "run\n100\nRozbaľujem", "run\n-1\nPresúvam", "pause\n7\nKopírujem", "ask\n7\nx"];
+            for (i, d) in all.into_iter().enumerate() {
+                let d = crate::manager::Doing::parse(d).unwrap();
+                p.place((240.0 + 250.0 * (i % 2) as f32) * K, (440.0 + 46.0 * (i / 2) as f32) * K, K);
+                p.fill(rect(0.0, 0.0, REST.0, REST.1), REST.2, THEMES[0].bg);
+                rest(&p, false, None, Some(d.pill()), false, None, &THEMES[0], 0.0);
+                p.place((500.0 + 45.0 * i as f32) * K, 535.0 * K, K * 0.8);
+                p.fill(rect(0.0, 0.0, REST_SIDE.0, REST_SIDE.1), REST_SIDE.2, THEMES[0].bg);
+                rest(&p, true, None, Some(d.pill()), false, None, &THEMES[0], 0.0);
+            }
+            s.end(1).unwrap();
+            _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let wic = crate::picture::factory().unwrap();
+            crate::taskbar::shoot(&wic, "praca", RECT { left: 40, top: 40, right: 40 + w, bottom: 40 + h });
+            _ = DestroyWindow(hwnd);
+        }
+    }
 
     /// Koľko milisekúnd trvá nakresliť hudobnú kartu procesorom na displeji 2880×1800 pri 175 %.
     #[test]

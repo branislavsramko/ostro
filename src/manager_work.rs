@@ -33,6 +33,8 @@ pub enum Do {
     /// Tlačidlá pod porovnaním a pod duplicitami.
     Sync,
     Copies,
+    /// Iný pohľad na to, čo zaberá miesto.
+    Use(usize),
     Pause,
     Stop,
     /// Tlačidlo otázky.
@@ -43,6 +45,9 @@ pub enum Do {
     /// Okno pod otázkou.
     Shade,
 }
+
+/// Pohľady na to, čo zaberá miesto.
+pub const USES: [&str; 4] = ["Priečinky", "Najväčšie", "Staré", "Rovnaké"];
 
 /// Kláves, názov a čo spraví.
 pub const KEYS: [(&str, &str, Do); 7] = [
@@ -262,6 +267,8 @@ pub(super) enum Later {
     },
     /// Okno vlastností si vybavuje správy, nesmie sa otvoriť pod požičaným správcom.
     Properties(PathBuf),
+    /// Ponuka typov súboru pri výbere pre dialóg.
+    Kinds,
 }
 
 /// Stlačená myš na riadku, z ktorej môže byť ťahanie.
@@ -297,6 +304,8 @@ pub struct Work {
     pub aim: Option<(Act, Option<usize>)>,
     /// Okno je zavreté a dokončí sa iba práca.
     pub(super) closing: bool,
+    /// Zo zoznamov, kde sa maže iba do Koša. Čo sa doň nezmestí, natrvalo sa neponúkne.
+    only_bin: HashSet<PathBuf>,
 }
 
 const UNDO: usize = 30;
@@ -304,8 +313,9 @@ const UNDO: usize = 30;
 impl Work {
     pub fn new(hwnd: HWND) -> Self {
         let (view, dialogs, undo) = Default::default();
-        let (toast, later, grab, over, aim, closing) = Default::default();
-        Self { queue: Queue::new(hwnd, MSG_NEWS), view, dialogs, undo, toast, later, grab, over, aim, closing }
+        let (toast, later, grab, over, aim, closing, only_bin) = Default::default();
+        let queue = Queue::new(hwnd, MSG_NEWS);
+        Self { queue, view, dialogs, undo, toast, later, grab, over, aim, closing, only_bin }
     }
 
     fn remember(&mut self, job: Option<Job>) {
@@ -355,7 +365,8 @@ pub fn numbers(v: &jobs::View) -> String {
     let Some(p) = &v.now else { return String::new() };
     let mut t = Vec::new();
     match p.part() {
-        None => t.push(tr("Zisťujem veľkosť…").to_string()),
+        None if p.counting => t.push(tr("Zisťujem veľkosť…").to_string()),
+        None => {}
         Some(x) => t.push(format!("{} %", (x * 100.0) as u32)),
     }
     if v.paused {
@@ -617,7 +628,19 @@ impl Manager {
         t.mark_all(false);
     }
 
+    /// Najväčšie, staré a rovnaké súbory sú z celého disku, omylom by sa zmazalo niečo, čo človek ani nevidel.
+    fn careful(&self) -> bool {
+        self.panes[self.active].tab().uses().is_some_and(|u| u > 0)
+    }
+
     fn taken_to_bin(&mut self, files: Vec<PathBuf>) {
+        let careful = self.careful();
+        if careful && self.panes[self.active].tab().count.marked == 0 {
+            return self.toast(tr("Najprv označ, čo chceš zmazať (Ctrl+klik alebo Insert)").into(), false);
+        }
+        for f in &files {
+            if careful { self.work.only_bin.insert(f.clone()) } else { self.work.only_bin.remove(f) };
+        }
         // Server Kôš nemá.
         if files.iter().any(|f| remote::is(f)) {
             self.ask_erase(files, true);
@@ -711,8 +734,12 @@ impl Manager {
         }
         self.panes.iter_mut().flat_map(|p| &mut p.tabs).for_each(|t| t.follow(&d.renamed));
         self.work.remember(d.back);
-        if !d.no_bin.is_empty() {
-            self.ask_erase(d.no_bin, true);
+        let (stay, erase): (Vec<_>, Vec<_>) = d.no_bin.into_iter().partition(|p| self.work.only_bin.contains(p));
+        if !stay.is_empty() {
+            self.toast(tf("Do Koša sa nezmestia, ostali na mieste: {}", &[&stay.len()]), false);
+        }
+        if !erase.is_empty() {
+            self.ask_erase(erase, true);
             self.call();
         }
     }
@@ -1471,10 +1498,7 @@ impl Manager {
             return;
         }
         let n = files.len();
-        let text = files.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n");
-        if !island().is_some_and(|h| send(h, SHELF, &text))
-            && let Err(e) = files::Shelf::load().add(files)
-        {
+        if let Err(e) = shelve(&files) {
             return self.toast(e.to_string(), false);
         }
         self.toast(tf("Na polici: {}", &[&n]), false);
@@ -1528,6 +1552,16 @@ impl Manager {
             Do::Undo => self.undo(),
             Do::Sync => self.ask_sync(),
             Do::Copies => self.mark_copies(),
+            Do::Use(3) => self.ask_twins(),
+            Do::Use(i) => {
+                let dir = self.panes[pane].tab().path.clone();
+                let seek = match i {
+                    0 => Seek::Space,
+                    1 => Seek::Big(None),
+                    _ => Seek::Big(Some(crate::find::year_ago())),
+                };
+                self.show_use(dir, seek);
+            }
             Do::Rename => self.rename(),
             Do::View => self.view_file(),
             Do::Edit => {
@@ -1607,6 +1641,9 @@ impl Manager {
             VK_J if ctrl && shift => self.ask_split(),
             VK_J if ctrl => self.ask_join(),
             _ if ctrl => return false,
+            VK_F8 | VK_DELETE if shift && self.careful() => {
+                self.toast(tr("Tu sa maže iba do Koša (F8)").into(), false);
+            }
             VK_F8 | VK_DELETE if shift => {
                 let files = self.chosen(pane);
                 if !files.is_empty() {
@@ -1973,6 +2010,14 @@ pub(super) fn later(hwnd: HWND) {
             if let Err(e) = shell::execute(&p, w!("properties"), SEE_MASK_INVOKEIDLIST) {
                 eprintln!("vlastnosti: {e:?}");
             }
+        }
+        Later::Kinds => {
+            let rows = with(|m| m.pick_kinds()).unwrap_or_default();
+            let lend: crate::menu::Lend = &|f| _ = with(|m| f(&m.g, &m.th));
+            if let Some(i) = crate::menu::popup(hwnd, &rows, lend).checked_sub(1) {
+                with(|m| m.pick_kind(i));
+            }
+            unsafe { _ = SetForegroundWindow(hwnd) };
         }
         Later::Menu { at, dir, picked, more } => {
             let own = (!picked.is_empty()).then(|| tr("Pridať na policu"));
